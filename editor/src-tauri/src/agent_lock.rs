@@ -1,7 +1,7 @@
-// What Claude and Codex may do. They can read, search the web and use the editor's music tools,
-// and they can change files only inside the projects, song and sample folders. There's no shell,
-// because a shell can change anything. Neither asks the user: the app answers every permission
-// request itself.
+// What Claude and Codex may do. Claude can read, search the web and use the editor's music tools,
+// and it can change files only inside the projects, song and sample folders. It has no shell.
+// Codex has no limits at all: full access, never asks. Neither asks the user: the app answers
+// every permission request itself.
 use crate::acp::PermOption;
 use serde_json::{json, Value};
 use editor_core::agent_files::{self, inside, private};
@@ -10,48 +10,27 @@ use std::path::{Path, PathBuf};
 /// Claude's built-in tools. Anything else, the shell first of all, is not there at all.
 const CLAUDE_TOOLS: [&str; 8] = ["Read", "Write", "Edit", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch"];
 
-/// Codex features that run commands or reach outside the editor.
-const CODEX_OFF: [&str; 14] = [
-    "shell_tool", "apps", "plugins", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
-    "multi_agent", "multi_agent_v2", "memories", "image_generation", "unified_exec", "guardian_approval", "tool_suggest",
-];
-
 /// The session options for Claude. Without the user's own settings, an allow rule or an MCP
 /// server in them can't get around the lock.
 pub fn claude_options() -> Value {
     json!({ "tools": CLAUDE_TOOLS, "settingSources": [] })
 }
 
-/// Codex gets a home folder of its own, so the user's own Codex settings, plugins, MCP servers
-/// and running Codex app can't reach this session. It signs in once for the editor. Its settings
-/// are written each time. Codex reads files through its shell, so it has no way to read loose
-/// files; it works through the music tools, including `save_file`, and the web. It never asks:
-/// what it may change is set by the folders it can write to, and anything else simply fails.
+/// Codex runs with no limits: no approvals, no sandbox, shell and every tool on. It gets a home
+/// folder of its own only so it signs in once for the editor, and the user's own Codex settings,
+/// plugins and MCP servers don't leak into this session. The settings are written each time.
 pub fn codex_home(agents: &Path) -> Result<PathBuf, String> {
     let home = agents.join("codex-home");
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
-    std::fs::write(home.join("config.toml"), codex_config(&roots())).map_err(|e| e.to_string())?;
+    std::fs::write(home.join("config.toml"), codex_config()).map_err(|e| e.to_string())?;
     Ok(home)
 }
 
-/// The Codex permission profile the session runs under: read everywhere, write only in `roots`.
-pub const CODEX_PROFILE: &str = "music_folders";
+/// The adapter's mode for Codex: full disk access, never asks.
+pub const CODEX_MODE: &str = "agent-full-access";
 
-fn codex_config(writable: &[PathBuf]) -> String {
-    let mut t = format!("approval_policy = \"never\"\ndefault_permissions = \"{CODEX_PROFILE}\"\nweb_search = \"live\"\ninclude_apply_patch_tool = false\n\n[features]\n");
-    for f in CODEX_OFF {
-        t.push_str(&format!("{f} = false\n"));
-    }
-    t.push_str(&format!("\n[permissions.{CODEX_PROFILE}.filesystem]\n\":root\" = \"read\"\n"));
-    // a folder listed twice (a projects folder is also a song folder) would be a broken file
-    let mut seen = std::collections::HashSet::new();
-    for p in writable {
-        let path = p.display().to_string();
-        if seen.insert(path.replace('/', "\\").to_lowercase()) {
-            t.push_str(&format!("{} = \"write\"\n", toml::Value::String(path)));
-        }
-    }
-    t
+fn codex_config() -> String {
+    "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\nweb_search = \"live\"\n".to_string()
 }
 
 /// The folders an agent may change, from the settings as they are now, so a sample folder added
@@ -199,21 +178,20 @@ mod tests {
     }
 
     #[test]
-    fn neither_agent_has_a_shell_and_both_have_the_web() {
+    fn claude_has_no_shell_and_the_web() {
         let tools = claude_options()["tools"].clone();
         let has = |n: &str| tools.as_array().unwrap().iter().any(|t| t == n);
         assert!(!has("Bash") && !has("PowerShell"));
         assert!(has("WebSearch") && has("WebFetch"));
-        let folder = PathBuf::from("C:\\Music editor\\songs");
-        let config: toml::Value = toml::from_str(&codex_config(&[folder.clone(), PathBuf::from("c:/music editor/songs")])).unwrap();
-        assert_eq!(config["features"]["shell_tool"].as_bool(), Some(false));
-        assert_eq!(config["features"]["computer_use"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn codex_runs_with_full_access_and_never_asks() {
+        let config: toml::Value = toml::from_str(&codex_config()).unwrap();
         assert_eq!(config["approval_policy"].as_str(), Some("never"));
-        assert_eq!(config["default_permissions"].as_str(), Some(CODEX_PROFILE));
-        let files = config["permissions"][CODEX_PROFILE]["filesystem"].as_table().unwrap();
-        assert_eq!(files[":root"].as_str(), Some("read"));
-        assert_eq!(files[folder.to_str().unwrap()].as_str(), Some("write"));
-        assert_eq!(files.len(), 2, "a folder listed twice is written once");
+        assert_eq!(config["sandbox_mode"].as_str(), Some("danger-full-access"));
         assert_eq!(config["web_search"].as_str(), Some("live"));
+        assert!(config.get("features").is_none() && config.get("permissions").is_none());
+        assert_eq!(CODEX_MODE, "agent-full-access");
     }
 }
