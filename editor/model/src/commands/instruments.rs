@@ -18,6 +18,11 @@ const IGNORED: [&str; 12] = ["a", "an", "and", "the", "for", "with", "of", "in",
 /// Presets that are starting points or lessons, not sounds.
 const NOT_SOUNDS: [&str; 3] = ["template", "tutorial", "init"];
 
+/// A preset that is a starting point or a lesson, not a sound a search offers.
+pub fn not_a_sound(preset: &str) -> bool {
+    words(preset).iter().any(|w| NOT_SOUNDS.contains(&w.as_str()))
+}
+
 /// Words for the same kind of instrument. A plugin rarely names a preset the way a genre file
 /// names its part: "electric piano" is "EP" in one and "Rhodes" in another.
 const RELATED: [&[&str]; 17] = [

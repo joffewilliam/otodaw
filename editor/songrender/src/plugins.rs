@@ -116,6 +116,9 @@ impl Plugins for Catalog {
     fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
         imp::check_sound(id, preset).map(Some).map_err(user)
     }
+    fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
+        imp::sound_checked(id, preset)
+    }
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
@@ -614,8 +617,13 @@ mod imp {
         checks_file().ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
+    /// One writer at a time in this process: the search and the background tests both add
+    /// results, and a read, add, write that overlapped another would lose its entries.
+    static CHECKS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn write_check(keys: &[String], facts: &music_model::seams::SoundFacts) {
         let Ok(file) = checks_file() else { return };
+        let _one_writer = CHECKS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = read_checks();
         let v = serde_json::json!({ "sounds": facts.sounds, "low": facts.low, "high": facts.high, "attack_ms": facts.attack_ms, "sustains": facts.sustains, "tone": facts.tone, "load_ms": facts.load_ms, "fingerprint": facts.fingerprint });
         for k in keys {
@@ -744,6 +752,16 @@ mod imp {
         let f = measure(e, state)?;
         write_check(&[key].into_iter().chain(also).collect::<Vec<_>>(), &f);
         Ok(f)
+    }
+
+    /// The result for this sound is in the kept results.
+    pub fn sound_checked(id: &str, preset: Option<&str>) -> bool {
+        let Ok(e) = entry(id) else { return false };
+        let key = match preset {
+            Some(name) => format!("{}|{}|preset:{name}", e.id, e.version),
+            None => state_key(&e, &[]),
+        };
+        cached_check(&key).is_some()
     }
 
     pub fn check_sound(id: &str, preset: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
@@ -1141,6 +1159,9 @@ mod imp {
     }
     pub fn check_sound(_: &str, _: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
         Err(NO.into())
+    }
+    pub fn sound_checked(_: &str, _: Option<&str>) -> bool {
+        false
     }
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {
         Err(NO.into())

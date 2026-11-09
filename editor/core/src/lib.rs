@@ -31,6 +31,7 @@ pub mod samples_scan;
 pub mod session;
 pub mod settings;
 pub mod song;
+pub mod sound_prep;
 pub mod spend;
 pub mod undo;
 pub mod versions;
