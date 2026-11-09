@@ -1057,6 +1057,51 @@ mod tests {
         Settings::load_from(file, Path::new("C:/code")).unwrap()
     }
 
+    /// A code folder that looks like an install folder (`installed_code`).
+    fn install_folder(d: &Path) -> PathBuf {
+        let code = d.join("Music editor");
+        std::fs::create_dir_all(code.join("tools/music/framework/recipes")).unwrap();
+        std::fs::create_dir_all(code.join("docs")).unwrap();
+        std::fs::write(code.join("docs/daw_commands.md"), "").unwrap();
+        assert!(music_model::paths::installed_code(&code));
+        code
+    }
+
+    #[test]
+    fn an_installed_app_uses_the_tools_folder_in_the_file() {
+        let d = dir("installed_tools");
+        let code = install_folder(&d);
+        let file = d.join("settings.toml");
+        std::fs::write(&file, "tools = \"D:/some where/tools\"
+sample_folders = []
+").unwrap();
+        let s = Settings::load_from(&file, &code).unwrap();
+        assert_eq!(s.tools, PathBuf::from("D:/some where/tools"));
+        assert_eq!(s.code, code);
+        assert!(s.sample_folders.is_empty());
+        // adding a sample folder writes to that file and leaves the tools key alone
+        write_patch(&file, &code, &serde_json::json!({ "sample_folders": ["E:/My samples"] })).unwrap();
+        let s = Settings::load_from(&file, &code).unwrap();
+        assert_eq!(s.tools, PathBuf::from("D:/some where/tools"));
+        assert_eq!(s.sample_folders, vec![PathBuf::from("E:/My samples")]);
+    }
+
+    #[test]
+    fn with_no_tools_key_the_tools_folder_is_the_one_in_local_app_data() {
+        let d = dir("installed_default");
+        let code = install_folder(&d);
+        let file = d.join("settings.toml");
+        std::fs::write(&file, "sample_folders = [\"E:/My samples\"]
+").unwrap();
+        let s = Settings::load_from(&file, &code).unwrap();
+        if std::env::var("PAPERWING_MUSIC_TOOLS").is_err() {
+            assert_eq!(s.tools, PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("music-editor").join("tools"));
+        }
+        // a missing file reads the same way, so an unrelated settings file gives this folder
+        let missing = Settings::load_from(&d.join("no such file.toml"), &code).unwrap();
+        assert_eq!(missing.tools, s.tools);
+    }
+
     #[test]
     fn a_missing_file_reads_as_the_defaults() {
         let d = dir("none");
