@@ -4,6 +4,8 @@
 //! figures and the clip count, and reads the files a render wrote.
 
 use crate::browser::preview::decode_wav;
+use engine::mix_check::{self, Bars};
+pub use engine::mix_check::last_render;
 use songrender::analysis::{peak_db, rms_db, short_term_lufs};
 use songrender::measure::fft::Rfft;
 use songrender::resample::true_peak_db;
@@ -167,35 +169,23 @@ pub fn line(r: &Report) -> String {
     )
 }
 
-/// The files of the newest render in `renders`: its mix, and the stems folder beside it when the
-/// render wrote one.
-pub fn last_render(renders: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
-    for e in std::fs::read_dir(renders).ok()?.flatten() {
-        let p = e.path();
-        if p.extension().and_then(|x| x.to_str()) != Some("wav") {
-            continue;
-        }
-        let t = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        if best.as_ref().map(|(b, _)| t > *b).unwrap_or(true) {
-            best = Some((t, p));
-        }
-    }
-    let mix = best?.1;
-    let stems = mix.file_stem().map(|s| renders.join(format!("{}_stems", s.to_string_lossy()))).filter(|d| d.is_dir());
-    Some((mix, stems))
-}
-
 /// Read a WAV and measure it.
 pub fn file_report(name: &str, path: &Path) -> Result<Report, String> {
     let d = decode_wav(path, f64::MAX)?;
     Ok(analyse(name, &d.left, &d.right, d.sr))
 }
 
-/// The text for a render: the mix as `master`, then each stem as its track.
-pub fn render_text(mix: &Path, stems: Option<&Path>) -> Result<String, String> {
+/// The text for a render: the mix as `master`, the problems `mix_check` finds, then each stem as
+/// its track. `bars` places them; without it they are in seconds.
+pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>) -> Result<String, String> {
     let mut out = vec![format!("render: {}", mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())];
-    out.push(line(&file_report("master", mix)?));
+    let d = decode_wav(mix, f64::MAX)?;
+    out.push(line(&analyse("master", &d.left, &d.right, d.sr)));
+    let mut problems = mix_check::check(&d.left, &d.right, d.sr, bars);
+    if let Some(s) = stems {
+        mix_check::add_stems(&mut problems, &d.left, &d.right, d.sr, s, bars);
+    }
+    out.extend(mix_check::lines(&problems));
     match stems {
         None => out.push("no stems with this render; send levels with a bar range, section or all to render them".to_string()),
         Some(d) => {
@@ -256,6 +246,28 @@ mod tests {
     }
 
     #[test]
+    fn a_render_with_no_problems_says_so_in_one_line() {
+        let d = std::env::temp_dir().join(format!("levels-clean-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("t_all.wav");
+        let spec = hound::WavSpec { channels: 2, sample_rate: 48000, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&p, spec).unwrap();
+        for i in 0..48000 * 6 {
+            let t = i as f64 / 48000.0;
+            let env = (-((i % 12000) as f64 / 48000.0) * 12.0).exp();
+            let v = 0.35 * env * (2.0 * std::f64::consts::PI * 80.0 * t).sin() + 0.08 * (2.0 * std::f64::consts::PI * 440.0 * t).sin();
+            let s = (v * 8388607.0) as i32;
+            w.write_sample(s).unwrap();
+            w.write_sample(s).unwrap();
+        }
+        w.finalize().unwrap();
+        let text = render_text(&p, None, None).unwrap();
+        assert!(text.lines().any(|l| l == "no problems found"), "{text}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn the_newest_render_and_its_stems_are_found() {
         let d = std::env::temp_dir().join(format!("levels-render-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -276,7 +288,7 @@ mod tests {
         wav(&d.join("a_drop_stems").join("kick.wav"), 0.25);
         let (mix, stems) = last_render(&d).unwrap();
         assert_eq!(mix.file_name().unwrap(), "a_drop.wav");
-        let text = render_text(&mix, stems.as_deref()).unwrap();
+        let text = render_text(&mix, stems.as_deref(), None).unwrap();
         assert!(text.contains("master: peak -6.0"), "{text}");
         assert!(text.contains("kick: peak -12.0"), "{text}");
         let _ = std::fs::remove_dir_all(&d);

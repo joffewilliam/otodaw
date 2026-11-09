@@ -418,7 +418,9 @@ impl Inner {
         let Some((mix, stems)) = levels::last_render(&renders) else {
             return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
         };
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+        let name = crate::project::Layout::of(&song, &self.settings).name;
+        let bars = music_model::song::Song::load(&song).ok().and_then(|s| music_model::render_check::render_bars(&s, &name, &mix));
+        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
             Ok(t) => text(t),
             Err(e) => fail(e),
         }

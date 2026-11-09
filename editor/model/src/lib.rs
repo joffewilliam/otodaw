@@ -29,6 +29,7 @@ pub mod midifile;
 pub mod paths;
 pub mod pattern;
 pub mod pybridge;
+pub mod render_check;
 pub mod py;
 pub mod roll;
 pub mod seams;

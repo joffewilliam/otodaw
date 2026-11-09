@@ -4507,6 +4507,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
     let mut out = vec![format!("turn done: {what}")];
     out.extend(s.need().ok().and_then(super::repeats::done_line));
+    out.extend(s.need().ok().and_then(|song| crate::render_check::done_line(song, &s.name, &s.layout().renders)));
     Ok(out)
 }
 

@@ -1062,6 +1062,9 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     assert!(!err, "{t}");
     assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
     assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
+    // a steady sine is one long square-like stretch: the problem is listed, with its bars
+    let low = t.lines().find(|l| l.starts_with("low crest: ")).unwrap_or_else(|| panic!("{t}"));
+    assert!(low.starts_with("low crest: bar") && low.contains("peaks are only"), "{t}");
 }
 
 /// Opt-in: the agent asks for a render, with the real Rust renderer and the test riddim's plugins,

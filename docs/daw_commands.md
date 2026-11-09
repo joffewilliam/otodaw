@@ -611,6 +611,9 @@ You can't hear, so you check a render with numbers. After `render`, call `levels
   after each section. It is the same render as the `render` command, as you.
 - `levels source=live seconds=3` listens to the meters while the song plays. It reports silence if
   nothing plays.
+- After the figures, `levels` lists problems in the render, one line each: bars, the worst track
+  when the render has stems, and the cause. If there are none it prints `no problems found`. See
+  "Problems in a render".
 - Use it with `measure`, which says what to change. `levels` says how much: a track that peaks near
   0 dBFS or clips needs `track set <t> vol=`; a bass with little energy in `sub` and `bass` has lost
   its low end; a master with a low correlation may not hold in mono.
@@ -630,6 +633,23 @@ The transport belongs to the user. Rules:
 - Use it only in your turn. The user can switch off play and record in Settings, Agent. Record is off
   until they switch it on. When a tool says the user has not allowed it, don't ask again in the same
   turn; say in `done` what you wanted.
+### Problems in a render
+
+`levels` prints a line for each of these, and `done` says when the last render has any (it never
+refuses). The line names the bars and, with stems, the worst track. Fix the track it names,
+render the bars again with `levels render=<bars>`, and repeat until the line goes.
+
+| Line | What it means | What to do |
+|---|---|---|
+| `harsh` | 2-6 kHz carries more than 200 Hz-2 kHz and most of the energy. | Cut 2-6 kHz on that track: `eq <track> add bell 3.5kHz -4dB q=1` (a track with no eq needs `fx <track> add eq lowcut 30Hz` first), or turn it down with `track set <t> vol=`. |
+| `resonance` | One narrow peak at the same frequency stays far above the frequencies around it. | Cut that frequency: `eq <track> add notch <Hz>` or `eq <track> add bell <Hz> -6dB q=8`. |
+| `clipping` | Samples sit flat at the top of the wave. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
+| `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
+| `phase` | Left and right barely match in a loud part. | Narrow the track: `track set <t> stereo=-50`, or `fx <track> add midside side=-6dB`. |
+| `pushed loud` | Few tracks play, and the master raised this render to full loudness. It needs stems, so `levels render=<bars>` shows it. | Render the whole song with `render all` so the loudest part sets the level, or add tracks to the part. |
+
+A `harsh` or `resonance` line in quiet bars still counts: the fix is the same cut.
+
 - Never fight the user for the transport. If the user is playing, `play`, `stop`, `seek` and `loop`
   are refused. If the user is recording, every tool is refused until they stop.
 - Don't play to check your work. Use `levels`. Play only when the user asked to hear something, and

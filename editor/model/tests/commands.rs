@@ -4501,6 +4501,46 @@ fn done_says_when_much_of_the_song_repeats_and_never_refuses() {
     assert_eq!(out[1], "16 of 32 bars repeat an earlier section on most tracks; repeats lists them");
 }
 
+#[test]
+fn done_says_when_the_last_render_has_problems_and_never_refuses() {
+    let mut e = T::new("done_render").basic(8);
+    let quiet = e.run("done \"first pass\"");
+    assert_eq!(quiet.len(), 1, "no render yet: {quiet:?}");
+    // 12 s of a full-scale square wave as the song's last render, a 16-bit stereo WAV
+    let frames = 48000u32 * 12;
+    let bytes = frames * 4;
+    let mut wav = Vec::with_capacity(44 + bytes as usize);
+    for (a, b) in [(b"RIFF", 36 + bytes), (b"WAVE", 0)] {
+        wav.extend_from_slice(a);
+        if a == b"RIFF" {
+            wav.extend_from_slice(&b.to_le_bytes());
+        }
+    }
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&48000u32.to_le_bytes());
+    wav.extend_from_slice(&192000u32.to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&bytes.to_le_bytes());
+    for i in 0..frames {
+        let v: i16 = if i % 200 < 100 { 29000 } else { -29000 };
+        wav.extend_from_slice(&v.to_le_bytes());
+        wav.extend_from_slice(&v.to_le_bytes());
+    }
+    let renders = e.s.layout().renders;
+    std::fs::create_dir_all(&renders).unwrap();
+    std::fs::write(renders.join("t_all.wav"), &wav).unwrap();
+    e.run("track add other");
+    let out = e.run("done \"second pass\"");
+    assert!(out[0].starts_with("turn done"), "{out:?}");
+    let line = out.last().unwrap();
+    assert!(line.starts_with("the last render has problems (") && line.contains("low crest") && line.ends_with("; levels lists them"), "{out:?}");
+}
+
 // ---------------------------------------------------------------- clip copy that changes the notes
 #[test]
 fn clip_copy_every_track_changes_the_notes_and_keeps_the_rest() {
