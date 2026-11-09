@@ -1043,7 +1043,7 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     let (s, _srv, _host, c, _g, _turn) = with_turn("lv_file").await;
     let (t, err) = call(&c, "levels", json!({})).await;
     assert!(err && t.starts_with("This song has no render yet."), "{t}");
-    // a render as `render <bars> stems` leaves it: the mix and a stems folder beside it
+    // the mix and a stems folder beside it
     let renders = crate::project::Layout::of(&s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1, &s.settings).renders;
     std::fs::create_dir_all(renders.join(format!("{SONG}_all_stems"))).unwrap();
     let wav = |p: PathBuf, amp: f32, f: f64| {

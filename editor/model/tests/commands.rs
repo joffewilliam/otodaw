@@ -1903,6 +1903,12 @@ fn project_layout() {
     u(&mut s, "clip keys 1-2 rain");
     let out = u(&mut s, "render 1-2 nomp3");
     assert!(proj.join("renders").join("lofi_rain_b1-2.wav").exists(), "{out:?}");
+    let measured = lay.outputs.join(layout::MEASURED_RENDERS);
+    let out = u(&mut s, "render 3-4 nomp3 stems");
+    assert!(measured.join("lofi_rain_b3-4.wav").exists(), "{out:?}");
+    assert!(!proj.join("renders").join("lofi_rain_b3-4.wav").exists(), "stems stay out of the project");
+    u(&mut s, "render 5-6 nomp3 stems");
+    assert!(measured.join("lofi_rain_b5-6.wav").exists() && !measured.join("lofi_rain_b3-4.wav").exists(), "only the newest is kept");
     u(&mut s, "undo");
     assert!(Song::load(&song_file(&proj)).unwrap().clips.is_empty());
     // a command for the old place fails and doesn't make the folder again

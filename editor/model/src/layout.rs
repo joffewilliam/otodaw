@@ -47,6 +47,10 @@ pub fn cache_name(name: &str, folder: &Path) -> String {
     format!("{name}-{h:08x}")
 }
 
+/// The folder in `outputs` for a render with stems, which is what `levels` measures. Stems are
+/// large and only the newest set is read, so they stay out of the project and only that set is kept.
+pub const MEASURED_RENDERS: &str = "measured";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub song: PathBuf,

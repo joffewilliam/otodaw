@@ -167,11 +167,11 @@ pub fn line(r: &Report) -> String {
     )
 }
 
-/// The files of the newest render in `renders`: its mix, and the stems folder beside it when the
+/// The files of the newest render in `folders`: its mix, and the stems folder beside it when the
 /// render wrote one.
-pub fn last_render(renders: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+pub fn last_render(folders: &[PathBuf]) -> Option<(PathBuf, Option<PathBuf>)> {
     let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
-    for e in std::fs::read_dir(renders).ok()?.flatten() {
+    for e in folders.iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("wav") {
             continue;
@@ -182,7 +182,7 @@ pub fn last_render(renders: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         }
     }
     let mix = best?.1;
-    let stems = mix.file_stem().map(|s| renders.join(format!("{}_stems", s.to_string_lossy()))).filter(|d| d.is_dir());
+    let stems = mix.file_stem().zip(mix.parent()).map(|(s, d)| d.join(format!("{}_stems", s.to_string_lossy()))).filter(|d| d.is_dir());
     Some((mix, stems))
 }
 
@@ -274,11 +274,19 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(30));
         wav(&d.join("a_drop.wav"), 0.5);
         wav(&d.join("a_drop_stems").join("kick.wav"), 0.25);
-        let (mix, stems) = last_render(&d).unwrap();
+        let (mix, stems) = last_render(std::slice::from_ref(&d)).unwrap();
         assert_eq!(mix.file_name().unwrap(), "a_drop.wav");
         let text = render_text(&mix, stems.as_deref()).unwrap();
         assert!(text.contains("master: peak -6.0"), "{text}");
         assert!(text.contains("kick: peak -12.0"), "{text}");
+        // the newest of either folder, with the stems beside that one
+        let measured = d.join("measured");
+        std::fs::create_dir_all(measured.join("a_all_stems")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        wav(&measured.join("a_all.wav"), 0.3);
+        let (mix, stems) = last_render(&[d.clone(), measured.clone(), d.join("missing")]).unwrap();
+        assert_eq!(mix, measured.join("a_all.wav"));
+        assert_eq!(stems, Some(measured.join("a_all_stems")));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

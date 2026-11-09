@@ -3748,9 +3748,14 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need()?;
     let x = split_args(a, &["nomp3", "stems"], None)?;
     let (first, last) = parse_range(&x.pos, song)?;
-    let f = out_file(s, first, last)?;
+    let mut f = out_file(s, first, last)?;
     let mp3 = !x.fl.contains("nomp3");
     let stems = x.fl.contains("stems");
+    if stems {
+        let dir = s.layout().outputs.join(crate::layout::MEASURED_RENDERS);
+        let _ = std::fs::remove_dir_all(&dir);
+        f = dir.join(f.file_name().unwrap());
+    }
     let r = {
         s.renderer()?;
         let be = s.backends.clone();

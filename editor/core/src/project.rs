@@ -416,7 +416,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Save as: copy the project (song, notes, options, samples and renders; not its undo steps, logs
+/// Save as: copy the project (song, notes, options and samples; not its renders, undo steps, logs
 /// or chats) to `parent\new_name`, with the new name. A flat song becomes a project this way. In
 /// a Git repository the copy's first version is `Copied from <old name>`. Returns the copy's song.
 pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) -> Result<PathBuf, String> {
@@ -445,9 +445,6 @@ fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str)
             if s.is_dir() {
                 copy_dir(s, &folder.join("samples"))?;
             }
-        }
-        if lay.project && lay.renders.is_dir() {
-            copy_dir(&lay.renders, &folder.join("renders"))?;
         }
         let _ = std::fs::create_dir_all(folder.join("samples"));
         let _ = std::fs::create_dir_all(folder.join("renders"));
@@ -938,7 +935,9 @@ mod tests {
         let files = head_files(&repo);
         assert!(files.contains(&"dub_one/dub_one.song.toml".to_string()) && !files.iter().any(|f| f.starts_with("untitled_1/")), "{files:?}");
         // save as: a copy with its samples, a new name and a first version
+        std::fs::write(renamed.parent().unwrap().join("renders").join("mix.wav"), b"RIFF").unwrap();
         let copy = save_as(&s, &renamed, &d, "dub_two").unwrap();
+        assert_eq!(std::fs::read_dir(copy.parent().unwrap().join("renders")).unwrap().count(), 0, "renders aren't copied");
         assert!(std::fs::read_to_string(&copy).unwrap().contains("name = \"dub_two\""));
         assert!(d.join("dub_two/samples/Scream 1.wav").is_file());
         assert!(!d.join("dub_two/commands.log").exists() || std::fs::read_to_string(d.join("dub_two/commands.log")).unwrap().lines().count() == 1, "the copy starts its own log");
