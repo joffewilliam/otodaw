@@ -97,13 +97,18 @@ fn entry(url: &str, g: &Grant) -> Value {
     })
 }
 
-/// `_meta` for Claude's `session/new`: our own music tools are always allowed. Codex needs nothing here: the tools are marked
+/// `_meta` for Claude's `session/new`: the limits from `agent_lock`, and our own music tools always
+/// allowed. Codex needs nothing here: its limits are set when it starts, and the tools are marked
 /// neither destructive nor open-world, so Codex's default approval mode runs them without asking.
 pub fn session_meta(kind: Kind) -> Option<Value> {
-    match (kind, LINK.get()) {
-        (Kind::Claude, Some(_)) => Some(json!({ "claudeCode": { "options": { "allowedTools": [format!("mcp__{NAME}")] } } })),
-        _ => None,
+    if !matches!(kind, Kind::Claude) {
+        return None;
     }
+    let mut options = crate::agent_lock::claude_options();
+    if LINK.get().is_some() {
+        options["allowedTools"] = json!([format!("mcp__{NAME}")]);
+    }
+    Some(json!({ "claudeCode": { "options": options } }))
 }
 
 #[cfg(test)]

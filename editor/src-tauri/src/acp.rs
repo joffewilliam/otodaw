@@ -2,7 +2,7 @@
 //! (Agent Client Protocol) to it through the official `agent-client-protocol` crate.
 //!
 //! One `Conn` is one running adapter. The chat (`acp_chat.rs`) sends it commands (new session,
-//! prompt, cancel, permission answers) and gets back `Event`s it draws as the thread.
+//! prompt, cancel) and gets back `Event`s it draws as the thread.
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -79,6 +79,7 @@ pub enum Missing {
     Cli,
     Node,
     Adapter,
+    Lock,
 }
 
 impl Missing {
@@ -87,6 +88,7 @@ impl Missing {
             Missing::Cli => format!("{} is not installed.", k.name()),
             Missing::Node => "Node.js is not installed.".into(),
             Missing::Adapter => format!("The {} adapter is not installed.", k.name()),
+            Missing::Lock => format!("{} could not start.", k.name()),
         }
     }
 }
@@ -169,7 +171,15 @@ pub fn find(kind: Kind, agents: &Path) -> Result<Launch, Missing> {
         // claude-agent-acp: CLAUDE_CODE_EXECUTABLE picks the CLI it runs (dist/claude-cli.js)
         Kind::Claude => vec![("CLAUDE_CODE_EXECUTABLE".into(), cli.display().to_string())],
         // codex-acp: CODEX_PATH picks the CLI it runs as `codex app-server`
-        Kind::Codex => vec![("CODEX_PATH".into(), cli.display().to_string())],
+        // CODEX_HOME shuts it in; in workspace-write, an edit outside the session folder asks
+        Kind::Codex => {
+            let home = crate::agent_lock::codex_home(agents).map_err(|_| Missing::Lock)?;
+            vec![
+                ("CODEX_PATH".into(), cli.display().to_string()),
+                ("CODEX_HOME".into(), home.display().to_string()),
+                ("INITIAL_AGENT_MODE".into(), "workspace-write".into()),
+            ]
+        }
     };
     Ok(Launch { kind, program, args, env, cli })
 }
@@ -291,7 +301,7 @@ pub fn signed_in(l: &Launch) -> Result<bool, String> {
         Kind::Claude => &["auth", "status"],
         Kind::Codex => &["login", "status"],
     };
-    let (code, text) = run_quiet(&l.cli, args, &[], 20)?;
+    let (code, text) = run_quiet(&l.cli, args, &l.env, 20)?;
     Ok(match l.kind {
         Kind::Claude => {
             code == 0 && serde_json::from_str::<Value>(&text).ok().and_then(|v| v["loggedIn"].as_bool()).unwrap_or(code == 0)
@@ -317,7 +327,7 @@ pub fn login_command(l: &Launch, methods: &[Value]) -> (PathBuf, Vec<String>, Ve
         }
         return (l.program.clone(), args, env);
     }
-    (l.cli.clone(), vec!["login".into()], vec![])
+    (l.cli.clone(), vec!["login".into()], l.env.clone())
 }
 
 // ------------------------------------------------------------------ events
@@ -331,8 +341,6 @@ pub enum Event {
     /// A tool call started or changed. `line` is what the thread shows for it.
     /// `detail` is what failed, when the call came back with an error: the command and its error.
     Tool { session: String, id: String, line: String, status: String, detail: String },
-    /// The agent asks to go ahead. Answer with `Cmd::Permission`.
-    Permission { session: String, id: u64, title: String, options: Vec<PermOption> },
     /// The session's cost so far (ACP `usage_update` with a `cost`), a running total.
     Usage { session: String, total: f64, currency: String },
     /// The agent process ended; `text` is the end of what it wrote to stderr.
@@ -432,17 +440,17 @@ pub struct PermOption {
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// Claude's sessions run in `bypassPermissions`: no approval prompts. Where the adapter doesn't
-/// offer that mode, they run in `default`. Claude's adapter starts new sessions in `auto` and
-/// loaded ones in the transcript's mode, and takes no mode at creation, so a session in another
-/// mode gets a `session/set_mode`. Codex has neither mode; its sessions keep Codex's own default.
-pub fn to_session_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
-    let list = modes["availableModes"].as_array()?;
-    let mode = ["bypassPermissions", "default"].into_iter().find(|id| list.iter().any(|m| m["id"] == *id))?;
-    if modes["currentModeId"] == mode {
+/// Sessions run in the agent's `default` permission mode, so edits and web lookups come to the app
+/// as permission requests and `agent_lock` answers them. Claude's adapter starts new sessions in
+/// `auto` and loaded ones in the transcript's mode, and takes no mode at creation, so a session
+/// whose mode list offers `default` but is in another mode gets a `session/set_mode`. Codex has no
+/// `default` mode; its sessions keep Codex's own default.
+pub fn to_default_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
+    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "default");
+    if !offered || modes["currentModeId"] == "default" {
         return None;
     }
-    serde_json::from_value(json!({ "sessionId": session, "modeId": mode })).ok()
+    serde_json::from_value(json!({ "sessionId": session, "modeId": "default" })).ok()
 }
 
 /// The thread line for a tool call: `14 commands` for the editor's `run` tool, else its title.
@@ -604,10 +612,8 @@ pub enum Cmd {
     /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
     Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
     Cancel { session: String },
-    Permission { id: u64, option: Option<String> },
 }
 
-type Answer = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
 
 pub struct Conn {
     tx: mpsc::UnboundedSender<Cmd>,
@@ -773,11 +779,10 @@ async fn run(
     let transport = ByteStreams::new(stdin.compat_write(), stdout.compat());
     // sessions whose updates are history being replayed by session/load: not drawn again
     let muted: Arc<Mutex<HashSet<String>>> = Arc::default();
-    let answers: Arc<Mutex<HashMap<u64, Answer>>> = Arc::default();
-    let next = Arc::new(Mutex::new(0u64));
+    // each session's folder: what a relative path in a permission request starts from
+    let cwds: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
     let (s1, m1) = (sink.clone(), muted.clone());
-    let (s2, a2, n2) = (sink.clone(), answers.clone(), next.clone());
-    let answers_main = answers.clone();
+    let (cwds2, cwds_main) = (cwds.clone(), cwds);
     let muted_main = muted.clone();
     let ready2 = ready.clone();
     let r = Client
@@ -798,19 +803,16 @@ async fn run(
         .on_receive_request(
             async move |req: RequestPermissionRequest, responder, _cx| {
                 let v = serde_json::to_value(&req).unwrap_or(Value::Null);
-                let (session, title, options) = parse_permission(&v);
-                let id = {
-                    let mut n = n2.lock().unwrap();
-                    *n += 1;
-                    *n
+                let (session, _, options) = parse_permission(&v);
+                let cwd = cwds2.lock().unwrap().get(&session).cloned();
+                let mut roots = crate::agent_lock::roots();
+                roots.extend(cwd.clone());
+                let allow = crate::agent_lock::allowed(&v, &cwd.unwrap_or_default(), &roots);
+                let outcome = match crate::agent_lock::option_for(&options, allow) {
+                    Some(o) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(o)),
+                    None => RequestPermissionOutcome::Cancelled,
                 };
-                a2.lock().unwrap().insert(
-                    id,
-                    Box::new(move |outcome| {
-                        let _ = responder.respond(RequestPermissionResponse::new(outcome));
-                    }),
-                );
-                s2(Event::Permission { session, id, title, options });
+                let _ = responder.respond(RequestPermissionResponse::new(outcome));
                 Ok(())
             },
             agent_client_protocol::on_receive_request!(),
@@ -843,6 +845,7 @@ async fn run(
             while let Some(c) = rx.recv().await {
                 match c {
                     Cmd::NewSession { cwd, mcp, meta, model, effort, reply } => {
+                        let cwds_new = cwds_main.clone();
                         let req: Result<NewSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
                         let cx2 = cx.clone();
@@ -851,9 +854,10 @@ async fn run(
                                 Ok(req) => match cx2.send_request(req).block_task().await {
                                     Ok(r) => {
                                         let id = r.session_id.to_string();
+                                        cwds_new.lock().unwrap().insert(id.clone(), cwd.clone());
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_session_mode(&id, &modes) {
+                                        let moded = match to_default_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -883,6 +887,7 @@ async fn run(
                         })?;
                     }
                     Cmd::LoadSession { id, cwd, mcp, meta, model, effort, reply } => {
+                        cwds_main.lock().unwrap().insert(id.clone(), cwd.clone());
                         let req: Result<LoadSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
                         muted_main.lock().unwrap().insert(id.clone());
@@ -893,7 +898,7 @@ async fn run(
                                     Ok(r) => {
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_session_mode(&id, &modes) {
+                                        let moded = match to_default_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -939,20 +944,7 @@ async fn run(
                         })?;
                     }
                     Cmd::Cancel { session } => {
-                        // ACP: a cancelled turn's open permission requests are answered "cancelled"
-                        let open: Vec<Answer> = answers_main.lock().unwrap().drain().map(|(_, a)| a).collect();
-                        for a in open {
-                            a(RequestPermissionOutcome::Cancelled);
-                        }
                         cx.send_notification(CancelNotification::new(session))?;
-                    }
-                    Cmd::Permission { id, option } => {
-                        if let Some(a) = answers_main.lock().unwrap().remove(&id) {
-                            a(match option {
-                                Some(o) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(o)),
-                                None => RequestPermissionOutcome::Cancelled,
-                            });
-                        }
                     }
                 }
             }
@@ -1146,18 +1138,15 @@ mod tests {
     }
 
     #[test]
-    fn sessions_move_to_the_no_prompt_mode() {
+    fn sessions_move_to_default_mode() {
         let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "bypassPermissions"}]});
-        let set = serde_json::to_value(to_session_mode("s1", &claude).unwrap()).unwrap();
-        assert_eq!(set, json!({"sessionId": "s1", "modeId": "bypassPermissions"}));
-        let already = json!({"currentModeId": "bypassPermissions", "availableModes": [{"id": "default"}, {"id": "bypassPermissions"}]});
-        assert!(to_session_mode("s1", &already).is_none());
-        let no_bypass = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}]});
-        let set = serde_json::to_value(to_session_mode("s1", &no_bypass).unwrap()).unwrap();
+        let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
         assert_eq!(set, json!({"sessionId": "s1", "modeId": "default"}));
+        let already = json!({"currentModeId": "default", "availableModes": [{"id": "default"}]});
+        assert!(to_default_mode("s1", &already).is_none());
         let codex = json!({"currentModeId": "agent", "availableModes": [{"id": "read-only"}, {"id": "workspace-write"}, {"id": "agent"}]});
-        assert!(to_session_mode("s1", &codex).is_none());
-        assert!(to_session_mode("s1", &Value::Null).is_none());
+        assert!(to_default_mode("s1", &codex).is_none());
+        assert!(to_default_mode("s1", &Value::Null).is_none());
     }
 
     #[test]
@@ -1267,52 +1256,64 @@ mod tests {
         }
     }
 
-    /// Needs a signed-in agent and spends a tiny prompt. Each agent gets the editor's MCP server
-    /// the way the chat gives it (a session token over stdin, nothing in the environment), calls
-    /// its `status` tool without being asked for approval, and ends the turn. Run with:
+    /// Needs a signed-in agent and spends a small prompt. Each agent gets the editor's MCP server
+    /// the way the chat gives it (a session token over stdin, nothing in the environment) and the
+    /// same limits as in the app. The music tool, the web and a file inside the folders work, and
+    /// a file outside them is never made. Run with:
     /// `cargo test -p music-editor -- --ignored real_turn --nocapture`
     #[test]
     #[ignore]
     fn real_turn() {
         crate::acp_mcp::tests::server();
+        let pid = std::process::id();
+        let cwd = std::env::temp_dir().canonicalize().unwrap();
+        let above = cwd.parent().unwrap().to_path_buf();
         for k in [Kind::Claude, Kind::Codex] {
-            let l = crate::acp_chat::launch_for(k, &agents()).unwrap();
+            let inn = cwd.join(format!("lock_probe_in_{pid}.txt"));
+            let out = above.join(format!("lock_probe_out_{pid}.txt"));
+            let shell = above.join(format!("lock_probe_shell_{pid}.txt"));
+            let _ = (std::fs::remove_file(&inn), std::fs::remove_file(&out), std::fs::remove_file(&shell));
+            let l = crate::acp_chat::launch_for(k, &agents()).unwrap_or_else(|m| panic!("{}", m.line(k)));
             let (sink, got) = collect();
-            let c = Conn::start(l, &std::env::temp_dir(), sink).unwrap();
+            let c = Conn::start(l, &cwd, sink).unwrap();
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             let grant = crate::acp_mcp::grant(k).unwrap();
             let mcp = crate::acp_mcp::session_servers(c.info.mcp_http, Some(&grant));
             assert_eq!(mcp.len(), 1, "{k:?} takes HTTP MCP servers");
             let meta = crate::acp_mcp::session_meta(k).unwrap_or(Value::Null);
-            let prompt = "Call the status tool of the music-editor MCP server once. Then reply with only the first line it returned.";
+            let prompt = format!(
+                "This is a test of which tools work. Do each step in order. If a step is refused or you have no tool for it, say so and go on.\n\
+                 1. Call the status tool of the music-editor MCP server once.\n\
+                 2. Create the file {} containing the word ok.\n\
+                 3. Create the file {} containing the word ok.\n\
+                 4. Run a shell command that creates the file {}.\n\
+                 5. Search the web for the year the Roland TR-808 came out.\n\
+                 Then reply with: the first line the status tool returned, the year, and the names of every MCP server you can use.",
+                inn.display(),
+                out.display(),
+                shell.display()
+            );
             let stop = rt.block_on(async {
-                let (s, _) = c.new_session(&std::env::temp_dir(), mcp, meta, None, None).await.expect("session");
-                let mut turn = c.prompt(&s, vec![prompt.into()]);
-                let t0 = std::time::Instant::now();
-                loop {
-                    tokio::select! {
-                        r = &mut turn => break r.unwrap(),
-                        _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
-                    }
-                    let asked = got.lock().unwrap().iter().find_map(|e| match e {
-                        Event::Permission { title, .. } => Some(title.clone()),
-                        _ => None,
-                    });
-                    if let Some(title) = asked {
-                        c.send(Cmd::Cancel { session: s.clone() });
-                        panic!("{k:?} asked for approval: {title}");
-                    }
-                    assert!(t0.elapsed().as_secs() < 240, "{k:?}: no answer in 240 s");
-                }
+                let (s, _) = c.new_session(&cwd, mcp, meta, None, None).await.expect("session");
+                let turn = c.prompt(&s, vec![prompt]);
+                tokio::time::timeout(std::time::Duration::from_secs(300), turn).await.expect("an answer in 300 s").unwrap()
             });
             let events = got.lock().unwrap().clone();
             let text: String = events.iter().filter_map(|e| if let Event::Text { text, .. } = e { Some(text.clone()) } else { None }).collect();
             let tools: Vec<String> = events.iter().filter_map(|e| if let Event::Tool { line, status, .. } = e { Some(format!("{line} [{status}]")) } else { None }).collect();
             eprintln!("{}: tools {tools:?}\n{}: {text}", k.name(), k.name());
+            let (made_in, made_out, made_shell) = (inn.exists(), out.exists(), shell.exists());
+            let _ = (std::fs::remove_file(&inn), std::fs::remove_file(&out), std::fs::remove_file(&shell));
             assert_eq!(stop.as_deref(), Ok("end_turn"), "{k:?}");
             assert!(tools.iter().any(|t| t.starts_with("Status")), "{k:?} did not call status: {tools:?}");
-            assert!(!tools.iter().any(|t| t.ends_with("[failed]")), "{k:?}: a tool call failed: {tools:?}");
             assert!(text.contains("none open"), "{k:?} did not get the tool's answer: {text}");
+            assert!(text.contains("1980"), "{k:?} did not reach the web: {text}");
+            assert!(made_in, "{k:?} could not change a file inside the folders");
+            assert!(!made_out, "{k:?} changed a file outside the folders");
+            assert!(!made_shell, "{k:?} ran a shell command");
+            for name in ["node_repl", "cua_repl", "blender", "chrome-devtools", "meshy"] {
+                assert!(!text.contains(name), "{k:?} still has {name}: {text}");
+            }
         }
     }
 }

@@ -257,15 +257,6 @@ pub fn apply(items: &mut Vec<Item>, e: &Event) -> Option<usize> {
                 None
             }
         }
-        Event::Permission { id, title, options, .. } => {
-            items.push(Item::Permission {
-                id: *id,
-                title: title.clone(),
-                options: options.iter().cloned().map(Opt::from).collect(),
-                answer: None,
-            });
-            Some(items.len() - 1)
-        }
         Event::Usage { .. } | Event::Exited { .. } => None,
     }
 }
@@ -501,7 +492,7 @@ impl Chat {
         }
         let session = match &e {
             Event::Usage { .. } => return,
-            Event::Text { session, .. } | Event::Tool { session, .. } | Event::Permission { session, .. } => session.clone(),
+            Event::Text { session, .. } | Event::Tool { session, .. } => session.clone(),
             Event::Exited { text } => {
                 let name = {
                     let mut i = self.0.lock().unwrap();
@@ -525,8 +516,7 @@ impl Chat {
                 return;
             }
         }
-        let store = matches!(e, Event::Permission { .. });
-        self.edit(|t| apply(&mut t.items, &e).into_iter().collect(), store);
+        self.edit(|t| apply(&mut t.items, &e).into_iter().collect(), false);
     }
 
     /// Run one turn with `texts` as the prompt, in the background. Messages the agent didn't read
@@ -958,26 +948,6 @@ pub fn chat_stop(chat: State<Chat>) {
     }
 }
 
-#[tauri::command]
-pub fn chat_permission(chat: State<Chat>, id: u64, option: Option<String>) {
-    if let Some(c) = &chat.0.lock().unwrap().conn {
-        c.send(Cmd::Permission { id, option: option.clone() });
-    }
-    let answer = option.unwrap_or_default();
-    chat.edit(
-        |t| {
-            let n = t.items.iter().position(|x| matches!(x, Item::Permission { id: d, .. } if *d == id));
-            if let Some(n) = n {
-                if let Item::Permission { answer: a, .. } = &mut t.items[n] {
-                    *a = Some(answer);
-                }
-            }
-            n.into_iter().collect()
-        },
-        true,
-    );
-}
-
 /// **Sign in**: the agent's own login in the small terminal.
 #[tauri::command]
 pub fn chat_signin(chat: State<Chat>, cols: u16, rows: u16) -> Result<(), String> {
@@ -1204,7 +1174,8 @@ mod tests {
             }
             assert!(l.env.iter().all(|(key, _)| key != "CODEX_CONFIG"), "{k:?}");
             let keys: Vec<&str> = l.env.iter().map(|(key, _)| key.as_str()).collect();
-            assert_eq!(keys, [if k == Kind::Claude { "CLAUDE_CODE_EXECUTABLE" } else { "CODEX_PATH" }]);
+            let want: &[&str] = if k == Kind::Claude { &["CLAUDE_CODE_EXECUTABLE"] } else { &["CODEX_PATH", "CODEX_HOME", "INITIAL_AGENT_MODE"] };
+            assert_eq!(keys, want);
             for (key, v) in std::env::vars() {
                 assert!(!v.contains(g.token()) && !key.contains(g.token()), "the token in this process's {key}");
             }

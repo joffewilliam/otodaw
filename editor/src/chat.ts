@@ -29,6 +29,7 @@ export type ChatState = {
 };
 
 const el = (id: string) => document.getElementById(id)!;
+const thinkingEl = el("thinking");
 const threadEl = el("thread"), box = el("chatbox") as HTMLTextAreaElement;
 const agentSel = el("chatagent") as HTMLSelectElement;
 const statusEl = el("chatstatus"), signinBtn = el("chatsignin"), restartBtn = el("chatrestart");
@@ -119,6 +120,8 @@ function drawState(s: ChatState) {
   restartBtn.hidden = st !== "stopped";
   stopBtn.hidden = !s.working;
   topState.textContent = s.working ? `${s.name}: working` : "";
+  thinkingEl.hidden = !s.working;
+  thinkingEl.textContent = `${s.name} is thinking`;
   if (threadChanged) drawThread();
   showTerm(s.term || pendingTerm);
   for (const w of watchers) w(s);
@@ -172,10 +175,6 @@ box.addEventListener("keydown", (e) => {
     box.value = "";
     invoke("chat_send", { text }).catch((err) => drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) }));
   }
-});
-threadEl.addEventListener("click", (e) => {
-  const b = (e.target as HTMLElement).closest("button[data-p]") as HTMLElement | null;
-  if (b) invoke("chat_permission", { id: Number(b.dataset.p), option: b.dataset.o });
 });
 agentSel.addEventListener("change", () => {
   invoke("chat_use", { agent: agentSel.value }).catch(() => cs && (agentSel.value = cs.agent));

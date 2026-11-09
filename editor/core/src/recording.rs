@@ -14,7 +14,7 @@
 //!   undo step per command). A cancelled or failed session deletes its files.
 
 use music_model::timing::Timing;
-use ::engine::{DeviceId, DeviceSlot, Engine, GraphSpec, NodeSpec, Shared, TempoMap};
+use ::engine::{Device, DeviceId, DeviceSlot, Engine, GraphSpec, NodeSpec, Shared, TempoMap};
 use recording::input::InputStats;
 use recording::ring::FrameConsumer;
 use recording::stream::{InputOptions, InputStream};
@@ -138,9 +138,25 @@ pub struct GraphParts {
     pub has_monitor: bool,
     /// The tempo map the metronome device was made with.
     metro_tempo: Option<TempoMap>,
+    /// The metronome's settings so far. A tempo change makes a new device, which gets these.
+    metro_params: Vec<(u32, f64)>,
 }
 
 impl GraphParts {
+    /// Remember a metronome setting for the next new device.
+    pub fn note_metro_param(&mut self, param: u32, value: f64) {
+        self.metro_params.retain(|(p, _)| *p != param);
+        self.metro_params.push((param, value));
+    }
+
+    fn new_metronome(&self, tempo: TempoMap) -> Metronome {
+        let mut m = Metronome::new(tempo);
+        for (p, v) in &self.metro_params {
+            m.set_param(*p, *v);
+        }
+        m
+    }
+
     /// Add the nodes to a mapped graph. `has` says which devices the engine has now.
     pub fn add_nodes(&mut self, spec: &mut GraphSpec, has: &dyn Fn(DeviceId) -> bool) {
         if !self.on && !self.take_click {
@@ -152,7 +168,7 @@ impl GraphParts {
             DeviceSlot::keep(METRO_DEV.0)
         } else {
             self.metro_tempo = Some(spec.tempo.clone());
-            DeviceSlot::new(METRO_DEV.0, Metronome::new(spec.tempo.clone()))
+            DeviceSlot::new(METRO_DEV.0, self.new_metronome(spec.tempo.clone()))
         });
         spec.nodes.push(c);
         if !self.on {
@@ -654,6 +670,19 @@ pub fn bar_range(tempo: &TempoMap, first: i64, last: i64) -> (i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tempo_change_keeps_the_metronome_as_it_was_set() {
+        let mut parts = GraphParts::default();
+        let tempo = TempoMap::constant(48000.0, 140.0);
+        assert_eq!(parts.new_metronome(tempo.clone()).param(METRO_ON), 1.0);
+        parts.note_metro_param(METRO_ON, 1.0);
+        parts.note_metro_param(METRO_ON, 0.0);
+        parts.note_metro_param(METRO_LEVEL, -20.0);
+        let m = parts.new_metronome(tempo);
+        assert_eq!(m.param(METRO_ON), 0.0);
+        assert_eq!(m.param(METRO_LEVEL), -20.0);
+    }
 
     #[test]
     fn places_read_as_the_playlist_writes_them() {

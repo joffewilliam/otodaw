@@ -14,6 +14,9 @@
 #chatstatus.bad { color: var(--bad); }
 #chatstatus.dim { color: var(--fg-4); }
 #chatstop { background: var(--accent); border-color: var(--accent); }
+#thinking { flex: none; padding: 3px 10px 5px; color: var(--fg-2); animation: thinking 1.4s ease-in-out infinite; }
+#thinking[hidden] { display: none; }
+@keyframes thinking { 50% { opacity: 0.4; } }
 #thread { flex: 1; overflow-y: auto; padding: 6px 10px; user-select: text; }
 #thread .m { margin: 6px 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 #thread .user { background: var(--hover); border-radius: 4px; padding: 5px 8px; color: var(--fg-0); }
