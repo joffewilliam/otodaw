@@ -48,6 +48,17 @@ choose from that yourself, and stay inside the notes it plays.
 - Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.
+- For bounce, set swing= and accent= on note clips or tracks before you write timing or velocity \
+by hand. The guide's Writing bounce part shows how.
+- A section or a clip can have its own key: key= on the section or the clip.
+- clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
+cross the edges of the bars. Times take 227ms, 0.227s or 0.5b.
+- Don't paste a section unchanged. clip copy with steps=, octave=, thin= or flip changes the notes \
+of the copy. Before done, run repeats all and change what it lists unless the user asked for the \
+repeat.
+- slice <sample> says what each slice sounds like. Read it before you choose slices.
+- changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide's \
+Tuning a recorded vocal part shows how.
 - When a sound is a matter of taste, offer 2 to 6 versions (offer, option, offer end).
 - End each turn with done \"<summary>\".
 - A run still going after 4 minutes returns what it has so far and goes on in the background: \

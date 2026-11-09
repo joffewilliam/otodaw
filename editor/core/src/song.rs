@@ -561,6 +561,8 @@ output_of = { plugin = \"syn\", bus = 1 }
 sends = { verb = -14.0 }
 sidechain = { from = \"inst\", depth_db = 6.0 }
 fx = [\"eq lowcut 120Hz\"]
+swing = 62.0
+accent = [1.2, 0.8]
 
 [[tracks]]
 name = \"frz\"
@@ -606,6 +608,9 @@ mute = true
 bend = [[0.0, 1.0]]
 bend_range = 4
 bend_loop = true
+swing = 60.0
+accent = [1.1]
+key = \"D minor\"
 controllers = [{ lane = \"cc1\", points = [[0.0, 1.0]] }]
 take_group = \"pass\"
 take = 1
