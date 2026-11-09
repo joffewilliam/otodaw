@@ -320,3 +320,21 @@ fn the_response_matches_the_page_fixture() {
         }
     }
 }
+
+#[test]
+fn a_bell_boosts_up_to_18_db_and_cuts_to_24_db_on_every_band() {
+    // band 1 and band 8: the settings are kept at their full range, not clamped to the old +3 dB
+    let mut e = eq(&[("mode", 2.0), ("freq", 1000.0), ("gain", 18.0), ("q", 1.0)]);
+    let top = gain_at(&mut e, 1000.0);
+    assert!((top - 18.0).abs() < 0.3, "band 1 at +18 dB: {top}");
+    let mut e = eq(&[("on", 0.0), ("b8_on", 1.0), ("b8_mode", 2.0), ("b8_freq", 1000.0), ("b8_gain", 18.0), ("b8_q", 1.0)]);
+    let top = gain_at(&mut e, 1000.0);
+    assert!((top - 18.0).abs() < 0.3, "band 8 at +18 dB: {top}");
+    let mut e = eq(&[("mode", 2.0), ("freq", 1000.0), ("gain", -24.0), ("q", 1.0)]);
+    let low = gain_at(&mut e, 1000.0);
+    assert!((low + 24.0).abs() < 0.3, "band 1 at -24 dB: {low}");
+    // above the range the value stops at +18 dB
+    let mut e = eq(&[("mode", 2.0), ("freq", 1000.0), ("gain", 30.0), ("q", 1.0)]);
+    let capped = gain_at(&mut e, 1000.0);
+    assert!((capped - 18.0).abs() < 0.3, "+30 dB asked: {capped}");
+}

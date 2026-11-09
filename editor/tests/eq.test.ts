@@ -28,7 +28,7 @@ function params(set: Record<string, number | string> = {}): EffectParam[] {
   for (const [p, f, m, on] of defaults) {
     one(p + "mode", null, null, "choice", m, false);
     one(p + "freq", 20, 20000, "Hz", f, true);
-    one(p + "gain", -24, 3, "dB", 0, true);
+    one(p + "gain", -24, 18, "dB", 0, true);
     one(p + "q", 0.1, 10, "", 0.7071, true);
     one(p + "slope", 12, 48, "", 24, false);
     one(p + "on", 0, 1, "", on, true);
@@ -74,7 +74,7 @@ test("a flat eq is flat and a band that is off adds nothing", () => {
 });
 
 test("the bell reaches its gain at its frequency and is flat far away", () => {
-  for (const g of [-24, -12, 3]) {
+  for (const g of [-24, -12, 3, 18]) {
     const b = band({ mode: "bell", freq: 1000, gain: g, q: 2 });
     assert.ok(Math.abs(bandDb(b, 1000) - g) < 1e-6, `${g}`);
     assert.ok(Math.abs(bandDb(b, 20)) < Math.abs(g) * 0.05 + 0.01);
@@ -215,7 +215,7 @@ test("a drag sets the frequency, and the gain for a band that has one, inside th
   const d = dragTo(band({ mode: "bell" }), xOf(2000, v), yOf(-6, v), v);
   assert.ok(Math.abs(d.freq - 2000) < 2 && d.gain != null && Math.abs(d.gain + 6) < 0.1);
   // past the edges
-  assert.deepEqual(dragTo(band({ mode: "bell" }), -40, 0, v), { freq: 20, gain: 3 });
+  assert.deepEqual(dragTo(band({ mode: "bell" }), -40, 0, v), { freq: 20, gain: 18 });
   assert.deepEqual(dragTo(band({ mode: "bell" }), 900, 400, v), { freq: 20000, gain: -24 });
   // a cut or a notch has no gain to set
   assert.equal(dragTo(band({ mode: "highcut" }), xOf(2000, v), yOf(-6, v), v).gain, undefined);
@@ -240,7 +240,7 @@ test("a click on empty space makes a bell at that frequency and gain", () => {
   const n = newBand(xOf(3000, v), yOf(2, v), v);
   assert.equal(n.mode, "bell");
   assert.ok(Math.abs(n.freq - 3000) < 3 && Math.abs(n.gain - 2) < 0.1);
-  assert.equal(newBand(10, 0, v).gain, 3);
+  assert.equal(newBand(10, 0, v).gain, 18);
 });
 
 // ---------------------------------------------------------------- text and commands

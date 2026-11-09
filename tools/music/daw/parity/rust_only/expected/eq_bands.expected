@@ -9,7 +9,7 @@
 5:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
 6: clip [1] on pad: bar 1, to the end of bar 4, kick, loop
 6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
-7: eq: mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071) auto, slope 12..48 (24), on 0..1 (1) auto, b2_mode lowcut|highcut|bell|lowshelf|highshelf|notch (lowshelf), b2_freq 20Hz..20kHz (80Hz) auto, b2_gain -24dB..3dB (0dB) auto, b2_q 0.1..10 (0.7071) auto, b2_slope 12..48 (24), b2_on 0..1 (0) auto, b3_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b3_freq 20Hz..20kHz (250Hz) auto, b3_gain -24dB..3dB (0dB) auto, b3_q 0.1..10 (0.7071) auto, b3_slope 12..48 (24), b3_on 0..1 (0) auto, b4_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b4_freq 20Hz..20kHz (600Hz) auto, b4_gain -24dB..3dB (0dB) auto, b4_q 0.1..10 (0.7071) auto, b4_slope 12..48 (24), b4_on 0..1 (0) auto, b5_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b5_freq 20Hz..20kHz (1.5kHz) auto, b5_gain -24dB..3dB (0dB) auto, b5_q 0.1..10 (0.7071) auto, b5_slope 12..48 (24), b5_on 0..1 (0) auto, b6_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b6_freq 20Hz..20kHz (3.5kHz) auto, b6_gain -24dB..3dB (0dB) auto, b6_q 0.1..10 (0.7071) auto, b6_slope 12..48 (24), b6_on 0..1 (0) auto, b7_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b7_freq 20Hz..20kHz (8kHz) auto, b7_gain -24dB..3dB (0dB) auto, b7_q 0.1..10 (0.7071) auto, b7_slope 12..48 (24), b7_on 0..1 (0) auto, b8_mode lowcut|highcut|bell|lowshelf|highshelf|notch (highshelf), b8_freq 20Hz..20kHz (12kHz) auto, b8_gain -24dB..3dB (0dB) auto, b8_q 0.1..10 (0.7071) auto, b8_slope 12..48 (24), b8_on 0..1 (0) auto
+7: eq: mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..18dB (0dB) auto, q 0.1..10 (0.7071) auto, slope 12..48 (24), on 0..1 (1) auto, b2_mode lowcut|highcut|bell|lowshelf|highshelf|notch (lowshelf), b2_freq 20Hz..20kHz (80Hz) auto, b2_gain -24dB..18dB (0dB) auto, b2_q 0.1..10 (0.7071) auto, b2_slope 12..48 (24), b2_on 0..1 (0) auto, b3_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b3_freq 20Hz..20kHz (250Hz) auto, b3_gain -24dB..18dB (0dB) auto, b3_q 0.1..10 (0.7071) auto, b3_slope 12..48 (24), b3_on 0..1 (0) auto, b4_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b4_freq 20Hz..20kHz (600Hz) auto, b4_gain -24dB..18dB (0dB) auto, b4_q 0.1..10 (0.7071) auto, b4_slope 12..48 (24), b4_on 0..1 (0) auto, b5_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b5_freq 20Hz..20kHz (1.5kHz) auto, b5_gain -24dB..18dB (0dB) auto, b5_q 0.1..10 (0.7071) auto, b5_slope 12..48 (24), b5_on 0..1 (0) auto, b6_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b6_freq 20Hz..20kHz (3.5kHz) auto, b6_gain -24dB..18dB (0dB) auto, b6_q 0.1..10 (0.7071) auto, b6_slope 12..48 (24), b6_on 0..1 (0) auto, b7_mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), b7_freq 20Hz..20kHz (8kHz) auto, b7_gain -24dB..18dB (0dB) auto, b7_q 0.1..10 (0.7071) auto, b7_slope 12..48 (24), b7_on 0..1 (0) auto, b8_mode lowcut|highcut|bell|lowshelf|highshelf|notch (highshelf), b8_freq 20Hz..20kHz (12kHz) auto, b8_gain -24dB..18dB (0dB) auto, b8_q 0.1..10 (0.7071) auto, b8_slope 12..48 (24), b8_on 0..1 (0) auto
 line 8 failed: eq lead
   error: lead has no eq (fx lead add eq)
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
@@ -149,121 +149,122 @@ line 1 failed: eq lead set 6 freq=10Hz
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude eqbands from line 56, exit 1]
-line 1 failed: eq lead set 6 gain=6dB
-  error: band 6: eq gain 6dB is outside -24dB .. 3dB
+line 1 failed: eq lead set 6 gain=20dB
+  error: band 6: eq gain 20dB is outside -24dB .. 18dB
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude eqbands from line 57, exit 1]
-line 1 failed: eq lead set 6 q=0.05
+1: band 6. bell 6kHz 18dB q=0.7071 on
+line 2 failed: eq lead set 6 q=0.05
   error: band 6: eq q 0.05 is outside 0.1 .. 10
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
-stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
 (<T> s)
-[batch --who claude eqbands from line 58, exit 1]
+[batch --who claude eqbands from line 59, exit 1]
 line 1 failed: eq lead set 6 mode=peak
   error: band 6: mode 'peak': use one of lowcut, highcut, bell, lowshelf, highshelf, notch
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 59, exit 1]
+[batch --who claude eqbands from line 60, exit 1]
 line 1 failed: eq lead set 6 slope=24
   error: band 6 is a bell: slope is for lowcut and highcut
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 60, exit 1]
+[batch --who claude eqbands from line 61, exit 1]
 line 1 failed: eq lead set 6 mode=lowcut gain=-3dB
   error: band 6 is a lowcut: it has no gain
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 61, exit 1]
+[batch --who claude eqbands from line 62, exit 1]
 line 1 failed: eq lead set 6 mode=lowcut q=2
   error: band 6 is a lowcut: it has no q; slope= sets how steep it is (12, 24, 36 or 48)
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 62, exit 1]
+[batch --who claude eqbands from line 63, exit 1]
 line 1 failed: eq lead set 6 mode=notch gain=-3dB
   error: band 6 is a notch: it has no gain
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 63, exit 1]
+[batch --who claude eqbands from line 64, exit 1]
 line 1 failed: eq lead set 6
   error: nothing to set: give mode=, freq=, gain=, q= or slope=
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 64, exit 1]
+[batch --who claude eqbands from line 65, exit 1]
 line 1 failed: eq lead set 6 wet=1
   error: unknown option 'wet='; options: freq, fx, gain, mode, q, slope
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 65, exit 1]
+[batch --who claude eqbands from line 66, exit 1]
 line 1 failed: eq lead add peak 1kHz
   error: band 8: mode 'peak': use one of lowcut, highcut, bell, lowshelf, highshelf, notch
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 66, exit 1]
+[batch --who claude eqbands from line 67, exit 1]
 line 1 failed: eq lead add bell
   error: eq <track> add <mode> <freq> [<gain>] [q=] [slope=]; mode: lowcut, highcut, bell, lowshelf, highshelf or notch
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 67, exit 1]
+[batch --who claude eqbands from line 68, exit 1]
 line 1 failed: eq lead add bell 1kHz -3dB gain=-2dB
   error: eq add: gain is given twice
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 68, exit 1]
+[batch --who claude eqbands from line 69, exit 1]
 line 1 failed: eq lead add lowcut 100Hz -3dB
   error: band 8 is a lowcut: it has no gain
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 69, exit 1]
+[batch --who claude eqbands from line 70, exit 1]
 line 1 failed: eq lead bogus 1
   error: eq lead bogus: use add, set, on, off or remove
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 70, exit 1]
+[batch --who claude eqbands from line 71, exit 1]
 line 1 failed: eq lead on
   error: eq <track> on <band> [fx=<n>]
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 71, exit 1]
+[batch --who claude eqbands from line 72, exit 1]
 line 1 failed: eq lead on 6 7
   error: eq <track> on <band> [fx=<n>]
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 72, exit 1]
+[batch --who claude eqbands from line 73, exit 1]
 line 1 failed: eq lead fx=9 on 6
   error: effect 9: the chain has 1 (fx <track> lists them)
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 73, exit 1]
+[batch --who claude eqbands from line 74, exit 1]
 line 1 failed: eq nosuch
   error: no track 'nosuch'; tracks: lead, pad
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 74, exit 1]
+[batch --who claude eqbands from line 75, exit 1]
 line 1 failed: eq
   error: name a track, like: eq bass add bell 250Hz -3dB
   usage: eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]  (help eq)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 75, exit 1]
-1: undid 1 change: 2 tracks, 1 samples, 2 clips, 8 bars (30 more can be undone, 1 can be redone)
+[batch --who claude eqbands from line 76, exit 1]
+1: undid 1 change: 2 tracks, 1 samples, 2 clips, 8 bars (31 more can be undone, 1 can be redone)
 2: lead eq 1:
 2: 1. lowcut 90Hz slope=48 on
 2: 2. bell 800Hz 3dB q=0.7071 on
@@ -272,8 +273,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 2: 5. notch 1kHz q=4 on
 2: 6. bell 6kHz -1dB q=0.7071 on
 2: 7. bell 5kHz 0dB q=0.7071 on
-2: 8. bell 7kHz 0dB q=0.7071 on
-3: undid 1 change: 2 tracks, 1 samples, 2 clips, 8 bars (29 more can be undone, 2 can be redone)
+3: undid 1 change: 2 tracks, 1 samples, 2 clips, 8 bars (30 more can be undone, 2 can be redone)
 4: lead eq 1:
 4: 1. lowcut 90Hz slope=48 on
 4: 2. bell 800Hz 3dB q=0.7071 on
@@ -282,6 +282,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 4: 5. notch 1kHz q=4 on
 4: 6. bell 6kHz -1dB q=0.7071 on
 4: 7. bell 5kHz 0dB q=0.7071 on
+4: 8. bell 7kHz 0dB q=0.7071 on
 5: redid 1 change: 2 tracks, 1 samples, 2 clips, 8 bars (1 more can be redone)
 6: lead eq 1:
 6: 1. lowcut 90Hz slope=48 on
@@ -291,7 +292,6 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 6: 5. notch 1kHz q=4 on
 6: 6. bell 6kHz -1dB q=0.7071 on
 6: 7. bell 5kHz 0dB q=0.7071 on
-6: 8. bell 7kHz 0dB q=0.7071 on
 7: automated lead b2_freq (effect 1: eq): 1:200Hz, 4:2kHz
 8: automated lead b4_gain (effect 1: eq): 1:0dB, 4:-12dB
 9: automated lead b3_q (effect 1: eq): 1:0.5, 4:6
@@ -302,32 +302,32 @@ line 12 failed: automate lead b2_mode 1:0 4:2 fx=1
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 11 commands before line 12 are saved; line 12 and after were not run (the song is as it was before line 12)
 (<T> s)
-[batch --who claude eqbands from line 87, exit 1]
+[batch --who claude eqbands from line 88, exit 1]
 line 1 failed: automate lead b2_slope 1:12 4:48 fx=1
   error: automation[5] (lead b2_slope): eq b2_slope can't be automated; these can: freq, gain, q, on, b2_freq, b2_gain, b2_q, b2_on, b3_freq, b3_gain, b3_q, b3_on, b4_freq, b4_gain, b4_q, b4_on, b5_freq, b5_gain, b5_q, b5_on, b6_freq, b6_gain, b6_q, b6_on, b7_freq, b7_gain, b7_q, b7_on, b8_freq, b8_gain, b8_q, b8_on
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 88, exit 1]
+[batch --who claude eqbands from line 89, exit 1]
 line 1 failed: automate lead b9_freq 1:200Hz 4:2kHz fx=1
   error: eq has no parameter 'b9_freq'; it has mode, freq, gain, q, slope, on, b2_mode, b2_freq, b2_gain, b2_q, b2_slope, b2_on, b3_mode, b3_freq, b3_gain, b3_q, b3_slope, b3_on, b4_mode, b4_freq, b4_gain, b4_q, b4_slope, b4_on, b5_mode, b5_freq, b5_gain, b5_q, b5_slope, b5_on, b6_mode, b6_freq, b6_gain, b6_q, b6_slope, b6_on, b7_mode, b7_freq, b7_gain, b7_q, b7_slope, b7_on, b8_mode, b8_freq, b8_gain, b8_q, b8_slope, b8_on
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 89, exit 1]
-line 1 failed: automate lead b2_gain 1:0dB 4:6dB fx=1
-  error: automation[5] (lead b2_gain): eq b2_gain automation value 6.0 is outside -24 .. 3
+[batch --who claude eqbands from line 90, exit 1]
+line 1 failed: automate lead b2_gain 1:0dB 4:20dB fx=1
+  error: automation[5] (lead b2_gain): eq b2_gain automation value 20.0 is outside -24 .. 18
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 90, exit 1]
+[batch --who claude eqbands from line 91, exit 1]
 line 1 failed: automate lead b2_on 1:0 4:2 fx=1
   error: automation[5] (lead b2_on): eq b2_on automation value 2.0 is outside 0 .. 1
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude eqbands from line 91, exit 0]
-1: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass
+[batch --who claude eqbands from line 92, exit 0]
+1: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass
 2: lead eq 1:
 2: 1. lowcut 90Hz slope=48 on
 2: 2. bell 800Hz 3dB q=0.7071 on
@@ -336,10 +336,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 2: 5. notch 1kHz q=4 on
 2: 6. bell 6kHz -1dB q=0.7071 on
 2: 7. bell 5kHz 0dB q=0.7071 on
-2: 8. bell 7kHz 0dB q=0.7071 on
 3: band 3. lowshelf 150Hz -6dB q=0.7071 on
-4: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1
-5: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1
+4: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1
+5: lead fx: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1
 6: lead fx: 1. eq bell 1kHz 3dB
 7: lead eq 1:
 7: 1. bell 1kHz 3dB q=0.7071 on
@@ -377,18 +376,19 @@ ok: 7 commands
 {"n": 29, "time": "<TIME>", "who": "claude", "command": "eq lead add bell 5kHz", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
 {"n": 30, "time": "<TIME>", "who": "claude", "command": "eq lead add bell 7kHz", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "touched": ["track:lead"]}]}
 {"n": 31, "time": "<TIME>", "who": "claude", "command": "eq lead remove 8", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
-{"n": 32, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "touched": ["track:lead"]}]}
-{"n": 33, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
-{"n": 34, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "touched": ["track:lead"]}]}
-{"n": 35, "time": "<TIME>", "who": "claude", "command": "automate lead b2_freq 1:200Hz 4:2kHz fx=1", "changed": [{"subject": "lead b2_freq automation", "detail": "added", "text": "lead b2_freq automation added", "touched": ["track:lead"]}]}
-{"n": 36, "time": "<TIME>", "who": "claude", "command": "automate lead b4_gain 1:0dB 4:-12dB fx=1", "changed": [{"subject": "lead b4_gain automation", "detail": "added", "text": "lead b4_gain automation added", "touched": ["track:lead"]}]}
-{"n": 37, "time": "<TIME>", "who": "claude", "command": "automate lead b3_q 1:0.5 4:6 fx=1", "changed": [{"subject": "lead b3_q automation", "detail": "added", "text": "lead b3_q automation added", "touched": ["track:lead"]}]}
-{"n": 38, "time": "<TIME>", "who": "claude", "command": "automate lead b5_on 1:0 2:1 fx=1", "changed": [{"subject": "lead b5_on automation", "detail": "added", "text": "lead b5_on automation added", "touched": ["track:lead"]}]}
-{"n": 39, "time": "<TIME>", "who": "claude", "command": "automate lead freq 1:50Hz 4:150Hz fx=1", "changed": [{"subject": "lead freq automation", "detail": "added", "text": "lead freq automation added", "touched": ["track:lead"]}]}
-{"n": 40, "time": "<TIME>", "who": "claude", "command": "fx lead bypass 1", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass", "touched": ["track:lead"]}]}
-{"n": 41, "time": "<TIME>", "who": "claude", "command": "eq lead set 3 gain=-6dB", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass", "touched": ["track:lead"]}]}
-{"n": 42, "time": "<TIME>", "who": "claude", "command": "fx lead enable 1", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "touched": ["track:lead"]}]}
-{"n": 43, "time": "<TIME>", "who": "claude", "command": "fx lead set 1 eq bell 1kHz 3dB", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq bell 1kHz 3dB", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq bell 1kHz 3dB", "touched": ["track:lead"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "eq lead set 6 gain=18dB", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=18dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=18dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
+{"n": 33, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=18dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=18dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
+{"n": 34, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1", "touched": ["track:lead"]}]}
+{"n": 35, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 b8_mode=bell b8_freq=7kHz b8_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
+{"n": 36, "time": "<TIME>", "who": "claude", "command": "automate lead b2_freq 1:200Hz 4:2kHz fx=1", "changed": [{"subject": "lead b2_freq automation", "detail": "added", "text": "lead b2_freq automation added", "touched": ["track:lead"]}]}
+{"n": 37, "time": "<TIME>", "who": "claude", "command": "automate lead b4_gain 1:0dB 4:-12dB fx=1", "changed": [{"subject": "lead b4_gain automation", "detail": "added", "text": "lead b4_gain automation added", "touched": ["track:lead"]}]}
+{"n": 38, "time": "<TIME>", "who": "claude", "command": "automate lead b3_q 1:0.5 4:6 fx=1", "changed": [{"subject": "lead b3_q automation", "detail": "added", "text": "lead b3_q automation added", "touched": ["track:lead"]}]}
+{"n": 39, "time": "<TIME>", "who": "claude", "command": "automate lead b5_on 1:0 2:1 fx=1", "changed": [{"subject": "lead b5_on automation", "detail": "added", "text": "lead b5_on automation added", "touched": ["track:lead"]}]}
+{"n": 40, "time": "<TIME>", "who": "claude", "command": "automate lead freq 1:50Hz 4:150Hz fx=1", "changed": [{"subject": "lead freq automation", "detail": "added", "text": "lead freq automation added", "touched": ["track:lead"]}]}
+{"n": 41, "time": "<TIME>", "who": "claude", "command": "fx lead bypass 1", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass", "touched": ["track:lead"]}]}
+{"n": 42, "time": "<TIME>", "who": "claude", "command": "eq lead set 3 gain=-6dB", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=2dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass", "touched": ["track:lead"]}]}
+{"n": 43, "time": "<TIME>", "who": "claude", "command": "fx lead enable 1", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 bypass -> eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1", "touched": ["track:lead"]}]}
+{"n": 44, "time": "<TIME>", "who": "claude", "command": "fx lead set 1 eq bell 1kHz 3dB", "changed": [{"subject": "lead effects", "detail": "1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq bell 1kHz 3dB", "text": "lead effects: 1. eq lowcut 90Hz slope=48 b2_mode=bell b2_freq=800Hz b2_gain=3dB b2_on=1 b3_mode=lowshelf b3_freq=150Hz b3_gain=-6dB b3_on=1 b4_mode=highcut b4_freq=700Hz b4_gain=-2dB b4_slope=12 b4_on=1 b5_mode=notch b5_freq=1kHz b5_q=4 b5_on=1 b6_freq=6kHz b6_gain=-1dB b6_on=1 b7_freq=5kHz b7_on=1 -> eq bell 1kHz 3dB", "touched": ["track:lead"]}]}
 === file reports/eqbands/commands.log
 [CRLF line endings]
 <TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
@@ -446,7 +446,8 @@ ok: 7 commands
 <TIME>	claude	error: band 8 is not in use	eq lead remove 8
 <TIME>	claude	error: band 6: eq freq 30kHz is outside 20Hz .. 20kHz	eq lead set 6 freq=30kHz
 <TIME>	claude	error: band 6: eq freq 10Hz is outside 20Hz .. 20kHz	eq lead set 6 freq=10Hz
-<TIME>	claude	error: band 6: eq gain 6dB is outside -24dB .. 3dB	eq lead set 6 gain=6dB
+<TIME>	claude	error: band 6: eq gain 20dB is outside -24dB .. 18dB	eq lead set 6 gain=20dB
+<TIME>	claude	ok	eq lead set 6 gain=18dB
 <TIME>	claude	error: band 6: eq q 0.05 is outside 0.1 .. 10	eq lead set 6 q=0.05
 <TIME>	claude	error: band 6: mode 'peak': use one of lowcut, highcut, bell, lowshelf, highshelf, notch	eq lead set 6 mode=peak
 <TIME>	claude	error: band 6 is a bell: slope is for lowcut and highcut	eq lead set 6 slope=24
@@ -479,7 +480,7 @@ ok: 7 commands
 <TIME>	claude	error: b2_mode '0': use one of lowcut, highcut, bell, lowshelf, highshelf, notch	automate lead b2_mode 1:0 4:2 fx=1
 <TIME>	claude	error: automation[5] (lead b2_slope): eq b2_slope can't be automated; these can: freq, gain, q, on, b2_freq, b2_gain, b2_q, b2_on, b3_freq, b3_gain, b3_q, b3_on, b4_freq, b4_gain, b4_q, b4_on, b5_freq, b5_gain, b5_q, b5_on, b6_freq, b6_gain, b6_q, b6_on, b7_freq, b7_gain, b7_q, b7_on, b8_freq, b8_gain, b8_q, b8_on	automate lead b2_slope 1:12 4:48 fx=1
 <TIME>	claude	error: eq has no parameter 'b9_freq'; it has mode, freq, gain, q, slope, on, b2_mode, b2_freq, b2_gain, b2_q, b2_slope, b2_on, b3_mode, b3_freq, b3_gain, b3_q, b3_slope, b3_on, b4_mode, b4_freq, b4_gain, b4_q, b4_slope, b4_on, b5_mode, b5_freq, b5_gain, b5_q, b5_slope, b5_on, b6_mode, b6_freq, b6_gain, b6_q, b6_slope, b6_on, b7_mode, b7_freq, b7_gain, b7_q, b7_slope, b7_on, b8_mode, b8_freq, b8_gain, b8_q, b8_slope, b8_on	automate lead b9_freq 1:200Hz 4:2kHz fx=1
-<TIME>	claude	error: automation[5] (lead b2_gain): eq b2_gain automation value 6.0 is outside -24 .. 3	automate lead b2_gain 1:0dB 4:6dB fx=1
+<TIME>	claude	error: automation[5] (lead b2_gain): eq b2_gain automation value 20.0 is outside -24 .. 18	automate lead b2_gain 1:0dB 4:20dB fx=1
 <TIME>	claude	error: automation[5] (lead b2_on): eq b2_on automation value 2.0 is outside 0 .. 1	automate lead b2_on 1:0 4:2 fx=1
 <TIME>	claude	ok	fx lead bypass 1
 <TIME>	claude	ok	eq lead
@@ -551,21 +552,23 @@ sha256 d91a7e780972e534f68aefabc741540b4869e950668300210bc9d01350f9e53b
 === file songs/.history/eqbands/000031.toml
 sha256 a72b8b881db6bec05f8617d816640f49f90f31d0136d062d68f51dbfe6e772f9
 === file songs/.history/eqbands/000032.toml
-sha256 2c986fbb97071494a910dbacaf311a33d48a56f9813eda6ab957a8fbd1d68a47
+sha256 d91a7e780972e534f68aefabc741540b4869e950668300210bc9d01350f9e53b
 === file songs/.history/eqbands/000033.toml
-sha256 cef724f9c48b1cf380ba878f1202e8ea3bf2af93aa095ae67c5f0154ecf7a7cd
+sha256 1a1fa7e433992bb04fb0193954106d67baa5bb37cadb5e3c794fd547b6b12b9e
 === file songs/.history/eqbands/000034.toml
-sha256 4952c8d1e650cc7864d19ba0d7c33435b0170f41812d157d34e88732575b36de
+sha256 33178c128089090d6225943d812ddcfe39614d851a9bc7bbf885758633899a0f
 === file songs/.history/eqbands/000035.toml
-sha256 87fa6e5f50b6bf6ad25f6a94f0b9e2f9633e21e3c291287a91e3f8f60dbde1d8
+sha256 d7bd817d6ee00ed005e5394f7417fcd1f426e9526cea4cf1bfe76b62b62ab354
 === file songs/.history/eqbands/000036.toml
-sha256 5130d2f623b6ec87130258b28c5431b7ac803116b1e9c1bfb13bc76934675a6f
+sha256 1c637f30076d4516c3b0ca9d81e93beb58f134c3e0cb70a5358184e2fe3e8b02
 === file songs/.history/eqbands/000037.toml
-sha256 97391538a65d4dee5dd9b77017e972bc55964fd1cc54b5cac5eec71b8a4ad411
+sha256 bd4d99b3e0991be72e5112f52594e6df968df24c351e9c60ee93913579839d4a
 === file songs/.history/eqbands/000038.toml
-sha256 d4c87e6394757feb14a77f8b9746235f845a3555494b7e1729a3903327249855
+sha256 c163d2f15cf08853418c4aba97acf1e73bbf440918f9ce65738e8281b05aec2c
 === file songs/.history/eqbands/000039.toml
-sha256 f42e77a70fc0489cade237ba3dc6731c0ca722a46cf505a973623d1ca601eb1a
+sha256 c6071104103d2aa9ea2ce36a6ec179f60ad9b0b6b214427f9a98b9cf60d4e042
+=== file songs/.history/eqbands/000040.toml
+sha256 d02084804dca5dff8ae19f0ec6f1a3e2ca8a17893a45e667c2f52def7c21d52d
 === file songs/eqbands.song.toml
 [song]
 name = "eqbands"

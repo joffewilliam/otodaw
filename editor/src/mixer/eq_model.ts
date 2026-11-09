@@ -12,7 +12,7 @@ export const SR = 48000;
 export const F_LO = 20;
 export const F_HI = 20000;
 export const G_LO = -24;
-export const G_HI = 3;
+export const G_HI = 18;
 export const Q_LO = 0.1;
 export const Q_HI = 10;
 
@@ -184,14 +184,14 @@ export function logFreqs(n: number): number[] {
 // ---------------------------------------------------------------- the graph
 
 export type View = { w: number; h: number; dbLo: number; dbHi: number };
-/** The graph shows 30 dB below flat to 12 dB above (a band goes from -24 to +3 dB). */
+/** The graph shows 30 dB below flat to 24 dB above (a band goes from -24 to +18 dB). */
 export const DB_LO = -30;
-export const DB_HI = 12;
+export const DB_HI = 24;
 export const view = (w: number, h: number): View => ({ w, h, dbLo: DB_LO, dbHi: DB_HI });
 
 /** The grid: frequencies with a line, and dB with a line. */
 export const GRID_HZ = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
-export const GRID_DB = [-24, -18, -12, -6, 0, 6, 12];
+export const GRID_DB = [-24, -18, -12, -6, 0, 6, 12, 18];
 
 export const xOf = (f: number, v: View) => (Math.log(f / F_LO) / Math.log(F_HI / F_LO)) * v.w;
 export const fOf = (x: number, v: View) => F_LO * (F_HI / F_LO) ** (Math.min(v.w, Math.max(0, x)) / v.w);

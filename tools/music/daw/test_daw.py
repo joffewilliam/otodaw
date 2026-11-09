@@ -122,7 +122,7 @@ def test_song_keys():
     raises(lambda: Song.loads(s.dumps().replace('loop = true', 'loop = true\nwobble = 1', 1)), "unknown key wobble")
     raises(lambda: s.add_track("x", group="pad"), "not a group track")
     raises(lambda: s.add_clip("pad", [7, 9], "tone"), "run past")
-    raises(lambda: s.add_track("y", fx=["eq bell 1kHz 9dB"]), "outside")
+    raises(lambda: s.add_track("y", fx=["eq bell 1kHz 20dB"]), "outside")
     raises(lambda: s.set_sample("bad", "x.wav", ["stretch fast"]), "not a number")
     raises(lambda: s.set_automation("pad", "cutoff", [[1, 1]], fx=1), "fx 1")
     raises(lambda: s.remove_track("kick"), "clips")
@@ -871,9 +871,9 @@ def test_eq_bands():
     raises(lambda: b.set_automation("pad2", "mode", [[1, 0], [2, 1]], fx=1), "can't be automated")
     raises(lambda: b.set_automation("pad2", "b2_slope", [[1, 12], [2, 48]], fx=1), "can't be automated")
     raises(lambda: b.set_automation("pad2", "b9_freq", [[1, 100.0], [2, 200.0]], fx=1), "no parameter 'b9_freq'")
-    raises(lambda: b.set_automation("pad2", "b2_gain", [[1, 0.0], [2, 6.0]], fx=1), "outside")
+    raises(lambda: b.set_automation("pad2", "b2_gain", [[1, 0.0], [2, 20.0]], fx=1), "outside")
     # values are checked like the rest
-    for bad, want in (("eq b2_freq=10Hz", "outside"), ("eq b3_gain=6dB", "outside"), ("eq b4_q=0.01", "outside"),
+    for bad, want in (("eq b2_freq=10Hz", "outside"), ("eq b3_gain=20dB", "outside"), ("eq b4_q=0.01", "outside"),
                       ("eq b5_on=2", "outside"), ("eq b5_mode=peak", "use one of"), ("eq b9_on=1", "no parameter 'b9_on'"),
                       ("eq b5_on=1 b5_on=0", "given twice")):
         try:
@@ -881,6 +881,48 @@ def test_eq_bands():
             raise AssertionError(f"'{bad}' was accepted")
         except fx.FxError as err:
             assert want in str(err), (bad, str(err))
+
+
+def test_eq_boost_range():
+    """An eq gain goes from -24 to +18 dB on every band. The Python twin reads and writes the higher values
+    byte for byte; it plays at most +3 dB and refuses a song above that."""
+    msg_end = "render with --engine rust (daw-rs-rust) or the editor"
+    for pre in ("", "b2_", "b8_"):
+        e = fx.parse(f"eq {pre}gain=18dB" if pre else "eq bell 1kHz 18dB")
+        assert e.v[pre + "gain"] == 18.0
+        assert fx.parse(e.spec()).spec() == e.spec()
+        assert fx.parse(f"eq {pre}gain=-24dB" if pre else "eq bell 1kHz -24dB").v[pre + "gain"] == -24.0
+        for bad in (f"eq {pre}gain=18.5dB", f"eq {pre}gain=-24.5dB"):
+            try:
+                fx.parse(bad)
+                raise AssertionError(f"'{bad}' was accepted")
+            except fx.FxError as err:
+                assert "outside" in str(err), (bad, str(err))
+    assert [fx.parse(x).rust_only() for x in ("eq bell 1kHz 3dB", "eq bell 1kHz 3.5dB", "eq lowshelf 80Hz 18dB", "eq highcut 5kHz")] ==         [False, True, True, False]
+    # a song with a +18 dB band 1 and one with a +18 dB band 8: read, written back byte for byte, refused by the renderer
+    for spec in ("eq bell 1kHz 18dB", "eq lowcut 120Hz b8_on=1 b8_gain=18dB"):
+        t = make_song()
+        t.add_track("loud", fx=[spec])
+        text = t.dumps()
+        u = Song.loads(text)
+        assert u.dumps() == text and u.tracks[-1].fx == [spec], u.tracks[-1].fx
+        msg = u.plugin_refusal()
+        assert msg and msg.endswith(msg_end) and "eq" in msg, msg
+        raises(lambda: R.Renderer(u, disk_cache=False).render(), "render with --engine rust")
+    # gain automation: up to +18 dB is a valid lane, and above +3 dB the renderer refuses it
+    a = make_song()
+    a.add_track("pad2", fx=["eq bell 1kHz 0dB"])
+    a.set_automation("pad2", "gain", [[1, 0.0], [2, 2.0]], fx=1)
+    assert a.plugin_refusal() is None
+    a.set_automation("pad2", "gain", [[1, 0.0], [2, 18.0]], fx=1)
+    assert Song.loads(a.dumps()).dumps() == a.dumps()
+    msg = a.plugin_refusal()
+    assert msg and "above +3 dB" in msg and msg.endswith(msg_end), msg
+    raises(lambda: a.set_automation("pad2", "gain", [[1, 0.0], [2, 18.5]], fx=1), "outside")
+    # a song with no boost over +3 dB is as it was: not refused, same text
+    old = make_song()
+    old.add_track("quiet", fx=["eq bell 1kHz 3dB", "eq lowshelf 200Hz -24dB"])
+    assert old.plugin_refusal() is None and Song.loads(old.dumps()).dumps() == old.dumps()
 
 
 def test_clip_takes():
@@ -1129,7 +1171,7 @@ def test_master_gain_limit():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_filter_and_row_swing, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_filter_and_row_swing, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands, test_eq_boost_range]
 
 if __name__ == "__main__":
     bad = 0

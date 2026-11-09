@@ -1382,6 +1382,15 @@ default; a knob the song doesn't set has a grey pointer.
 While automation record is on and the song plays, a knob with a lane (every plugin value, and the
 effect values `automate` takes) records into its lane instead, as the rack knobs do.
 
+An on/off value is a switch, not a knob. The effect table (`editor/model/src/fx.rs`, `P.switch`, set by
+`sw(...)`) marks them; `knob_params` sends `switch: true` and the page does not guess from the range.
+They are the multiband `bN_solo` and `bN_bypass`, the splitter `bN_mute`, the pitchfix `note_*` and the
+eq `bN_on`. The panel shows them as buttons under the knobs, in a row for each word before the first `_`
+in the name (`b1`, `b2` and so on; `note` is one row of 12; a name with no `_` is a row of its own). A
+click sends one `fx <t> set <n> <name>=1` (or `=0`), which is one undo step; with automation record
+on, the click records into the value's lane like a knob does. The switches are in
+`editor/src/mixer/knobs_model.ts` (`effectSwitches`, `switchLine`, `switchLane`).
+
 The **spectrum** effect shows its bands above the knobs: 64 bars from 20 Hz to 20 kHz, 0 dB at the
 top and `floor` at the bottom. The display reads the playing sound only; it changes nothing in the
 song. It reads the engine the way the meters do: the page polls the `spectrum` command
@@ -1415,8 +1424,9 @@ into their lanes instead (`b3_freq`, `b3_gain`; band 1 is `freq`, `gain`).
 The spectrum of the track's first `spectrum` effect is drawn behind the curve, polled the way the
 spectrum effect polls it (above). A track with no `spectrum` effect shows the grid only.
 
-The gain axis ends at +3 dB because the eq's gain range is -24 to +3 dB (the design rule that an
-eq boosts at most 3 dB). The curve is computed in `editor/src/mixer/eq_model.ts` (no DOM), from
+The gain axis shows 30 dB below flat to 24 dB above, because the eq's gain range is -24 to +18 dB on
+every band (the Python renderer plays at most +3 dB and refuses a song with more: render with the
+Rust engine or the editor). The curve is computed in `editor/src/mixer/eq_model.ts` (no DOM), from
 the same band maths as the engine: the test `editor/tests/eq.test.ts` compares it with the
 response `editor/dsp/tests/eq.rs` measures from the real device (17 settings, 41 frequencies,
 fixture `editor/tests/eq_response.json`; the largest difference is 0.001 dB). The canvas is

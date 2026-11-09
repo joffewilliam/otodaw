@@ -237,7 +237,7 @@ fn every_effect_at_default_and_extreme_settings_keeps_the_limits() {
 #[test]
 fn out_of_range_values_are_errors() {
     // the cases of test_fx.py, never clamped
-    for bad in ["eq bell 1kHz 6dB", "delay 1/8 feedback=90%", "width 2", "comp makeup=6dB", "reverb size=99%", "filter lp 1kHz res=0.5", "nosuch 1", "sat 3dB bogus=1"] {
+    for bad in ["eq bell 1kHz 20dB", "delay 1/8 feedback=90%", "width 2", "comp makeup=6dB", "reverb size=99%", "filter lp 1kHz res=0.5", "nosuch 1", "sat 3dB bogus=1"] {
         assert!(spec::parse(bad).is_err(), "'{bad}' was accepted");
     }
     for good in ["eq bell 1kHz 3dB", "delay 1/8 feedback=60%", "width 1.5", "comp makeup=3dB", "reverb size=85%", "filter lp 1kHz res=0.4"] {

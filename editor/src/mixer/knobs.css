@@ -21,6 +21,12 @@
 .kn-name { max-width: 52px; margin-top: 2px; font-size: 10px; color: var(--fg-3); white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .kn-val { font-size: 9px; line-height: 10px; color: var(--fg-4); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kn-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.kn-switch-group { min-width: 18px; font-size: 10px; color: var(--fg-3); }
+.kn-switch { height: 20px; padding: 0 8px; font-size: 10px; color: var(--fg-3); background: var(--hover); border: 1px solid var(--line-hi);
+  border-radius: 3px; cursor: pointer; }
+.kn-switch:hover { border-color: var(--accent-hi); }
+.kn-switch.on { color: var(--fg-0); background: var(--button); border-color: var(--accent-hi); }
 .kn-note { color: var(--fg-3); }
 .mx-more { flex: none; margin-left: auto; width: 14px; height: 16px; padding: 0; font-size: 9px; line-height: 16px;
   color: var(--fg-4); background: transparent; border: none; cursor: pointer; }

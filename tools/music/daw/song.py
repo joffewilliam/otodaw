@@ -607,12 +607,20 @@ class Song:
                 return (f"track {a.track} has {a.param} automation; the Python renderer doesn't play it: "
                         "render with --engine rust (daw-rs-rust) or the editor")
         for a in self.automation:
-            if a.fx is None or a.fx == INSTRUMENT_FX or a.param in ("freq", "gain"):
+            if a.fx is None or a.fx == INSTRUMENT_FX:
                 continue
             try:
                 chain = self.track(a.track).fx
                 spec = chain[_fx_index(chain, a.fx, "")]
             except Exception:
+                continue
+            if spec.split()[:1] == ["eq"] and a.param == "gain":
+                top = max(a.lfo["center"] + a.lfo["depth"] if a.lfo else float("-inf"),
+                          *(p[1] for p in a.points if isinstance(p, list) and len(p) > 1), float("-inf"))
+                if top > 3.0:
+                    return (f"track {a.track} has an eq gain automation above +3 dB; the Python renderer plays at most +3 dB: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
+            if a.param in ("freq", "gain"):
                 continue
             if spec.split()[:1] == ["eq"]:
                 return (f"track {a.track} has {a.param} automation on an eq; the Python renderer automates only "
@@ -678,7 +686,7 @@ class Song:
                     return (f"track {t.name} has {eff.NAME}; the Python renderer has no {eff.NAME} effect: "
                             "render with --engine rust (daw-rs-rust) or the editor")
                 if eff.plugin is None and eff.NAME == "eq" and eff.rust_only():
-                    return (f"track {t.name} has an eq with a notch, an off band 1 or bands 2 to 8; the Python renderer plays one band: "
+                    return (f"track {t.name} has an eq with a notch, an off band 1, bands 2 to 8 or a boost over +3 dB; the Python renderer plays one band up to +3 dB: "
                             "render with --engine rust (daw-rs-rust) or the editor")
                 if eff.plugin is None and eff.v.get("lookahead", 1.0) != 1.0:
                     return (f"track {t.name} has {eff.NAME} with a look-ahead of {eff.v['lookahead']:g} ms; the Python renderer "
