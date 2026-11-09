@@ -826,7 +826,7 @@ The take itself is not changed: `fx vocals remove 1` or Undo gives back the orig
 
 ## Mixing vocals
 
-Use this order for a recorded vocal or for words placed with a word bank. The examples use a
+Use this order for any vocal track. The examples use a
 vocal track `vox` and a group `music` that holds everything else. You can't hear the result, so
 measure each step with `levels render=<bars>`, compare with the numbers before the step, and ask
 the user to listen at the end. The target numbers are starting points.
