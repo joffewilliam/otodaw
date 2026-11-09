@@ -25,6 +25,76 @@ export function toolHtml(it: { line: string; status: string; detail?: string }, 
   return `<div class="m tool ${cls}${why ? " fail" : ""}" data-i="${i}"><div class="line">${esc(it.line)}</div>${why}</div>`;
 }
 
+// ------------------------------------------------------------------ samples attached to a message
+
+/** A sample dragged from the browser onto the chat box. The agent gets all of it. */
+export type Attached = {
+  /** The library id: what `sample <name> <id>` takes. */
+  id: string;
+  name: string;
+  /** The audio file. */
+  file: string;
+  type: string;
+  kind: "loop" | "one_shot";
+  bpm: number | null;
+  key: string | null;
+  /** Length in the browser's unit. */
+  length: number | null;
+};
+
+/** The line above the attached samples. The thread cuts everything from here down and draws chips. */
+export const ATTACH_HEAD = "Attached samples (id is the library id for `sample <name> <id>`; file is the audio file):";
+
+export function attachedFrom(p: { id: string; name: string; path: string; sampleType: string; kind: "loop" | "one_shot"; bpm: number | null; key: string | null; length: number | null }): Attached {
+  return { id: p.id, name: p.name, file: p.path, type: p.sampleType, kind: p.kind, bpm: p.bpm, key: p.key, length: p.length };
+}
+
+/** `list` with `a` added; a sample that is already attached stays once. */
+export function addAttached(list: Attached[], a: Attached): Attached[] {
+  return list.some((x) => x.id === a.id) ? list : [...list, a];
+}
+
+export function removeAttached(list: Attached[], id: string): Attached[] {
+  return list.filter((x) => x.id !== id);
+}
+
+/** What goes to the agent: the typed text, then one JSON line per attached sample, in the order they were dropped. */
+export function withAttached(text: string, list: Attached[]): string {
+  const t = text.trim();
+  if (!list.length) return t;
+  return `${t}${t ? "\n\n" : ""}${ATTACH_HEAD}\n${list.map((a) => `- ${JSON.stringify(a)}`).join("\n")}`;
+}
+
+/** The reverse of `withAttached`: the typed text and the attached samples of a user message. */
+export function splitAttached(text: string): { text: string; attached: Attached[] } {
+  const at = text.indexOf(ATTACH_HEAD);
+  if (at < 0) return { text, attached: [] };
+  const attached: Attached[] = [];
+  for (const line of text.slice(at + ATTACH_HEAD.length).split("\n")) {
+    if (!line.startsWith("- ")) continue;
+    try {
+      const a = JSON.parse(line.slice(2));
+      if (a && typeof a.id === "string" && typeof a.name === "string") attached.push(a);
+    } catch { /* not one of ours: skip the line */ }
+  }
+  return { text: text.slice(0, at).trim(), attached };
+}
+
+/** The chip's text: the name. */
+export const chipLabel = (a: Attached) => a.name;
+
+/** The chip's hover text: what the agent is told about it. */
+export function chipTitle(a: Attached): string {
+  return [a.type, a.kind === "loop" ? "loop" : "one shot", a.bpm ? `${Math.round(a.bpm)} BPM` : "", a.key ?? "", a.file].filter(Boolean).join(" · ");
+}
+
+/** A user message in the thread: its text, then a chip for each attached sample. */
+export function userHtml(text: string, i: number): string {
+  const { text: t, attached } = splitAttached(text);
+  const chips = attached.map((a) => `<span class="chip" title="${esc(chipTitle(a))}">${esc(chipLabel(a))}</span>`).join("");
+  return `<div class="m user" data-i="${i}">${esc(t)}${chips ? `<div class="chips">${chips}</div>` : ""}</div>`;
+}
+
 // ------------------------------------------------------------------ the model and effort menus
 
 /** One menu: its rows and the row that is picked. */

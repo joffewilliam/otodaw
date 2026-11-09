@@ -42,6 +42,16 @@
 #chatbox { flex: none; margin: 6px; resize: none; border: 1px solid var(--edge); border-radius: 4px; background: var(--well);
   color: var(--fg-0); font: inherit; padding: 5px 8px; outline: none; }
 #chatbox:focus { border-color: var(--accent-line); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#thread .chips { margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 20px; padding: 0 7px; border: 1px solid var(--edge);
+  border-radius: 10px; background: var(--well); color: var(--fg-1); font-size: 11px; white-space: nowrap; }
+.chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip button { flex: none; width: 14px; height: 14px; padding: 0; border: none; background: transparent; color: var(--fg-4); line-height: 14px; cursor: pointer; }
+.chip button:hover { color: var(--fg-0); }
+#chatattach { flex: none; padding: 6px 6px 0; }
+#chatattach[hidden] { display: none; }
+#chat.drop-ok { outline: 2px solid var(--accent-line); outline-offset: -2px; }
 #agentstate { color: var(--fg-2); }
 #chatpicks { flex: none; display: flex; gap: 6px; padding: 0 6px 6px; }
 #chatpicks[hidden] { display: none; }

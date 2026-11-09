@@ -87,3 +87,51 @@ test("the saved picks of an agent come from the settings", () => {
   assert.deepEqual(savedPicks("lmstudio", s), { model: null, effort: null });
   assert.deepEqual(savedPicks("claude", null), { model: null, effort: null });
 });
+
+// ------------------------------------------------------------------ samples attached to a message
+import { ATTACH_HEAD, addAttached, attachedFrom, chipTitle, removeAttached, splitAttached, userHtml, withAttached } from "../src/chat_model.ts";
+
+const kick = attachedFrom({ id: "lib:1", name: "Kick 01", path: "D:/samples/kick01.wav", sampleType: "kick", kind: "one_shot", bpm: null, key: null, length: 0.4 });
+const loop = attachedFrom({ id: "lib:2", name: "Amen <break>", path: "D:/samples/amen.wav", sampleType: "drum", kind: "loop", bpm: 170, key: "Am", length: 3.5 });
+
+test("a sample attached twice stays once, and a chip can be removed", () => {
+  const l = addAttached(addAttached([], kick), kick);
+  assert.deepEqual(l, [kick]);
+  assert.deepEqual(removeAttached(addAttached(l, loop), "lib:1"), [loop]);
+});
+
+test("the agent gets the typed text, then every sample's id, file and facts in drop order", () => {
+  const t = withAttached("  use this for the drums  ", [kick, loop]);
+  const lines = t.split("\n");
+  assert.equal(lines[0], "use this for the drums");
+  assert.equal(lines[2], ATTACH_HEAD);
+  assert.deepEqual(JSON.parse(lines[3].slice(2)), kick);
+  assert.deepEqual(JSON.parse(lines[4].slice(2)), loop);
+  assert.equal(lines.length, 5);
+});
+
+test("with no samples the text goes unchanged; with no text the samples go alone", () => {
+  assert.equal(withAttached(" hi ", []), "hi");
+  assert.ok(withAttached("", [kick]).startsWith(ATTACH_HEAD));
+});
+
+test("splitAttached undoes withAttached", () => {
+  const r = splitAttached(withAttached("kick on 1 and 3\nloop under it", [kick, loop]));
+  assert.equal(r.text, "kick on 1 and 3\nloop under it");
+  assert.deepEqual(r.attached, [kick, loop]);
+  assert.deepEqual(splitAttached("plain"), { text: "plain", attached: [] });
+});
+
+test("splitAttached skips a line that is not a sample", () => {
+  const r = splitAttached(`hi\n\n${ATTACH_HEAD}\n- {not json\n- ${JSON.stringify(kick)}\n- {"x":1}`);
+  assert.deepEqual(r.attached, [kick]);
+});
+
+test("a user message shows the text and a chip per sample, escaped; plain text is unchanged", () => {
+  assert.equal(userHtml("hi <b>", 2), `<div class="m user" data-i="2">hi &lt;b&gt;</div>`);
+  const h = userHtml(withAttached("go", [loop]), 0);
+  assert.ok(h.includes(`go<div class="chips">`));
+  assert.ok(h.includes(">Amen &lt;break&gt;</span>"));
+  assert.ok(!h.includes(ATTACH_HEAD));
+  assert.ok(chipTitle(loop).includes("170 BPM") && chipTitle(loop).includes("D:/samples/amen.wav"));
+});

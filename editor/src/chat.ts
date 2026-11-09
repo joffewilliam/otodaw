@@ -8,7 +8,8 @@ import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
 import { builtinModelValue, effortPatch, isBuiltin, modelPatch, type AgentId, type BuiltinFacts, type EffortOption, type ModelOption, type Settings } from "./settings/model";
 import { loadSettings, onSettings, saveSettings } from "./settings/store";
-import { chatPicks, effortGone, esc, savedPicks, toolHtml, type Menu } from "./chat_model";
+import { addAttached, attachedFrom, chatPicks, chipLabel, chipTitle, effortGone, esc, removeAttached, savedPicks, toolHtml, userHtml, withAttached, type Attached, type Menu } from "./chat_model";
+import { DRAG_EVENTS, type DragDetail } from "./browser/model";
 import { C } from "./theme";
 
 type Opt = { id: string; name: string; kind: string };
@@ -77,7 +78,7 @@ function rich(s: string): string {
 
 function itemHtml(it: Item, i: number): string {
   switch (it.role) {
-    case "user": return `<div class="m user" data-i="${i}">${esc(it.text)}</div>`;
+    case "user": return userHtml(it.text, i);
     case "agent": return `<div class="m agent" data-i="${i}">${rich(it.text)}</div>`;
     case "tool": return toolHtml(it, i);
     case "permission": {
@@ -267,12 +268,48 @@ listen<any>("term", (e) => {
   if (e.payload.exit != null) term?.write(`\r\n`);
 });
 
+// ------------------------------------------------------------------ samples dragged in from the browser
+const attachEl = el("chatattach");
+let attached: Attached[] = [];
+
+function drawAttached() {
+  attachEl.hidden = attached.length === 0;
+  attachEl.innerHTML = attached
+    .map((a) => `<span class="chip" title="${esc(chipTitle(a))}"><span>${esc(chipLabel(a))}</span><button data-id="${esc(a.id)}" aria-label="Remove ${esc(a.name)}">×</button></span>`)
+    .join("");
+}
+attachEl.addEventListener("click", (e) => {
+  const id = (e.target as HTMLElement).closest("button")?.getAttribute("data-id");
+  if (id == null) return;
+  attached = removeAttached(attached, id);
+  drawAttached();
+});
+
+const chatPanel = el("chat");
+const sampleIn = (e: Event) => (e as CustomEvent<DragDetail>).detail.payload.type === "sample";
+chatPanel.addEventListener(DRAG_EVENTS.over, (e) => {
+  if (!sampleIn(e)) return;
+  e.preventDefault();
+  chatPanel.classList.add("drop-ok");
+});
+chatPanel.addEventListener(DRAG_EVENTS.leave, () => chatPanel.classList.remove("drop-ok"));
+chatPanel.addEventListener(DRAG_EVENTS.drop, (e) => {
+  chatPanel.classList.remove("drop-ok");
+  const p = (e as CustomEvent<DragDetail>).detail.payload;
+  if (p.type !== "sample") return;
+  attached = addAttached(attached, attachedFrom(p));
+  drawAttached();
+  box.focus();
+});
+
 box.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    const text = box.value;
-    if (!text.trim()) return;
+    if (!box.value.trim() && !attached.length) return;
+    const text = withAttached(box.value, attached);
     box.value = "";
+    attached = [];
+    drawAttached();
     invoke("chat_send", { text }).catch((err) => drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) }));
   }
 });
