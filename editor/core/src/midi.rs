@@ -779,6 +779,65 @@ fn bend_line(track: &str, from: f64, index: usize, pts: &[(f64, f64)]) -> Option
     Some(line)
 }
 
+/// A take's controllers and pressure as the clip's controller lanes: (lane name, points of beats
+/// from the clip start and values 0 to 127), thinned like the pitch wheel. A lane holds the
+/// value it had when the clip starts, if it moved before; the sustain pedal is left out (it
+/// lengthens the notes when the take is made). Lanes in the order they were first played.
+pub fn take_lanes(take: &MidiTake, tempo: &Tempo, from: f64) -> Vec<(String, Vec<(f64, f64)>)> {
+    let mut lanes: Vec<(String, Vec<(f64, f64)>, f64)> = vec![];
+    let mut add = |name: String, frame: u64, value: u8| {
+        let beat = tempo.beat_of_frame((take.clip.start + frame as i64) as f64) - from;
+        let k = match lanes.iter().position(|l| l.0 == name) {
+            Some(k) => k,
+            None => {
+                lanes.push((name, vec![], 0.0));
+                lanes.len() - 1
+            }
+        };
+        if beat <= 0.0 {
+            lanes[k].2 = value as f64;
+        } else {
+            lanes[k].1.push((beat, value as f64));
+        }
+    };
+    for c in &take.controllers {
+        add(format!("cc{}", c.controller), c.frame, c.value);
+    }
+    for p in &take.pressure {
+        let name = match p.key {
+            None => "pressure".to_string(),
+            Some(k) => format!("pressure:{k}"),
+        };
+        add(name, p.frame, p.value);
+    }
+    let mut out = vec![];
+    for (name, pts, before) in lanes {
+        let mut line = vec![(0.0, before)];
+        line.extend(crate::autorec::thin(&pts, LANE_TOL));
+        out.push((name, line));
+    }
+    out
+}
+
+/// Controller moves closer than this to the thinned line are left out (a MIDI step).
+pub const LANE_TOL: f64 = 1.0;
+
+/// The `roll ... lane <name> points` line for one recorded lane, or None when it never left 0.
+fn lane_line(track: &str, from: f64, index: usize, name: &str, pts: &[(f64, f64)]) -> Option<String> {
+    if pts.iter().all(|p| p.1 == 0.0) {
+        return None;
+    }
+    let mut line = format!("roll {} {} clip={index} lane {name} points", word(track), (from / 4.0).round() as i64 + 1);
+    let mut last = -1.0;
+    for &(b, v) in pts {
+        let b = (b * 1e6).round() / 1e6;
+        let b = if b < last { last } else { b };
+        last = b;
+        line.push_str(&format!(" {},{}", num(b), num(v.clamp(0.0, 127.0))));
+    }
+    Some(line)
+}
+
 /// The same with the clip starting at beat `from` (a bar line at or before the first note).
 fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mute: bool) -> Result<String, String> {
     let notes: Vec<&BeatNote> = notes.iter().filter(|n| n.len > 0.0 && n.start >= from).collect();
@@ -823,24 +882,30 @@ fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mu
 /// bend points` line after its clip line. The song has `clips` clips before the lines run (a new
 /// clip goes at the end), so the line names its clip by index: loop passes start at one bar.
 pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake], clips: usize, group: &str) -> Result<Vec<String>, String> {
-    let mut made: Vec<(String, Vec<(f64, f64)>, f64)> = vec![];
+    let mut made: Vec<(String, Vec<(f64, f64)>, f64, Vec<(String, Vec<(f64, f64)>)>)> = vec![];
     let last = takes.len().saturating_sub(1);
     for (k, t) in takes.iter().enumerate() {
         if let Some((l, from)) = clip_line_at(track, song_key, &take_notes(t, tempo), k != last)? {
             let bend = take_bend(t, tempo, from);
-            made.push((l, bend, from));
+            let lanes = take_lanes(t, tempo, from);
+            made.push((l, bend, from, lanes));
         }
     }
     // several passes are takes of one group, numbered in the order they were played
     let several = made.len() > 1;
     let mut out = vec![];
-    for (n, (mut l, bend, from)) in made.into_iter().enumerate() {
+    for (n, (mut l, bend, from, lanes)) in made.into_iter().enumerate() {
         if several {
             l.push_str(&format!(" take={group}:{}", n + 1));
         }
         out.push(l);
         if let Some(b) = bend_line(track, from, clips + n, &bend) {
             out.push(b);
+        }
+        for (name, pts) in &lanes {
+            if let Some(b) = lane_line(track, from, clips + n, name, pts) {
+                out.push(b);
+            }
         }
     }
     Ok(out)
@@ -994,6 +1059,7 @@ mod tests {
             clip,
             bends: bends.iter().map(|&(frame, value)| recording::midi_record::BendPoint { frame, value }).collect(),
             controllers: vec![],
+            pressure: vec![],
             pedal: vec![],
             cut_notes: 0,
             quantized: false,
@@ -1034,6 +1100,45 @@ mod tests {
         assert!(bend_line("keys", 4.0, 0, &take_bend(&bend_take(&[(0, 0), (500, 0)]), &tempo, 4.0)).is_none());
         let early = take_bend(&bend_take(&[(0, 4096)]), &tempo, 4.0);
         assert_eq!(early, vec![(0.0, 1.0)]);
+    }
+
+    #[test]
+    fn controllers_and_pressure_become_the_clips_lanes() {
+        let tempo = Tempo::constant(48000.0, 120.0);
+        let mut t = bend_take(&[]);
+        let cc = |frame, controller, value| recording::midi_record::ControllerPoint { frame, channel: 0, controller, value };
+        // the mod wheel: moved before the clip's first beat is not possible here, so a rise from
+        // beat 1 to beat 2 (a message every 240 frames), then held
+        for k in 0..=100u64 {
+            t.controllers.push(cc(24000 + k * 240, 1, (k * 127 / 100) as u8));
+        }
+        t.controllers.push(cc(72000, 11, 40));
+        t.pressure.push(recording::midi_record::PressurePoint { frame: 48000, key: None, value: 90 });
+        t.pressure.push(recording::midi_record::PressurePoint { frame: 60000, key: Some(60), value: 12 });
+        let lanes = take_lanes(&t, &tempo, 4.0);
+        assert_eq!(lanes.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["cc1", "cc11", "pressure", "pressure:60"]);
+        let wheel = &lanes[0].1;
+        assert_eq!(wheel[0], (0.0, 0.0), "the lane starts on the value before the take");
+        assert!(wheel.len() < 12, "the rise is thinned: {} points", wheel.len());
+        assert_eq!(*wheel.last().unwrap(), (2.0, 127.0));
+        assert_eq!(lanes[1].1.last().copied(), Some((3.0, 40.0)));
+        assert_eq!(lanes[2].1.last().copied(), Some((2.0, 90.0)));
+        assert_eq!(lanes[3].1.last().copied(), Some((2.5, 12.0)));
+        // the line names the clip by index, beats from the clip start, values 0 to 127
+        let line = lane_line("keys", 4.0, 3, "pressure:60", &lanes[3].1).unwrap();
+        assert_eq!(line, "roll keys 2 clip=3 lane pressure:60 points 0,0 2.5,12");
+        // a controller that never left 0 makes no line
+        assert!(lane_line("keys", 4.0, 3, "cc1", &[(0.0, 0.0), (1.0, 0.0)]).is_none());
+    }
+
+    #[test]
+    fn a_take_with_controllers_adds_its_lane_lines_after_its_clip() {
+        let tempo = Tempo::constant(48000.0, 120.0);
+        let mut t = bend_take(&[]);
+        t.controllers.push(recording::midi_record::ControllerPoint { frame: 24000, channel: 0, controller: 1, value: 64 });
+        let lines = take_lines("keys", "C minor", &tempo, &[t], 5, "").unwrap();
+        assert!(lines[0].contains("clip"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "roll keys 2 clip=5 lane cc1 points 0,0 1,64"), "{lines:?}");
     }
 
     /// A format 1 file: a tempo track and one note track at 96 ticks a beat.
