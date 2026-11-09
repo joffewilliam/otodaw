@@ -106,7 +106,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip <track> <bars> <sample> notes "<text>" [glide=] [swing=] [accent=] [key=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key, or of `key=`; `.` holds, `-` rests, `5,` is the 5th an octave down; velocity, mutes, slides and chords too (Note text, below). `swing=<50-80>\|none`, `accent="1 .6 .8 .6"\|none`, and `key="E major"\|none` are in "Swing, accents and keys on note clips". |
 | `clip remove <track\|*> [<bars>] [<sample>] [cut]` | `clip remove bass_a 25-32`, `clip remove * 49-64` | Removes the clips that start in those bars. `*` does every track (tracks with no clips there are skipped, one undo step). `cut` splits the clips that cross the edges of the bars first, so exactly those bars go. `clip <track> [<bars>]` lists them. |
 | `clip move <track\|*> <bars> to <bar[:beat]> [track=]` | `clip move growlhold 36 to 37` | Moves the clips that start in those bars. The bar (or `bar:beat`) you name lands on the target; the clips keep their places around it. `track=` moves them to another track. |
-| `clip copy <track\|*> <bars> to <bar[:beat]> [track=]` | `clip copy hat 33-40 to 9`, `clip copy * 9-24 to 33` | Copies clips the same way. `*` copies every track's clips in those bars (each stays on its track; `track=` can't go with it). |
+| `clip copy <track\|*> <bars> to <bar[:beat]> [track=] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]` | `clip copy hat 33-40 to 9`, `clip copy * 9-24 to 33`, `clip copy lead 9-16 to 33 steps=2 thin=25` | Copies clips the same way. `steps`, `octave`, `thin`, `seed` and `flip` change the notes of note clips (Copies that change the notes, below); audio and pattern clips refuse them. `*` copies every track's clips in those bars (each stays on its track; `track=` can't go with it). |
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `swing=`, `accent=`, `key=`, `loop`, `noloop`, `reverse`, `noreverse`, `mute`, `unmute`. A muted clip stays in the song and doesn't play. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `clip stretch <track> <bar[:beat]> to\|from <bar[:beat]> [clip=<index>]` | `clip stretch loop 9 to 11` | Moves an audio clip's end (`to`) or start (`from`) and stretches its sample to fill the new length, pitch kept (0.25 to 4 times). `daw-rs` only. |
@@ -145,7 +145,8 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `note answer <id> "<text>"` | `note answer 3 "took the hats down 3 dB"` | Answers a note. |
 | `offer`, `option`, `offer end` | see below | Offers 2 to 6 versions of a sound for the user to pick. `offer remove <name>` takes one back. |
 | `picks` | `picks` | Reads the user's picks. |
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. |
+| `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering (Finding repeats, below). |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. It never refuses. |
 | `help [<command>]` | `help pattern` | Usage, options and examples. |
 
 ### Sample edits
@@ -166,6 +167,42 @@ fade in | fade out` (one edit on those frames only; the rest is untouched). Time
 `trim`. A span past the end of the sample is cut to it; one that covers nothing is an error.
 
 Separate edits with spaces or commas: `tune D#1 trim 0 2b fade out 30ms`.
+
+### Copies that change the notes
+
+`clip copy` of note clips takes options that change the copies. The result is ordinary note text,
+so the song file and the piano roll treat it like any other note clip.
+
+| Option | Does |
+|---|---|
+| `steps=<n>` | Moves each note up or down n scale degrees in the key at its destination. A note between scale notes keeps its distance above the scale note under it. |
+| `octave=<n>` | Moves the clip n octaves up or down. |
+| `thin=<percent>` | Removes that percent of the notes that play, the weakest and most off-beat first. The first note of each bar stays. The same input always gives the same result; `seed=<n>` picks a different result among notes that are otherwise alike. |
+| `flip` | Plays the pitches of the copied notes backwards, keeping each note's place, length and velocity. Clips copied together count as one phrase. `roll ... flip` is a different thing: it mirrors notes around the middle of their pitch range. |
+
+### Finding repeats
+
+`repeats` compares what each track plays, bar by bar, against every earlier part of the song. It
+reads the song only, so it needs no render. Run it before `done` on a song that has `clip copy` in
+it, because a copied section doesn't sound wrong in a report.
+
+```
+chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, bobobo, chops, shaker
+clearing (49-56): 8 of 8 bars repeat trail (9-16) on 3 of 3 tracks: marimba, kalimba, bass
+ruins (17-24): nothing repeats an earlier section
+32 of 56 bars repeat an earlier section on most tracks
+```
+
+- Each line names the earlier place and how many of the tracks that sound in the section repeat
+  it. `on 1 of 10 tracks: shaker` is a shaker pattern coming back, not a copied section. A part
+  that repeats a different earlier place gets an `also` line.
+- Notes count as the pitch, place and length they play; a velocity change alone doesn't make a part
+  different. Audio clips and step hits count as the sample and where in it they start.
+- A song or stretch of bars with no section is cut in 8-bar blocks.
+- One clip that plays over both places doesn't count. A track that plays one sample through most of
+  the song in long clips is left out.
+- A section where every track loops every 1, 2, 4 or 8 bars gets one extra line, like
+  `verse (9-16): every track loops every 2 bars`.
 
 ### Note text
 
@@ -483,7 +520,7 @@ slice n on the key n above `First slice key` (60, C4, by default).
 
 | Command | Does |
 |---|---|
-| `slice <sample>` | Lists where the slices start, in seconds. |
+| `slice <sample>` | Lists the slices with their start in seconds and a few words about each (below). |
 | `slice <sample> onsets [<dB>]` | Slices at the hits (the `chop onsets` detector, default 9 dB) and keeps the points. |
 | `slice <sample> equal <n>` | n slices of the same length (1 to 128). |
 | `slice <sample> add <time>` | A new slice start (`0.5s`, `200ms`, `2b`), at least 1 ms from the others. |
@@ -493,6 +530,26 @@ slice n on the key n above `First slice key` (60, C4, by default).
 | `slice <sample> set <n> [pitch=<semitones>] [gain=<dB>] [reverse\|forward]` | What slice n plays with: pitch -24 to 24, gain -60 to 12 dB, reverse. Stored on the sample as `slices = [{ slice = 2, pitch = 3.0, gain_db = -2.5, reverse = true }]`; the defaults (0, 0, forward) are never written. A clip on `<sample>.n` and the sampler in slice mode play them. `add` and `remove` move the settings of the slices after them; `onsets`, `equal` and `clear` drop them. The Python renderer refuses a song that plays them. |
 
 A change that would leave a clip or an instrument on a slice past the last one is refused.
+
+`sample` and `synth` with a `chop`, `slice <sample>`, and `slice <sample> onsets` or `equal` describe
+each slice, measured on the chopped audio after every edit, so you can pick a slice without
+hearing it:
+
+```
+bongo: 17 slices
+ 0  0.000 s  low hit, loud
+ 1  0.227 s  high hit, quiet
+ 2  0.455 s  mid tail, quiet
+```
+
+- `low`, `mid` or `high`: half of the slice's energy is below 300 Hz, between 300 Hz and 2 kHz, or
+  above 2 kHz.
+- `hit` or `tail`: the level jumps at least 6 dB in the slice's first half, to near its loudest,
+  or it doesn't (a sound that started earlier and goes on, or a slow fade in).
+- `loud` or `quiet`: within 6 dB of the sample's loudest slice, or below that.
+- `silent`: the peak is under -60 dBFS.
+- A slice with its own `slice set` is measured as it plays. With more than 32 slices the first line
+  counts each kind and the list stops at 32.
 
 Setting the same kind again keeps its preset, samples and values. Note clips on the track lose
 their samples. A sample a pad or the sampler uses can't be removed. Every change is one undo

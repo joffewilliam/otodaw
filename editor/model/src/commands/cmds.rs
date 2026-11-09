@@ -1,5 +1,6 @@
 //! Every command of commands.py: same syntax, output text and errors.
 
+use super::copychange::NoteChange;
 use super::*;
 use crate::fx;
 use crate::py::PyVal;
@@ -890,7 +891,9 @@ fn c_sample(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let sd = s.need()?.sample(&name)?.clone();
     let head = format!("sample {name} = {}{}", last_part(&sd.from), if sd.edits.is_empty() { String::new() } else { format!(" | {}", sd.edits.join(", ")) });
-    Ok(vec![head, sample_info(s, &name)?])
+    let mut out = vec![head, sample_info(s, &name)?];
+    out.extend(super::slice::words_after_chop(s, &name)?);
+    Ok(out)
 }
 
 fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -934,7 +937,9 @@ fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.need_mut()?.set_sample(&name, "resample", edits)?;
     let t0 = std::time::Instant::now();
     let line = sample_info(s, &name)?;
-    Ok(vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line])
+    let mut out = vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line];
+    out.extend(super::slice::words_after_chop(s, &name)?);
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- tracks
@@ -2694,11 +2699,12 @@ pub(super) fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_b
 
 fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let x = split_args(a, &[], Some(&["track", "clip"]))?;
+    let x = split_args(a, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
     let pos = &x.pos;
     if pos.len() != 4 || pos[2] != "to" {
         return bad(format!("clip {} <track|*> <bars> to <bar[:beat]> [track=] [clip=]", if keep { "copy" } else { "move" }));
     }
+    let change = NoteChange::parse(&x, keep)?;
     let ids = x.kv.get("clip").map(|v| clip_ids(v)).transpose()?;
     let (track, where_, target) = (pos[0].clone(), pos[1].clone(), pos[3].clone());
     // `*` takes the clips of every track; each keeps its track
@@ -2764,6 +2770,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
         }
         moved.push(c);
     }
+    let changed = change.map(|ch| ch.apply(song, &mut moved)).transpose()?;
     let same = {
         let stay: Vec<&Clip> = song.clips.iter().enumerate().filter(|(i, _)| keep || !sel.contains(i)).map(|(_, c)| c).collect();
         moved.iter().filter(|c| stay.contains(c)).count()
@@ -2791,6 +2798,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
         } else if dest != track { format!(" to {dest}") } else { String::new() }
     );
     let mut out = vec![format!("{head}: {} {span}", if keep { "the copies play" } else { "now" })];
+    out.extend(changed);
     if same > 0 {
         out.push(format!("{same} of them land on an identical clip already there, so those play doubled; undo if that is not what you want"));
     }
@@ -4454,7 +4462,9 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     s.changes_log().mark(&s.who, "done");
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
-    Ok(vec![format!("turn done: {what}")])
+    let mut out = vec![format!("turn done: {what}")];
+    out.extend(s.need().ok().and_then(super::repeats::done_line));
+    Ok(out)
 }
 
 fn c_help(_s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -4567,7 +4577,7 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms] [swing=<50-80>|none] [accent=\"1 .6\"|none] [key=\"E major\"|none]",
                   "clip remove <track|*> [<bars>] [<sample>] [cut] [clip=<index,...>]", "clip <track> [<bars>]",
-                  "clip move <track|*> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track|*> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
+                  "clip move <track|*> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track|*> <bars> to <bar[:beat]> [track=] [clip=<index,...>] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]",
                   "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [swing=] [accent=] [key=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
                   "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]", "clip crossfade <track> <bar[:beat]> [clip=<index>]",
                   "clip warp <track> <bar[:beat]> [on [bpm=<n>]|off|bpm <n>] [clip=<index>]",
@@ -4646,6 +4656,8 @@ pub static COMMANDS: &[Cmd] = &[
         "The editor's pick in the sound options panel: runs that option's commands on the song as one change (undo takes it back), or none when no option fits. Then commits the song's files.", true, false, c_pick),
     cmd!("picks", ["picks"], ["picks"],
         "Read the editor's picks from the sound options panel since your last picks: which option was picked, or none. Then lists the offers still open.", false, true, c_picks),
+    cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
+        "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
         "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited.", false, true, c_done),
     cmd!("genre", ["genre", "genre show <id>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre check dubstep"],

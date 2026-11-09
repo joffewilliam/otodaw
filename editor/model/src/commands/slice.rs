@@ -20,7 +20,7 @@
 
 use super::*;
 use crate::edit::{parse_edit, time, Edit, Time};
-use crate::seams::BuiltSample;
+use crate::seams::{BuiltSample, SliceFacts};
 use crate::song::{Num, SampleDef, SLICE_GAIN, SLICE_PITCH};
 
 /// The shortest slice a command makes, in seconds.
@@ -120,6 +120,107 @@ fn line(name: &str, starts: &[usize], sr: f64) -> String {
     format!("{name}: {} slices (0-{}) at {} s", starts.len(), starts.len() - 1, at.join(", "))
 }
 
+// ---------------------------------------------------------------- slices in words
+/// A slice whose peak is below this is silent.
+const SILENT_DB: f64 = -60.0;
+/// Half of the energy below this is low, above `HIGH_HZ` high, between them mid.
+const LOW_HZ: f64 = 300.0;
+const HIGH_HZ: f64 = 2000.0;
+/// A jump in level of at least this at the start of a slice is a hit.
+const HIT_DB: f64 = 6.0;
+/// A slice within this of the sample's loudest slice is loud.
+const LOUD_DB: f64 = 6.0;
+/// Most slices listed one by one.
+const LISTED: usize = 32;
+
+/// A slice's words: None for a silent slice, else (band, attack, level).
+fn kinds(facts: &[SliceFacts]) -> Vec<Option<(&'static str, &'static str, &'static str)>> {
+    let is_silent = |f: &SliceFacts| f.peak_db < SILENT_DB;
+    let top = facts.iter().filter(|f| !is_silent(f)).map(|f| f.loudest_db).fold(f64::NEG_INFINITY, f64::max);
+    facts
+        .iter()
+        .map(|f| {
+            if is_silent(f) {
+                return None;
+            }
+            let band = match f.median_hz {
+                x if x < LOW_HZ => "low",
+                x if x < HIGH_HZ => "mid",
+                _ => "high",
+            };
+            Some((band, if f.rise_db >= HIT_DB { "hit" } else { "tail" }, if f.loudest_db >= top - LOUD_DB { "loud" } else { "quiet" }))
+        })
+        .collect()
+}
+
+/// `17 low, 3 high` for the kinds that occur.
+fn tally(words: &[&str], of: &[&'static str]) -> String {
+    of.iter()
+        .filter_map(|k| {
+            let n = words.iter().filter(|w| *w == k).count();
+            (n > 0).then(|| format!("{n} {k}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The slices of `name` in a few words each. Over `LISTED` slices the first line counts each kind.
+fn in_words(name: &str, facts: &[SliceFacts]) -> Vec<String> {
+    let all = kinds(facts);
+    let mut head = format!("{name}: {} slices", facts.len());
+    if facts.len() > LISTED {
+        let heard: Vec<(&str, &str, &str)> = all.iter().flatten().copied().collect();
+        let mut groups = vec![];
+        for (words, of) in [
+            (heard.iter().map(|x| x.0).collect::<Vec<_>>(), &["low", "mid", "high"][..]),
+            (heard.iter().map(|x| x.1).collect::<Vec<_>>(), &["hit", "tail"][..]),
+            (heard.iter().map(|x| x.2).collect::<Vec<_>>(), &["loud", "quiet"][..]),
+        ] {
+            let t = tally(&words, of);
+            if !t.is_empty() {
+                groups.push(t);
+            }
+        }
+        let quiet = all.len() - heard.len();
+        if quiet > 0 {
+            groups.push(format!("{quiet} silent"));
+        }
+        head = format!("{head}: {}; the first {LISTED}:", groups.join("; "));
+    }
+    let mut out = vec![head];
+    for (i, (f, k)) in facts.iter().zip(&all).take(LISTED).enumerate() {
+        let words = match k {
+            Some((band, attack, level)) => format!("{band} {attack}, {level}"),
+            None => "silent".to_string(),
+        };
+        out.push(format!("{i:>2}  {:.3} s  {words}", f.start_s));
+    }
+    out
+}
+
+/// The slices of the song's sample `name` in words. Empty when there is nothing to say (no slices,
+/// or an audio side that doesn't measure them).
+fn words_of(s: &Session, name: &str) -> CR<Vec<String>> {
+    s.renderer()?;
+    let be = s.backends.clone();
+    let facts = be.borrow_mut().samples.slice_facts(s.need()?, name)?;
+    Ok(if facts.is_empty() { vec![] } else { in_words(name, &facts) })
+}
+
+/// The words a command that just set the sample's edits prints when the sample has a chop.
+pub(super) fn words_after_chop(s: &Session, name: &str) -> CR<Vec<String>> {
+    if last_chop(&s.need()?.sample(name)?.edits).is_none() {
+        return Ok(vec![]);
+    }
+    words_of(s, name)
+}
+
+/// The words, or `plain` for an audio side that doesn't measure slices.
+fn words_or(s: &Session, name: &str, plain: String) -> CR<Vec<String>> {
+    let w = words_of(s, name)?;
+    Ok(if w.is_empty() { vec![plain] } else { w })
+}
+
 pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let Some(name) = a.first().cloned() else {
         return bad("give a sample: slice <sample> [onsets|equal|add|move|remove|clear] ...");
@@ -150,7 +251,8 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let sub = a.get(1).map(|x| x.as_str()).unwrap_or("");
     let rest = &a[2.min(a.len())..];
     match (sub, rest) {
-        ("", []) => return Ok(vec![line(&name, &starts, sr)]),
+        ("", []) if pos.is_none() => return Ok(vec![line(&name, &starts, sr)]),
+        ("", []) => return words_or(s, &name, line(&name, &starts, sr)),
         ("set", r) if !r.is_empty() => {
             let i = index(&r[0], starts.len())? as i64;
             let mut cur = sd.slice_set(i);
@@ -272,7 +374,12 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     edits.extend(suffix);
     s.need_mut()?.set_sample(&name, &sd.from, edits)?;
     s.need_mut()?.set_slice_settings(&name, sets)?;
-    Ok(vec![line(&name, if count == 0 { &[0] } else { &starts }, sr)])
+    let done = line(&name, if count == 0 { &[0] } else { &starts }, sr);
+    // the commands that cut new slices say what they cut; the ones that move one point stay short
+    if count > 0 && matches!(sub, "onsets" | "equal") {
+        return words_or(s, &name, done);
+    }
+    Ok(vec![done])
 }
 
 #[cfg(test)]
@@ -294,5 +401,34 @@ mod tests {
         assert_eq!(chop_at_text(&[0, 24000, 36000], 48000.0).unwrap(), "chop at 0.5 0.75");
         assert_eq!(equal_starts(48000, 4), vec![0, 12000, 24000, 36000]);
         assert_eq!(equal_starts(10, 3), vec![0, 3, 7]);
+    }
+
+    fn fact(start_s: f64, peak_db: f64, loudest_db: f64, median_hz: f64, rise_db: f64) -> SliceFacts {
+        SliceFacts { start_s, peak_db, loudest_db, median_hz, rise_db }
+    }
+
+    #[test]
+    fn slices_in_words() {
+        let facts = [
+            fact(0.0, -3.0, -6.0, 120.0, 30.0),
+            fact(0.227, -10.0, -14.0, 3000.0, 9.0),
+            fact(0.455, -12.0, -18.0, 800.0, 0.0),
+            fact(0.682, -80.0, -90.0, 500.0, 0.0),
+        ];
+        assert_eq!(
+            in_words("bongo", &facts),
+            vec!["bongo: 4 slices", " 0  0.000 s  low hit, loud", " 1  0.227 s  high hit, quiet", " 2  0.455 s  mid tail, quiet", " 3  0.682 s  silent"]
+        );
+    }
+
+    #[test]
+    fn a_long_list_counts_the_kinds_and_shows_the_first_32() {
+        let mut facts: Vec<SliceFacts> = (0..40).map(|i| fact(i as f64, -3.0, -6.0, 100.0, 20.0)).collect();
+        facts[35] = fact(35.0, -90.0, -95.0, 0.0, 0.0);
+        facts[36] = fact(36.0, -3.0, -30.0, 5000.0, 0.0);
+        let w = in_words("x", &facts);
+        assert_eq!(w.len(), 33);
+        assert_eq!(w[0], "x: 40 slices: 38 low, 1 high; 38 hit, 1 tail; 38 loud, 1 quiet; 1 silent; the first 32:");
+        assert_eq!(w[32], "31  31.000 s  low hit, loud");
     }
 }

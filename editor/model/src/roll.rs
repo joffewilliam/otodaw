@@ -338,6 +338,20 @@ impl Key {
         Pitch { degree: k + 1, alter, octave: o, explicit: true }
     }
 
+    /// The pitch `by` scale degrees from `p`, in this key, for a clip of base octave `octave`. A
+    /// note in the scale stays in the scale. A note between scale notes keeps its distance above
+    /// the scale note under it.
+    pub fn step(&self, p: &Pitch, octave: i64, by: i64) -> Pitch {
+        let n = self.steps.len() as i64;
+        let rel = self.midi(p, octave) - 12 * (octave + 1) - self.root;
+        let (o, s) = (rel.div_euclid(12), rel.rem_euclid(12));
+        let k = self.steps.iter().rposition(|x| *x <= s).unwrap_or(0) as i64;
+        let off = s - self.steps[k as usize];
+        let pos = o * n + k + by;
+        let moved = 12 * pos.div_euclid(n) + self.steps[pos.rem_euclid(n) as usize] + off;
+        self.spell(12 * (octave + 1) + self.root + moved, octave)
+    }
+
     pub fn in_scale(&self, midi: i64) -> bool {
         self.steps.contains(&(midi - self.root).rem_euclid(12))
     }

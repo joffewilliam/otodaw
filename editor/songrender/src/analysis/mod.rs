@@ -9,6 +9,7 @@ pub mod key;
 pub mod level;
 pub mod onsets;
 pub mod pitch;
+pub mod slices;
 
 pub use key::{chroma_key, Key};
 pub use level::{peak, peak_db, rms, rms_db, short_term_lufs};

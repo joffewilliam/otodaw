@@ -44,6 +44,22 @@ pub struct BuiltSample {
     pub build_s: f64,
 }
 
+/// What one slice of a built sample measures. `slice` and `chop` turn these into words.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SliceFacts {
+    /// Seconds from the start of the sample.
+    pub start_s: f64,
+    /// Peak over both channels, in dBFS.
+    pub peak_db: f64,
+    /// The loudest 25 ms of the slice, RMS in dBFS.
+    pub loudest_db: f64,
+    /// Half of the slice's energy is below this frequency, in Hz (0 for digital silence).
+    pub median_hz: f64,
+    /// How far the level jumps, in dB, at the slice's first attack that reaches near its loudest
+    /// (0 when the slice starts in a sound and only falls).
+    pub rise_db: f64,
+}
+
 /// A key read from audio: root pitch class 0-11 (None when unclear), "major" or "minor",
 /// correlation 0-1.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +82,11 @@ pub trait SampleBuilder {
     fn write_wav(&mut self, song: &Song, name: &str, path: &Path) -> SR<()>;
     /// Write the built sample as a 32-bit float WAV (nothing is rounded or clipped).
     fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()>;
+    /// Measurements of each slice of the whole sample `name`, in slice order. Empty when the
+    /// sample has no slices or this backend doesn't measure them.
+    fn slice_facts(&mut self, _song: &Song, _name: &str) -> SR<Vec<SliceFacts>> {
+        Ok(vec![])
+    }
 }
 
 /// The figures of one render.
