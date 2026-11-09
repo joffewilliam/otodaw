@@ -285,6 +285,36 @@ fn mp3_stems_are_mp3() {
 }
 
 #[test]
+fn the_report_is_made_for_a_song_with_pattern_clips() {
+    let d = scratch("report-pattern");
+    let text = format!(
+        r#"{SONG}
+[[tracks]]
+name = "lane"
+
+[[clips]]
+track = "lane"
+bars = [1, 2]
+pattern = "p"
+
+[[patterns]]
+name = "p"
+bars = 1
+step = "1/4"
+rows = [
+  {{ track = "lead", sample = "k", steps = "x - - -" }},
+]
+"#
+    );
+    let s = Song::loads(&text, None).unwrap_or_else(|e| panic!("{e}"));
+    let rep = renderer().export(&s, &spec(&d, Format::Wav24, 1, 4, Stems::None), &mut NoCtl).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(rep.measure_error, None);
+    let report = std::fs::read_to_string(d.join("t_report.txt")).unwrap();
+    assert!(!report.contains("measure failed"), "{report}");
+    assert!(report.contains("gain staging: before master"), "{report}");
+}
+
+#[test]
 fn the_report_file_holds_the_render_figures_and_the_measure() {
     let d = scratch("report");
     let rep = run(&d, Format::Wav24, 1, 4, Stems::None);

@@ -247,7 +247,9 @@ fn grid_cell(t: &Timing, a: i64, secs: f64) -> i64 {
 /// The `measure` report lines of bars first..=last, from a render of that range (`res`, with
 /// every track's stem and the master stage), as `measure.py` prints them.
 pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples: &mut dyn SongSamples, cfg: &MeasureCfg) -> Result<Vec<String>, String> {
-    let s = song;
+    // a pattern clip has no sample of its own: measure the plain clips it plays
+    let flat = music_model::pattern::flat(song)?;
+    let s: &Song = &flat;
     let sr = SR as f64;
     let nb = (last - first + 1) as usize;
     let timing = s.timing();
