@@ -18,13 +18,13 @@ fn s(n: usize) -> &'static str {
 }
 
 /// splitmix64: a small seeded generator, the same on every machine.
-pub(super) struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
     pub fn new(seed: u64) -> Rng {
         Rng(seed)
     }
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -44,7 +44,7 @@ impl Rng {
     }
 }
 
-pub(super) fn seed_of(text: Option<&String>) -> CR<u64> {
+pub(crate) fn seed_of(text: Option<&String>) -> CR<u64> {
     match text {
         None => Ok(1),
         Some(t) => py::strip(t).parse::<u64>().or_else(|_| bad(format!("seed '{t}': give a whole number, like 7"))),

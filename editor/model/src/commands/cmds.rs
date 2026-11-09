@@ -1,5 +1,6 @@
 //! Every command of commands.py: same syntax, output text and errors.
 
+use super::copychange::NoteChange;
 use super::*;
 use crate::fx;
 use crate::py::PyVal;
@@ -2547,11 +2548,12 @@ pub(super) fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_b
 
 fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let x = split_args(a, &[], Some(&["track", "clip"]))?;
+    let x = split_args(a, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
     let pos = &x.pos;
     if pos.len() != 4 || pos[2] != "to" {
         return bad(format!("clip {} <track> <bars> to <bar[:beat]> [track=] [clip=]", if keep { "copy" } else { "move" }));
     }
+    let change = NoteChange::parse(&x, keep)?;
     let ids = x.kv.get("clip").map(|v| clip_ids(v)).transpose()?;
     let (track, where_, target) = (pos[0].clone(), pos[1].clone(), pos[3].clone());
     song.track(&track)?;
@@ -2603,6 +2605,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
         }
         moved.push(c);
     }
+    let changed = change.map(|ch| ch.apply(song, &mut moved)).transpose()?;
     let same = {
         let stay: Vec<&Clip> = song.clips.iter().enumerate().filter(|(i, _)| keep || !sel.contains(i)).map(|(_, c)| c).collect();
         moved.iter().filter(|c| stay.contains(c)).count()
@@ -2626,6 +2629,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
         if dest != track { format!(" to {dest}") } else { String::new() }
     );
     let mut out = vec![format!("{head}: {} {span}", if keep { "the copies play" } else { "now" })];
+    out.extend(changed);
     if same > 0 {
         out.push(format!("{same} of them land on an identical clip already there, so those play doubled; undo if that is not what you want"));
     }
@@ -4377,7 +4381,7 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",
-                  "clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
+                  "clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]",
                   "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
                   "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]", "clip crossfade <track> <bar[:beat]> [clip=<index>]",
                   "clip warp <track> <bar[:beat]> [on [bpm=<n>]|off|bpm <n>] [clip=<index>]",

@@ -7,6 +7,7 @@ use crate::roll::{self, Key, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
 use crate::song::Clip;
 
 mod tools;
+pub(super) use tools::{seed_of, Rng};
 
 const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|chop|arp|strum|legato|humanize|transpose|flip|bars] ...";
 

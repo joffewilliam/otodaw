@@ -4077,6 +4077,15 @@ fn repeats_reads_one_track_repeating_as_one_track() {
 }
 
 #[test]
+fn repeats_counts_changed_copies_as_changed() {
+    let mut e = repeats_song("rep_changed");
+    e.run("clip copy lead 9-16 to 25 steps=2");
+    e.run("clip copy bass_a 9-16 to 25 octave=1");
+    let out = e.run("repeats chase");
+    assert_eq!(out[0], "chase (25-32): nothing repeats an earlier section");
+}
+
+#[test]
 fn repeats_splits_a_song_without_sections_in_8_bar_blocks() {
     let mut e = T::new("rep_blocks").basic(32);
     e.run("clip kick 1-8 hit notes \"1 2 3 4 | 5 6 7 1\" octave=2");
@@ -4140,5 +4149,116 @@ fn done_says_when_much_of_the_song_repeats_and_never_refuses() {
     assert!(out[0].starts_with("turn done"), "{out:?}");
     assert_eq!(out.len(), 2, "{out:?}");
     assert_eq!(out[1], "16 of 32 bars repeat an earlier section on most tracks; repeats lists them");
+}
+
+// ---------------------------------------------------------------- clip copy that changes the notes
+fn copy_song(name: &str, notes: &str) -> T {
+    let mut e = T::new(name).basic(16);
+    e.run(&format!("clip kick 1-2 hit notes \"{notes}\" octave=3"));
+    e
+}
+
+fn copied_notes(e: &T) -> String {
+    let clips = e.clips("kick");
+    clips[1].notes.clone().unwrap()
+}
+
+#[test]
+fn clip_copy_steps_moves_scale_degrees() {
+    let mut e = copy_song("copy_steps", "1 3 5 7");
+    let out = e.run("clip copy kick 1-2 to 9 steps=2");
+    assert_eq!(out[1], "changed the copies: steps=2");
+    assert_eq!(copied_notes(&e), "3 5 7 2'");
+    // down, across the octave
+    let mut e = copy_song("copy_down", "1 2 3 4");
+    e.run("clip copy kick 1-2 to 9 steps=-1");
+    assert_eq!(copied_notes(&e), "7, 1 2 3");
+}
+
+#[test]
+fn clip_copy_steps_keeps_a_note_between_scale_notes_between_scale_notes() {
+    // C minor: n3 is E natural, a half step over the Eb of the scale; a step up is F and a half
+    // step, F#, which the note text writes #4
+    let mut e = copy_song("copy_acc", "n3 . . .");
+    e.run("clip copy kick 1-2 to 9 steps=1");
+    assert_eq!(copied_notes(&e), "#4");
+}
+
+#[test]
+fn clip_copy_octave_shifts_the_clip() {
+    let mut e = copy_song("copy_oct", "1 3 5 7");
+    e.run("clip copy kick 1-2 to 9 octave=-1");
+    let clips = e.clips("kick");
+    assert_eq!((clips[1].octave, clips[1].notes.clone().unwrap()), (2, "1 3 5 7".to_string()));
+    e.fails("clip copy kick 1-2 to 9 octave=7", "octaves run -1 to 8");
+}
+
+#[test]
+fn clip_copy_thin_removes_weak_off_beat_notes_the_same_way_every_time() {
+    let notes = "1v100 2v40 3v100 4v40 5v100 6v40 7v100 1'v40";
+    let mut e = copy_song("copy_thin", notes);
+    let out = e.run("clip copy kick 1-2 to 9 thin=50");
+    assert_eq!(out[1], "changed the copies: thin=50 (removed 4 of 8 notes)");
+    let a = copied_notes(&e);
+    assert_eq!(a, "1v100 - 3v100 - 5v100 - 7v100 -");
+    e.run("undo");
+    e.run("clip copy kick 1-2 to 9 thin=50");
+    assert_eq!(copied_notes(&e), a);
+    // a seed picks among notes that are otherwise alike
+    let mut e = copy_song("copy_seed", "1 2 3 4 5 6 7 1' 1 2 3 4 5 6 7 1'");
+    e.run("clip copy kick 1-2 to 9 thin=40 seed=1");
+    let one = copied_notes(&e);
+    e.run("undo");
+    e.run("clip copy kick 1-2 to 9 thin=40 seed=2");
+    assert_ne!(copied_notes(&e), one);
+    e.fails("clip copy kick 1-2 to 9 thin=120", "thin");
+    e.fails("clip copy kick 1-2 to 9 seed=3", "seed= goes with thin=");
+}
+
+#[test]
+fn clip_copy_flip_plays_the_pitches_backwards_on_the_same_rhythm() {
+    let mut e = copy_song("copy_flip", "1 . 3 - 5 7 . .");
+    e.run("clip copy kick 1-2 to 9 flip");
+    assert_eq!(copied_notes(&e), "7 . 5 - 3 1 . .");
+    // two clips copied together reverse as one phrase
+    let mut e = T::new("copy_flip2").basic(16);
+    e.run("clip kick 1 hit notes \"1 2\" octave=3");
+    e.run("clip kick 2 hit notes \"3 4\" octave=3");
+    e.run("clip copy kick 1-2 to 9 flip");
+    let clips = e.clips("kick");
+    assert_eq!((clips[2].notes.clone().unwrap(), clips[3].notes.clone().unwrap()), ("4 3".to_string(), "2 1".to_string()));
+}
+
+#[test]
+fn clip_copy_changes_refuse_audio_and_pattern_clips_and_clip_move() {
+    let mut e = T::new("copy_refuse").basic(16);
+    e.run("clip kick 1 hit");
+    e.fails("clip copy kick 1 to 9 steps=1", "the kick clip at bar 9 is an audio clip");
+    e.fails("clip copy kick 1 to 9 flip", "change notes");
+    e.run("pattern new beat bars=1 step=1/8");
+    e.run("pattern row beat kick \"x - x - x - x -\" sample=hit");
+    e.run("pattern clip beat kick 3");
+    e.fails("clip copy kick 3 to 9 octave=1", "pattern clip");
+    e.run("clip remove kick");
+    e.run("clip kick 1-2 hit notes \"1 2 3 4\" octave=3");
+    e.fails("clip move kick 1-2 to 9 steps=1", "are for clip copy");
+    e.fails("clip copy kick 1-2 to 9 steps=x", "whole number");
+}
+
+#[test]
+fn clip_copy_changes_save_as_note_clips() {
+    let mut e = copy_song("copy_saved", "1v110 - 5v85 3v95");
+    e.run("clip copy kick 1-2 to 9 steps=1 octave=1 thin=25 flip");
+    let saved = e.song();
+    let c = &saved.clips[1];
+    assert_eq!(c.octave, 4);
+    // the song file reads back byte for byte
+    let text = e.text().unwrap();
+    assert_eq!(Song::loads(&text, Some(&e.path)).unwrap().dumps(), text);
+    // the piano roll's view of the copy
+    let listed = e.run("roll kick 9");
+    assert!(listed[0].contains("note"), "{listed:?}");
+    e.run("undo");
+    assert_eq!(e.clips("kick").len(), 1);
 }
 
