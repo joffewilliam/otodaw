@@ -25,18 +25,31 @@ pub fn claude_options() -> Value {
 /// Codex gets a home folder of its own, so the user's own Codex settings, plugins, MCP servers
 /// and running Codex app can't reach this session. It signs in once for the editor. Its settings
 /// are written each time. Codex reads files through its shell, so it has no way to read loose
-/// files; it works through the music tools, including `save_file`, and the web.
+/// files; it works through the music tools, including `save_file`, and the web. It never asks:
+/// what it may change is set by the folders it can write to, and anything else simply fails.
 pub fn codex_home(agents: &Path) -> Result<PathBuf, String> {
     let home = agents.join("codex-home");
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
-    std::fs::write(home.join("config.toml"), codex_config()).map_err(|e| e.to_string())?;
+    std::fs::write(home.join("config.toml"), codex_config(&roots())).map_err(|e| e.to_string())?;
     Ok(home)
 }
 
-fn codex_config() -> String {
-    let mut t = String::from("approval_policy = \"on-request\"\napprovals_reviewer = \"user\"\nweb_search = \"live\"\ninclude_apply_patch_tool = false\n\n[features]\n");
+/// The Codex permission profile the session runs under: read everywhere, write only in `roots`.
+pub const CODEX_PROFILE: &str = "music_folders";
+
+fn codex_config(writable: &[PathBuf]) -> String {
+    let mut t = format!("approval_policy = \"never\"\ndefault_permissions = \"{CODEX_PROFILE}\"\nweb_search = \"live\"\ninclude_apply_patch_tool = false\n\n[features]\n");
     for f in CODEX_OFF {
         t.push_str(&format!("{f} = false\n"));
+    }
+    t.push_str(&format!("\n[permissions.{CODEX_PROFILE}.filesystem]\n\":root\" = \"read\"\n"));
+    // a folder listed twice (a projects folder is also a song folder) would be a broken file
+    let mut seen = std::collections::HashSet::new();
+    for p in writable {
+        let path = p.display().to_string();
+        if seen.insert(path.replace('/', "\\").to_lowercase()) {
+            t.push_str(&format!("{} = \"write\"\n", toml::Value::String(path)));
+        }
     }
     t
 }
@@ -191,10 +204,16 @@ mod tests {
         let has = |n: &str| tools.as_array().unwrap().iter().any(|t| t == n);
         assert!(!has("Bash") && !has("PowerShell"));
         assert!(has("WebSearch") && has("WebFetch"));
-        let config: toml::Value = toml::from_str(&codex_config()).unwrap();
+        let folder = PathBuf::from("C:\\Music editor\\songs");
+        let config: toml::Value = toml::from_str(&codex_config(&[folder.clone(), PathBuf::from("c:/music editor/songs")])).unwrap();
         assert_eq!(config["features"]["shell_tool"].as_bool(), Some(false));
         assert_eq!(config["features"]["computer_use"].as_bool(), Some(false));
-        assert_eq!(config["approval_policy"].as_str(), Some("on-request"));
+        assert_eq!(config["approval_policy"].as_str(), Some("never"));
+        assert_eq!(config["default_permissions"].as_str(), Some(CODEX_PROFILE));
+        let files = config["permissions"][CODEX_PROFILE]["filesystem"].as_table().unwrap();
+        assert_eq!(files[":root"].as_str(), Some("read"));
+        assert_eq!(files[folder.to_str().unwrap()].as_str(), Some("write"));
+        assert_eq!(files.len(), 2, "a folder listed twice is written once");
         assert_eq!(config["web_search"].as_str(), Some("live"));
     }
 }

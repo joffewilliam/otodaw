@@ -171,13 +171,14 @@ pub fn find(kind: Kind, agents: &Path) -> Result<Launch, Missing> {
         // claude-agent-acp: CLAUDE_CODE_EXECUTABLE picks the CLI it runs (dist/claude-cli.js)
         Kind::Claude => vec![("CLAUDE_CODE_EXECUTABLE".into(), cli.display().to_string())],
         // codex-acp: CODEX_PATH picks the CLI it runs as `codex app-server`
-        // CODEX_HOME shuts it in; in workspace-write, an edit outside the session folder asks
+        // CODEX_HOME shuts it in; the permission profile is the one mode that never asks and can
+        // still only write in the music folders
         Kind::Codex => {
             let home = crate::agent_lock::codex_home(agents).map_err(|_| Missing::Lock)?;
             vec![
                 ("CODEX_PATH".into(), cli.display().to_string()),
                 ("CODEX_HOME".into(), home.display().to_string()),
-                ("INITIAL_AGENT_MODE".into(), "workspace-write".into()),
+                ("INITIAL_AGENT_MODE".into(), format!("permission-profile:{}", crate::agent_lock::CODEX_PROFILE)),
             ]
         }
     };
