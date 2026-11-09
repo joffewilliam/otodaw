@@ -438,7 +438,11 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         }
         return set_builtin(s, track, id, name, extra);
     }
-    if let Some(x) = extra.first() {
+    let preset = match extra {
+        [one] if v.starts_with("plugin:") && lower(one).starts_with("preset=") => Some(py::strip(&one["preset=".len()..]).to_string()),
+        _ => None,
+    };
+    if let (None, Some(x)) = (&preset, extra.first()) {
         return bad(format!("'{x}' goes with instrument=synth, drums or sampler"));
     }
     if ["", "none", "samples"].contains(&v) {
@@ -466,6 +470,11 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
     if d.kind != "instrument" {
         return bad(format!("{} is an effect, not an instrument; add it with: fx {track} add plugin \"{}\"", d.name, d.name));
     }
+    let bytes = match &preset {
+        Some(p) => Some(s.plugins.borrow_mut().preset_state(&d.id, p)?),
+        None => None,
+    };
+    let (path, dry) = (s.path.clone(), s.dry);
     let song = s.need_mut()?;
     let t = song.track(track)?;
     if t.kind != "track" {
@@ -493,7 +502,19 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         song.plugins.shift_remove(&key);
         return Err(CmdError::Bad(e));
     }
+    let mut loaded = None;
+    if let Some(b) = &bytes {
+        match set_state(song, &path, dry, &key, b) {
+            Ok(_) => loaded = preset.as_ref().map(|p| format!("  preset \"{p}\" loaded")),
+            Err(e) => {
+                *song = backup;
+                song.plugins.shift_remove(&key);
+                return Err(e);
+            }
+        }
+    }
     let mut out = vec![format!("{track} instrument: {}", desc_text(&song.plugins[&key])), format!("  {line}")];
+    out.extend(loaded);
     if cleared > 0 {
         out.push(format!("  {cleared} note clip{} now play it (their samples are off)", if cleared == 1 { "" } else { "s" }));
     }

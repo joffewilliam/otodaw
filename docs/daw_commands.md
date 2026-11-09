@@ -408,6 +408,32 @@ rows = [
 ]
 ```
 
+### Choosing an instrument
+
+Choose each part's sound before you write its notes. The genre file's `[layers]` list the parts.
+Run `instruments <the part's role>` once per part, with the genre's words for the sound:
+
+```
+instruments warm electric piano
+```
+
+It lists only what this computer has, in the order to prefer: plugins and their presets, sampled
+instruments, then the built-in instruments. Each result is the command that loads it. Replace
+`<track>` with the track's name:
+
+| Command | Does |
+|---|---|
+| `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
+| `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
+| `plugins "<name>" presets` | Every preset the search can see for a plugin. |
+
+- Use a plugin or sampled instrument when one fits.
+- Use a built-in instrument only when nothing else fits, and say why in `done`.
+- Stay inside a sampled instrument's MIDI notes.
+- A plugin with no preset list may be silent until the user picks a sound in its window. Ask the
+  user to pick one before you write parts for it.
+- For one-shot drums and loops, `find` searches the sample library.
+
 ### Built-in instruments
 
 Rust only (`daw-rs`, `daw-rs-rust`, the editor). A track's note clips play on a built-in
@@ -415,6 +441,7 @@ instrument instead of their samples (`docs/instruments.md`, "In songs").
 
 | Command | Does |
 |---|---|
+| `instruments <what the part needs>` | Finds what can play a part; see "Choosing an instrument". |
 | `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |

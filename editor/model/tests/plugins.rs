@@ -541,3 +541,26 @@ fn outputs_make_valid_unique_track_names_and_off_removes_exactly_those() {
     let again = e.run("outputs lead on");
     assert!(again[0].starts_with("lead Fake Synth: outputs on: lead_St-2, lead_St_3_2"), "{again:?}");
 }
+
+#[test]
+fn instruments_lists_plugins_before_the_built_in_ones() {
+    let mut e = T::new("instruments");
+    let out = e.run("instruments bass");
+    let at = |text: &str| out.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{text}: {out:?}"));
+    assert!(at("instrument=plugin:\"Fake Synth\" preset=\"Bass\"") < at("Built-in"), "{out:?}");
+    assert!(at("Built-in") < at("instrument=synth preset=\"Sub\"") || at("Built-in") < at("instrument=synth preset=\"Reese\""), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("preset=\"Init\"")), "a blank preset isn't a sound: {out:?}");
+    e.fails("instruments the", "say what the part needs");
+}
+
+#[test]
+fn a_preset_loads_with_the_plugin_instrument() {
+    let mut e = T::new("instrument_preset");
+    let out = e.run("track set lead instrument=plugin:\"Fake Synth\" preset=\"Bass\"");
+    assert!(out.iter().any(|l| l.contains("preset \"Bass\" loaded")), "{out:?}");
+    let song = e.s.need().unwrap();
+    let key = song.track("lead").unwrap().instrument.clone();
+    assert!(!song.plugins[&key].state.is_empty());
+    e.fails("track set pad instrument=plugin:\"Fake Synth\" preset=\"Nope\"", "no preset 'Nope'");
+    assert!(e.s.need().unwrap().track("pad").unwrap().instrument.is_empty(), "a failed preset leaves the track alone");
+}

@@ -97,16 +97,7 @@ fn render_sfizz(cfg: &super::recipe::RecipeConfig, spec: &Value, source: &str, e
     if !cfg.surge.host_exe.is_file() { return Err(format!("plugin host not found: {} (build music-plughost or set MUSIC_PLUGHOST_EXE)", cfg.surge.host_exe.display())); }
     let (mut dev, handle) = PluginDevice::launch(HostOptions { exe: cfg.surge.host_exe.clone(), call_timeout: std::time::Duration::from_secs(120), ..Default::default() }, PluginRef::vst3(cfg.sfizz.to_string_lossy().to_string()), DeviceOptions::offline()).map_err(|e| format!("sfizz: {e}"))?;
     let state = handle.save_state().map_err(|e| format!("sfizz state: {e}"))?;
-    if state.len() < 20 || &state[..4] != b"MPV3" { return Err("sfizz returned an invalid VST3 state".into()); }
-    let len = u32::from_le_bytes(state[4..8].try_into().unwrap()) as usize;
-    let comp = state.get(8..8 + len).ok_or("sfizz component state is truncated")?;
-    if comp.len() < 12 { return Err("sfizz component state is truncated".into()); }
-    let old_len = i32::from_le_bytes(comp[8..12].try_into().unwrap());
-    if old_len < 0 { return Err("sfizz state has an invalid path length".into()); }
-    let rest = comp.get(12 + old_len as usize..).ok_or("sfizz state path is truncated")?;
-    let mut path = sfz.to_string_lossy().as_bytes().to_vec(); path.push(0);
-    let mut new_comp = comp[..8].to_vec(); new_comp.extend_from_slice(&(path.len() as i32).to_le_bytes()); new_comp.extend_from_slice(&path); new_comp.extend_from_slice(rest);
-    let mut new_state = b"MPV3".to_vec(); new_state.extend_from_slice(&(new_comp.len() as u32).to_le_bytes()); new_state.extend_from_slice(&new_comp); new_state.extend_from_slice(&state[8 + len..]);
+    let new_state = sfizz_state_with(&state, &sfz)?;
     dev.load_state(&new_state).map_err(|e| format!("sfizz cannot load {}: {e}", sfz.display()))?;
     let cents = spec["fine_tune_cents"].as_f64().unwrap_or(0.0);
     if cents != 0.0 {
@@ -116,6 +107,79 @@ fn render_sfizz(cfg: &super::recipe::RecipeConfig, spec: &Value, source: &str, e
     // sfizz loads the SFZ asynchronously after state restoration.
     std::thread::sleep(std::time::Duration::from_millis(500));
     super::surge::render_device(dev, handle, events, duration, "sfizz")
+}
+
+/// sfizz's saved `state` with the SFZ file swapped for `sfz`. Our state: "MPV3", u32 length,
+/// component state, controller state. sfizz's component state: 8 header bytes, i32 path length,
+/// the path with a nul, the rest.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn sfizz_state_with(state: &[u8], sfz: &Path) -> Result<Vec<u8>, String> {
+    if state.len() < 20 || &state[..4] != b"MPV3" { return Err("sfizz returned an invalid VST3 state".into()); }
+    let len = u32::from_le_bytes(state[4..8].try_into().unwrap()) as usize;
+    let comp = state.get(8..8 + len).ok_or("sfizz component state is truncated")?;
+    let controller = &state[8 + len..];
+    if comp.len() < 12 { return Err("sfizz component state is truncated".into()); }
+    let old_len = i32::from_le_bytes(comp[8..12].try_into().unwrap());
+    if old_len < 0 { return Err("sfizz state has an invalid path length".into()); }
+    let rest = comp.get(12 + old_len as usize..).ok_or("sfizz state path is truncated")?;
+    let mut path = sfz.to_string_lossy().as_bytes().to_vec();
+    path.push(0);
+    let mut new_comp = comp[..8].to_vec();
+    new_comp.extend_from_slice(&(path.len() as i32).to_le_bytes());
+    new_comp.extend_from_slice(&path);
+    new_comp.extend_from_slice(rest);
+    let mut new_state = b"MPV3".to_vec();
+    new_state.extend_from_slice(&(new_comp.len() as u32).to_le_bytes());
+    new_state.extend_from_slice(&new_comp);
+    new_state.extend_from_slice(controller);
+    Ok(new_state)
+}
+
+/// Every catalogue instrument, by name, from all the catalogue files.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn entries(repo: &Path) -> Vec<(String, Value)> {
+    let mut files = vec![repo.join("tools/music/instruments.json")];
+    if let Ok(d) = std::fs::read_dir(repo.join("tools/music/instruments.d")) {
+        let mut more: Vec<PathBuf> = d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+        more.sort();
+        files.extend(more);
+    }
+    let mut out = vec![];
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let Ok(json) = serde_json::from_str::<Value>(&text) else { continue };
+        if let Some(all) = json.get("instruments").and_then(|v| v.as_object()) {
+            out.extend(all.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+    }
+    out
+}
+
+/// The catalogue's SFZ instruments whose files are on this computer. Surge patches aren't here:
+/// they come from the plugin's own presets.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn playable(cfg: &super::recipe::RecipeConfig) -> Vec<(String, Value)> {
+    let present = |source: &str| match source.strip_prefix("libs:") {
+        Some(rel) => library_file(cfg, rel).is_ok(),
+        None => template_text(cfg, source).is_ok(),
+    };
+    entries(&cfg.repo)
+        .into_iter()
+        .filter(|(_, spec)| spec["engine"] == "sfizz" && spec["transpose"].as_i64().unwrap_or(0) == 0 && spec["source"].as_str().is_some_and(present))
+        .collect()
+}
+
+/// The SFZ file to play this catalogue instrument on a track, at the level and tuning a catalogue
+/// render uses.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn track_sfz(cfg: &super::recipe::RecipeConfig, spec: &Value) -> Result<PathBuf, String> {
+    let source = spec["source"].as_str().ok_or("catalogue source is missing")?;
+    let base = resolve_sfz(cfg, spec, source)?;
+    let gain = spec["gain_db"].as_f64().unwrap_or(0.0);
+    let trims: serde_json::Map<String, Value> = (0..128).map(|k: i32| (k.to_string(), serde_json::json!(gain))).collect();
+    // the plugin's tuning frequency goes down for a positive correction: see render_sfizz
+    let tune = -spec["fine_tune_cents"].as_f64().unwrap_or(0.0);
+    super::sfz::build(&base, &serde_json::json!({ "trim_db": trims, "tune_add": tune }), &cfg.cache)
 }
 
 #[cfg(not(windows))]

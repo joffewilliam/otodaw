@@ -216,6 +216,18 @@ pub struct PluginParamDesc {
     pub group: String,
 }
 
+/// A sampled instrument on this computer that a plugin plays: `track set <t>
+/// instrument=plugin:"<plugin>" preset="<name>"`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampledDesc {
+    pub plugin: String,
+    pub name: String,
+    /// What it is, or empty when nothing is known but its name.
+    pub about: String,
+    /// The notes it plays, as MIDI numbers, or empty when unknown.
+    pub keys: String,
+}
+
 /// The installed VST3 and CLAP plugins: what `fx ... add plugin`, `track set instrument=plugin:`,
 /// `fx set` on a plugin, `automate` on a plugin, `plugins` and `find plugin` need. The audio side
 /// implements it (`editor/songrender/src/plugins.rs`); the model only names plugins, values and
@@ -239,6 +251,10 @@ pub trait Plugins {
     fn presets(&mut self, id: &str) -> SR<Vec<String>>;
     /// The plugin's whole state after loading a factory preset.
     fn preset_state(&mut self, id: &str, preset: &str) -> SR<Vec<u8>>;
+    /// The sampled instruments that can play on this computer.
+    fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
+        Ok(vec![])
+    }
     /// Lines to add to a render's output (missing plugins, plugins that crashed or lost blocks
     /// in the render just made). Drains them.
     fn render_notes(&mut self) -> Vec<String> {

@@ -37,6 +37,10 @@ genres, and genre show <id> before you write any parts. If the genre isn't liste
 the web, run genre template, write the file where it says, run genre check <id>, then song \
 genre=<id>.
 - Follow only the rules of the song's genre.
+- Choose each part's sound before you write its notes. The genre's [layers] list the parts. Run \
+instruments <the part's role> once per part, using the genre's words for the sound, and load a \
+result with the command it shows. Use a plugin or sampled instrument when one fits. Use a built-in \
+instrument only when nothing else fits, and say why in done.
 - Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.

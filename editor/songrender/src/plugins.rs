@@ -110,6 +110,9 @@ impl Plugins for Catalog {
     fn blocked(&mut self) -> SeamR<Vec<PluginDesc>> {
         imp::blocked_list().map_err(user)
     }
+    fn sampled(&mut self) -> SeamR<Vec<music_model::seams::SampledDesc>> {
+        imp::sampled().map_err(user)
+    }
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
@@ -553,8 +556,86 @@ mod imp {
     }
 
     /// (name, file) of the plugin's factory presets.
+    /// How long a render waits for sfizz to load an instrument.
+    const SFIZZ_LOAD_MS: u64 = 750;
+
+    fn is_sfizz(e: &PluginEntry) -> bool {
+        e.name == "sfizz" && e.format == Format::Vst3
+    }
+
+    /// An SFZ instrument sfizz can play: from the catalogue (`spec`) or a sample folder (`file`).
+    struct Sfz {
+        name: String,
+        spec: Option<serde_json::Value>,
+        file: PathBuf,
+    }
+
+    fn sfz_instruments() -> Result<Vec<Sfz>, String> {
+        let st = settings()?;
+        let cfg = crate::edits::EditConfig::with_tools(&st.code, &st.tools, &st.plugin_folders);
+        let mut out: Vec<Sfz> = crate::edits::catalogue::playable(&cfg.recipe).into_iter().map(|(name, spec)| Sfz { name, spec: Some(spec), file: PathBuf::new() }).collect();
+        for folder in &st.sample_folders {
+            let top = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            out.extend(preset_files(folder, "sfz").into_iter().map(|(name, file)| Sfz { name: format!("{top}/{name}"), spec: None, file }));
+        }
+        Ok(out)
+    }
+
+    /// The MIDI notes a catalogue instrument plays.
+    fn keys_text(spec: &serde_json::Value) -> String {
+        let list = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect::<Vec<i64>>()).unwrap_or_default();
+        let kept = list(&spec["keep_keys"]);
+        if !kept.is_empty() {
+            return kept.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
+        }
+        match list(&spec["range"]).as_slice() {
+            [lo, hi] => format!("{lo}-{hi}"),
+            _ => String::new(),
+        }
+    }
+
+    pub fn sampled() -> Result<Vec<music_model::seams::SampledDesc>, String> {
+        let reg = registry()?;
+        let blocked = blocked_ids();
+        let Some(e) = reg.instruments().find(|e| is_sfizz(e) && !blocked.contains(&e.id)) else {
+            return Ok(vec![]);
+        };
+        Ok(sfz_instruments()?
+            .into_iter()
+            .map(|x| music_model::seams::SampledDesc {
+                plugin: e.name.clone(),
+                about: x.spec.as_ref().and_then(|s| s["use"].as_str()).unwrap_or_default().to_string(),
+                keys: x.spec.as_ref().map(keys_text).unwrap_or_default(),
+                name: x.name,
+            })
+            .collect())
+    }
+
+    /// sfizz with the named instrument loaded, as a preset's state.
+    fn sfizz_preset(e: &PluginEntry, name: &str) -> Result<Vec<u8>, String> {
+        let all = sfz_instruments()?;
+        let Some(hit) = all.iter().find(|x| x.name.eq_ignore_ascii_case(name)) else {
+            let lo = name.to_lowercase();
+            let near: Vec<&str> = all.iter().map(|x| x.name.as_str()).filter(|n| n.to_lowercase().contains(&lo)).take(8).collect();
+            return Err(format!("no sampled instrument '{name}'{}", if near.is_empty() { String::new() } else { format!("; near: {}", near.join(", ")) }));
+        };
+        let sfz = match &hit.spec {
+            Some(spec) => {
+                let st = settings()?;
+                crate::edits::catalogue::track_sfz(&crate::edits::EditConfig::with_tools(&st.code, &st.tools, &st.plugin_folders).recipe, spec)?
+            }
+            None => hit.file.clone(),
+        };
+        let (_dev, handle) = PluginDevice::launch(host(), e.plugin_ref(), DeviceOptions::offline()).map_err(|x| format!("{}: failed to load: {x}", e.name))?;
+        let state = handle.save_state().map_err(|x| format!("{}: {x}", e.name))?;
+        crate::edits::catalogue::sfizz_state_with(&state, &sfz)
+    }
+
     pub fn presets(id: &str) -> Result<Vec<(String, PathBuf)>, String> {
         let e = entry(id)?;
+        if is_sfizz(&e) {
+            return Ok(sfz_instruments()?.into_iter().map(|x| (x.name, x.file)).collect());
+        }
         let mut out = vec![];
         if e.format == Format::Vst3 {
             let mut roots = vec![documents().join("VST3 Presets"), PathBuf::from(std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:/ProgramData".into())).join("VST3 Presets")];
@@ -579,6 +660,9 @@ mod imp {
 
     pub fn preset_state(id: &str, name: &str) -> Result<Vec<u8>, String> {
         let e = entry(id)?;
+        if is_sfizz(&e) {
+            return sfizz_preset(&e, name);
+        }
         let all = presets(id)?;
         let hit = all.iter().find(|(n, _)| n == name).or_else(|| {
             let lo = name.to_lowercase();
@@ -631,6 +715,10 @@ mod imp {
         if let Some(path) = song.state_path(p) {
             let data = std::fs::read(&path).map_err(|x| format!("its state file {}: {x}", path.display()))?;
             engine::Device::load_state(&mut dev, &data).map_err(|x| format!("its state didn't load: {x}"))?;
+            if offline && e.name == "sfizz" {
+                // sfizz loads its SFZ on a background thread; a render doesn't wait like playback does
+                std::thread::sleep(std::time::Duration::from_millis(SFIZZ_LOAD_MS));
+            }
         }
         let known: Vec<u32> = engine::Device::params(&dev).iter().map(|q| q.id).collect();
         let base: Vec<(u32, f64)> = known.iter().map(|id| (*id, engine::Device::param(&dev, *id))).collect();
@@ -826,6 +914,9 @@ mod imp {
         Err(NO.into())
     }
     pub fn presets(_: &str) -> Result<Vec<(String, PathBuf)>, String> {
+        Err(NO.into())
+    }
+    pub fn sampled() -> Result<Vec<music_model::seams::SampledDesc>, String> {
         Err(NO.into())
     }
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {

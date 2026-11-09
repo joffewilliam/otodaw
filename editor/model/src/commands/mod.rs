@@ -8,6 +8,7 @@
 
 mod cmds;
 mod plugins;
+mod instruments;
 mod patterns;
 mod bend;
 mod lanes;

@@ -117,6 +117,11 @@ pub fn build(src: &Path, spec: &Value, cache: &Path) -> Result<PathBuf, String> 
         let pieces: Vec<(Option<i32>,f64)> = if split { keys.iter().map(|k| (Some(*k), *trims.get(k).unwrap_or(&0.0))).collect() } else { vec![(None, first)] };
         for (one, trim) in pieces {
             let mut ops = b.ops.clone();
+            if let Some(add) = spec["tune_add"].as_f64().filter(|a| *a != 0.0) {
+                let tune = inherit(&levels,"tune").or_else(|| inherit(&levels,"pitch")).unwrap_or("0").parse::<f64>().map_err(|_| "invalid SFZ tune")?;
+                ops.retain(|(k,_)| k != "pitch" && k != "tune");
+                ops.push(("tune".into(),format!("{}",(tune+add).round() as i64)));
+            }
             if let Some(k) = one { ops.push(("lokey".into(),k.to_string())); ops.push(("hikey".into(),k.to_string())); if !d.contains_key("pitch_keycenter") { if let Some(center) = d.get("key") { ops.push(("pitch_keycenter".into(),center.clone())); } } }
             if trim != 0.0 { let v = format!("{:.3}",vol+trim).trim_end_matches('0').trim_end_matches('.').to_string(); ops.push(("volume".into(),v)); }
             let (klo,khi) = one.map(|k| (k,k)).unwrap_or((lo,hi));
