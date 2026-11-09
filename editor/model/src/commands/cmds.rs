@@ -4262,7 +4262,9 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     s.changes_log().mark(&s.who, "done");
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
-    Ok(vec![format!("turn done: {what}")])
+    let mut out = vec![format!("turn done: {what}")];
+    out.extend(s.need().ok().and_then(super::repeats::done_line));
+    Ok(out)
 }
 
 fn c_help(_s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -4454,6 +4456,8 @@ pub static COMMANDS: &[Cmd] = &[
         "The editor's pick in the sound options panel: runs that option's commands on the song as one change (undo takes it back), or none when no option fits. Then commits the song's files.", true, false, c_pick),
     cmd!("picks", ["picks"], ["picks"],
         "Read the editor's picks from the sound options panel since your last picks: which option was picked, or none. Then lists the offers still open.", false, true, c_picks),
+    cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
+        "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
         "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited.", false, true, c_done),
     cmd!("genre", ["genre", "genre show <id>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre check dubstep"],

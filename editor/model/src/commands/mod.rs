@@ -21,6 +21,7 @@ mod layer;
 mod autoclip;
 mod apply;
 mod consolidate;
+mod repeats;
 mod warp;
 mod steps;
 pub mod templates;

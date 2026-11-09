@@ -4019,3 +4019,126 @@ fn pattern_row_swing_and_step_filters() {
     e.run("undo");
     assert!(e.song().patterns[0].rows[0].swing.is_none());
 }
+
+// ---------------------------------------------------------------- repeats
+/// Two tracks of notes, a shaker of hits and a pad, with named sections.
+fn repeats_song(name: &str) -> T {
+    let mut e = T::new(name).basic(40);
+    e.run("track add lead");
+    e.run("track add shaker");
+    e.run("section intro 1-8 trail 9-16 ruins 17-24 chase 25-32 last 33-40");
+    e.run("clip lead 1-8 hit notes \"7 7 7 7\" octave=4");
+    e.run("clip lead 9-16 hit notes \"1 3 5 3 | 5 3 1 3 | 2 4 6 4 | 7 6 5 3\" octave=4");
+    e.run("clip bass_a 9-16 hit notes \"1 . . . | 5 . . .\" octave=2");
+    e.run("clip lead 17-24 hit notes \"5 5 3 3\" octave=4");
+    e.run("clip bass_a 17-24 hit notes \"3 . . . | 4 . . .\" octave=2");
+    e.run("pattern shaker 9-16 hit \"x x x x x x x x\"");
+    e.run("pattern shaker 17-24 hit \"x - x - x - x -\"");
+    e
+}
+
+fn line_of(out: &[String], start: &str) -> String {
+    out.iter().find(|l| l.starts_with(start)).cloned().unwrap_or_else(|| panic!("no line '{start}' in {out:?}"))
+}
+
+#[test]
+fn repeats_finds_a_copied_section() {
+    let mut e = repeats_song("rep_copy");
+    e.run("clip copy lead 9-16 to 25");
+    e.run("clip copy bass_a 9-16 to 25");
+    e.run("clip copy shaker 9-16 to 25");
+    let out = e.run("repeats all");
+    assert_eq!(line_of(&out, "chase (25-32):"), "chase (25-32): 8 of 8 bars repeat trail (9-16) on 3 of 3 tracks: bass_a, lead, shaker");
+    assert_eq!(line_of(&out, "ruins (17-24):"), "ruins (17-24): nothing repeats an earlier section");
+    assert_eq!(out.last().unwrap(), "8 of 32 bars repeat an earlier section on most tracks");
+    // one section, by name or bars
+    let one = e.run("repeats chase");
+    assert_eq!(one, v(&[
+        "chase (25-32): 8 of 8 bars repeat trail (9-16) on 3 of 3 tracks: bass_a, lead, shaker",
+        "chase (25-32): every track loops every 4 bars",
+        "8 of 8 bars repeat an earlier section on most tracks",
+    ]));
+    assert!(e.run("repeats 25-32")[0].starts_with("chase (25-32): 8 of 8"));
+    // the first section has nothing before it
+    assert!(!out.iter().any(|l| l.starts_with("intro") && l.contains(" repeat")), "{out:?}");
+    e.fails("repeats nowhere", "is not bars");
+    e.fails("repeats 1-8 9-16", "repeats [");
+}
+
+#[test]
+fn repeats_reads_one_track_repeating_as_one_track() {
+    let mut e = repeats_song("rep_shaker");
+    e.run("clip lead 25-32 hit notes \"6 6 2 2\" octave=4");
+    e.run("clip bass_a 25-32 hit notes \"2 . . . | 6 . . .\" octave=2");
+    e.run("clip copy shaker 9-16 to 25");
+    let out = e.run("repeats chase");
+    assert_eq!(out[0], "chase (25-32): 8 of 8 bars repeat trail (9-16) on 1 of 3 tracks: shaker");
+    assert_eq!(out.last().unwrap(), "0 of 8 bars repeat an earlier section on most tracks");
+}
+
+#[test]
+fn repeats_splits_a_song_without_sections_in_8_bar_blocks() {
+    let mut e = T::new("rep_blocks").basic(32);
+    e.run("clip kick 1-8 hit notes \"1 2 3 4 | 5 6 7 1\" octave=2");
+    e.run("clip kick 9-16 hit notes \"7 6 5 4 | 3 2 1 7\" octave=2");
+    e.run("clip copy kick 1-8 to 17");
+    let out = e.run("repeats");
+    assert_eq!(line_of(&out, "bars 17-24:"), "bars 17-24: 8 of 8 bars repeat bars 1-8 on 1 of 1 tracks: kick");
+    assert_eq!(line_of(&out, "bars 9-16:"), "bars 9-16: nothing repeats an earlier section");
+}
+
+#[test]
+fn repeats_names_only_loops_when_every_track_loops() {
+    let mut e = T::new("rep_loop").basic(16);
+    e.run("section a 1-8 b 9-16");
+    e.run("clip kick 9-16 hit notes \"1 2 3 4\" octave=2");
+    e.run("clip bass_a 9-16 hit notes \"1 . 5 . | 3 . 5 .\" octave=2");
+    let out = e.run("repeats b");
+    assert_eq!(line_of(&out, "b (9-16): every"), "b (9-16): every track loops every 2 bars");
+    // a track that doesn't loop takes the line away
+    e.run("clip pad 9-16 hit notes \"1 2 3 4 | 2 3 4 5 | 3 4 5 6 | 4 5 6 7 | 5 6 7 1 | 6 7 1 2 | 7 1 2 3 | 1 3 5 7\" octave=3");
+    assert!(!e.run("repeats b").iter().any(|l| l.contains("every track loops")));
+}
+
+#[test]
+fn repeats_ignores_a_bed_and_one_long_clip() {
+    let mut e = T::new("rep_bed").basic(40);
+    e.run("section a 1-8 b 9-16 c 17-24 d 25-32 e 33-40");
+    // one long clip: its bars are the same as each other but nothing was copied
+    e.run("clip kick 1-40 hit notes \"1 2 3 4\" octave=2");
+    // a bed: one sample in long clips through the whole song
+    for bars in ["1-8", "9-24", "25-32", "33-40"] {
+        e.run(&format!("clip pad {bars} pad loop"));
+    }
+    let out = e.run("repeats all");
+    assert!(out.iter().all(|l| !l.contains("repeat ") || l.contains("0 of")), "{out:?}");
+    assert!(out.iter().all(|l| !l.contains(" pad")), "{out:?}");
+}
+
+#[test]
+fn repeats_compares_step_hits_by_slice_and_place() {
+    let mut e = T::new("rep_hits").basic(16);
+    e.run("section a 1-8 b 9-16");
+    e.run("pattern kick 1-8 bass \"0 - 3 -\"");
+    e.run("pattern kick 9-16 bass \"0 - 3 -\"");
+    assert!(e.run("repeats b")[0].starts_with("b (9-16): 8 of 8 bars repeat a (1-8) on 1 of 1 tracks"));
+    e.run("clip remove kick 9-16");
+    e.run("pattern kick 9-16 bass \"0 - 4 -\"");
+    assert!(e.run("repeats b")[0].contains("nothing repeats"));
+}
+
+#[test]
+fn done_says_when_much_of_the_song_repeats_and_never_refuses() {
+    let mut e = repeats_song("rep_done");
+    e.run("clip remove lead 1-8");
+    let quiet = e.run("done \"first pass\"");
+    assert_eq!(quiet.len(), 1, "{quiet:?}");
+    e.run("clip copy lead 9-24 to 25");
+    e.run("clip copy bass_a 9-24 to 25");
+    e.run("clip copy shaker 9-24 to 25");
+    let out = e.run("done \"second pass\"");
+    assert!(out[0].starts_with("turn done"), "{out:?}");
+    assert_eq!(out.len(), 2, "{out:?}");
+    assert_eq!(out[1], "16 of 32 bars repeat an earlier section on most tracks; repeats lists them");
+}
+
