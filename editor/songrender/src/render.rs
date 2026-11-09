@@ -75,7 +75,7 @@ pub fn genre_target_lufs(cfg: &RenderConfig, genre: &str) -> Result<f64, String>
     if genre.is_empty() {
         return Ok(DEFAULT_LUFS);
     }
-    let p = cfg.genres.join(format!("{genre}.toml"));
+    let p = music_model::genres::file(&cfg.genres, genre);
     let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let v: toml::Value = toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?;
     v.get("mix")

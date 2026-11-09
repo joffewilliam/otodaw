@@ -73,21 +73,55 @@ fn last_part(from: &str) -> &str {
 }
 
 // ---------------------------------------------------------------- song and sections
+fn own_genres(s: &Session) -> PathBuf {
+    s.env.projects().join(crate::genres::FOLDER)
+}
+
+/// The genre's file. A genre with no file is an error: the agent writes one, it doesn't pick
+/// another genre. A file the agent wrote has to be complete.
 fn genre_file(s: &Session, genre: &str) -> CR<PathBuf> {
-    let gfile = s.env.genres().join(format!("{genre}.toml"));
+    if !crate::genres::valid_id(genre) {
+        return bad(format!("bad genre name '{genre}': use lower-case letters, digits and _"));
+    }
+    let own = own_genres(s);
+    let gfile = crate::genres::file_in(&s.env.genres(), &own, genre);
     if !gfile.exists() {
-        let names: Vec<String> = std::fs::read_dir(s.env.genres())
-            .map(|rd| {
-                rd.filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().map(|e| e == "toml").unwrap_or(false))
-                    .map(|p| p.file_stem().unwrap().to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        return bad(format!("no genre file {genre}; genres: {}", names.join(", ")));
+        let names = crate::genres::names(&[&s.env.genres(), &own]);
+        return bad(format!(
+            "no genre file {genre}; genres: {}. Don't use another genre in its place: look this one up on the web and write its file (genre template).",
+            names.join(", ")
+        ));
+    }
+    if gfile.starts_with(&own) {
+        let text = py::read_text(&gfile).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let problems = crate::genres::problems(&text, genre);
+        if !problems.is_empty() {
+            return bad(format!("{}: {}", gfile.display(), problems.join("; ")));
+        }
     }
     Ok(gfile)
+}
+
+fn c_genre(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let words: Vec<&str> = a.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        [] => Ok(vec![format!("genres: {}", crate::genres::names(&[&s.env.genres(), &own_genres(s)]).join(", "))]),
+        ["template"] => {
+            let file = s.env.genres().parent().map(|p| p.join("template.toml")).unwrap_or_default();
+            let text = py::read_text(&file).map_err(|e| CmdError::Bad(e.to_string()))?;
+            let own = own_genres(s);
+            std::fs::create_dir_all(&own).map_err(|e| CmdError::Bad(e.to_string()))?;
+            let mut out = vec![format!("Write the new genre to {}, as <id>.toml, then run genre check <id>.", own.display())];
+            out.extend(text.lines().map(String::from));
+            Ok(out)
+        }
+        ["show", id] => {
+            let text = py::read_text(&genre_file(s, id)?).map_err(|e| CmdError::Bad(e.to_string()))?;
+            Ok(crate::genres::show(&text).lines().map(String::from).collect())
+        }
+        ["check", id] => Ok(vec![format!("{id}: ok, {}", genre_file(s, id)?.display())]),
+        _ => bad("use: genre, genre show <id>, genre template or genre check <id>"),
+    }
 }
 
 /// 'riddim_01: riddim, 140 BPM, F minor, 86 bars (147.4 s)'; what is not set yet says so.
@@ -4420,5 +4454,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Read the editor's picks from the sound options panel since your last picks: which option was picked, or none. Then lists the offers still open.", false, true, c_picks),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
         "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited.", false, true, c_done),
+    cmd!("genre", ["genre", "genre show <id>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre check dubstep"],
+        "List the genres, show one, or write a new one: genre template gives the format and the folder, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command>]"], ["help", "help pattern"], "List the commands, or show one in full.", false, false, c_help),
 ];

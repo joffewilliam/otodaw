@@ -266,7 +266,7 @@ impl Editor {
                     parts.push(PyVal::Str(song.info.genre.clone()));
                     parts.push(PyVal::Str(song.info.key.clone()));
                     if catalogue::is_catalogue(part) && part != "drums" {
-                        let genre_file = self.cfg.genres.join(format!("{}.toml", song.info.genre));
+                        let genre_file = music_model::genres::file(&self.cfg.genres, &song.info.genre);
                         let text = std::fs::read_to_string(&genre_file).map_err(|e| format!("{}: {e}", genre_file.display()))?;
                         let genre: toml::Value = toml::from_str(&text).map_err(|e| format!("{}: {e}", genre_file.display()))?;
                         let gid = genre.get("meta").and_then(|v| v.get("id")).and_then(|v| v.as_str()).ok_or_else(|| format!("{}: no [meta] id", genre_file.display()))?;
@@ -640,7 +640,7 @@ impl Editor {
         if song.info.key.is_empty() && !kw.contains_key("note") && !part.starts_with("drums.") {
             return Err(BuildError::User("the song has no key yet; set it (song key=\"F minor\") or give note=".into()));
         }
-        let gpath = self.cfg.genres.join(format!("{}.toml", song.info.genre));
+        let gpath = music_model::genres::file(&self.cfg.genres, &song.info.genre);
         let gtext = std::fs::read_to_string(&gpath).map_err(|e| format!("{}: {e}", gpath.display()))?;
         let genre: toml::Value = toml::from_str(&gtext).map_err(|e| format!("{}: {e}", gpath.display()))?;
         let gid = genre.get("meta").and_then(|m| m.get("id")).and_then(|i| i.as_str()).ok_or_else(|| format!("{}: no [meta] id", gpath.display()))?;

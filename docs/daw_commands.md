@@ -45,6 +45,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 |---|---|---|
 | `new [key=] [bpm=] [bars=8] [genre=] [force]` | `new key="D# minor" bpm=140 bars=86` | Starts the song file. Key, BPM and genre can wait. With a genre and no bpm, bpm is the genre's common tempo. `force` replaces an existing file. |
 | `song [bpm=] [key=] [bars=] [genre=]` | `song bars=96` | Shows or changes the song. An empty value (`key=`) clears BPM or key; a song with clips keeps its BPM. If BPM or key is empty, set it when the song needs it. If the user set it by hand, work to it. |
+| `genre`, `genre show <id>`, `genre template`, `genre check <id>` | `genre show deep_house` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. |
 | `section <name> <bars> ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `section remove <name>`. |
 | `find <words> [key=] [bpm=] [length<] [loop] [n=]` | `find 808` | Lists library samples, best first, in the song key (`key=any` for all). `tune` is the semitones to the key. |
 | `favourite <library id> [off]` | `favourite sparky_808_eb` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
@@ -720,7 +721,25 @@ Two problems were left: the bus clipper still cut 12.9 dB on 10.5 % of samples (
 peaks, mostly the sub: clip them with `fx bass add clip 4dB` or lower the sub), and slice 3 still
 measured G. Keep going until `measure` lists no problems, then move to the next section.
 
-## Producer rules
+## Genres
+
+Use the genre the user asks for. Never use another genre in its place.
+
+1. Run `genre` to see which genres have a file. Run `genre show <id>` before you write any parts,
+   and follow that file's tempo, drums, bass, harmony, layers, arrangement and mix.
+2. If the genre isn't listed, look it up on the web: tempo, drum patterns, bass, chords, usual
+   sounds, song structure and loudness. Use several sources and name them in `[sources]`.
+3. Run `genre template`. Write the file where it says, with lower-case letters, digits and `_` in
+   the name. Write "unknown" where the sources don't say. Leave `[measured]` and `[references]`
+   empty.
+4. Run `genre check <id>` and fix what it lists. Then run `song genre=<id>`.
+
+`synth` needs recipes, and only riddim has them. Other genres use samples, plugins and the
+built-in instruments. With no `[measured]` data, `measure` skips its comparison with the genre.
+
+## Riddim rules
+
+Use these only for a song in the riddim genre.
 
 From the EDMProd riddim project (`docs/music_research/projects/edmprod_riddim.md`).
 

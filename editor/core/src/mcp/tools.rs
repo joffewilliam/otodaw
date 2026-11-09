@@ -32,6 +32,11 @@ in a shell.
 - Start each turn with changes and picks.
 - Treat the user's hand edits as direction, and carry them to similar places.
 - Change a user edit only when you need to, and say why in done.
+- Use the genre the user asks for. Never use another genre in its place. Run genre to list the \
+genres, and genre show <id> before you write any parts. If the genre isn't listed, look it up on \
+the web, run genre template, write the file where it says, run genre check <id>, then song \
+genre=<id>.
+- Follow only the rules of the song's genre.
 - Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.

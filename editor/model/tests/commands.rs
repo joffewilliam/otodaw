@@ -1792,6 +1792,32 @@ fn show() {
 
 /// A name-only project: new with no key, bpm or genre; song sets them later (app_shell part 4).
 #[test]
+fn a_genre_with_no_file_is_written_not_swapped() {
+    let mut e = T::new("own_genre");
+    e.run("new bars=8");
+    let err = e.fails("song genre=dubstep", "no genre file dubstep");
+    assert!(err.contains("Don't use another genre"), "{err}");
+    e.fails("song genre=../x", "bad genre name");
+    let out = e.run("genre template");
+    let own = e.dir.join("projects").join("Genres");
+    assert!(out[0].contains("Genres") && own.is_dir(), "{}", out[0]);
+    assert!(out.iter().any(|l| l.starts_with("[tempo]")), "{out:?}");
+    let file = own.join("dubstep.toml");
+    std::fs::write(&file, "[meta]\nid = \"dubstep\"\n").unwrap();
+    e.fails("genre check dubstep", "[tempo] bpm");
+    e.fails("song genre=dubstep", "[tempo] bpm");
+    let good = "[meta]\nid = \"dubstep\"\n[tempo]\nbpm = { min = 138, max = 145, common = 140 }\n[drums]\na = 1\n[bass]\na = 1\n[harmony]\na = 1\n[melody]\na = 1\n[layers]\na = 1\n[arrangement]\na = 1\n[mix]\nloudness_lufs = { min = -10, max = -6, common = -8 }\n[rules]\na = 1\n[sources]\nlist = [ { title = \"x\", url = \"https://example.com\", used_for = \"tempo\" } ]\n";
+    std::fs::write(&file, good).unwrap();
+    assert!(e.run("genre check dubstep")[0].starts_with("dubstep: ok"));
+    e.run("song genre=dubstep");
+    assert_eq!(e.song().info.genre, "dubstep");
+    let list = e.run("genre");
+    assert!(list[0].contains("dubstep") && list[0].contains("riddim"), "{list:?}");
+    let shown = e.run("genre show dubstep");
+    assert!(shown.iter().any(|l| l == "[rules]") && !shown.iter().any(|l| l == "[sources]"), "{shown:?}");
+}
+
+#[test]
 fn new_without_key_or_genre() {
     let mut e = T::new("bare");
     let out = e.run("new bars=64");

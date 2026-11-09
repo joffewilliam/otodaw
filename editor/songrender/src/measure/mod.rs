@@ -614,7 +614,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
     if s.info.genre.is_empty() {
         body.push("genre check: skipped, the song has no genre (song genre=<id>)".into());
     } else {
-        let gp = cfg.genres.join(format!("{}.toml", s.info.genre));
+        let gp = music_model::genres::file(&cfg.genres, &s.info.genre);
         let g: toml::Value = toml::from_str(&std::fs::read_to_string(&gp).map_err(|e| format!("{}: {e}", gp.display()))?).map_err(|e| format!("{}: {e}", gp.display()))?;
         let mut gr = genre::Report::default();
         genre::run(&mut gr, [&res.audio[0], &res.audio[1]], sr, &g, s.info.bpm.map(|b| b.v), 0.0, 4.0, bar_lines_s(s, first, last).as_deref());
