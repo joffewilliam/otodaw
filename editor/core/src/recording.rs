@@ -752,6 +752,30 @@ pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, t
     lines
 }
 
+/// Where a batch of takes lies on the song's timeline: first and last moment, in seconds.
+pub fn take_span(rate: u32, takes: &[Take]) -> (f64, f64) {
+    let at = |frames: f64| frames / rate as f64;
+    let from = takes.iter().map(|t| t.timeline_start as f64).fold(f64::INFINITY, f64::min);
+    let to = takes.iter().map(|t| t.timeline_start as f64 + t.frames as f64).fold(f64::NEG_INFINITY, f64::max);
+    (at(from), at(to))
+}
+
+/// The commands that mute the audio clips of `track` that sound during `span` (seconds), so a
+/// second try doesn't play on top of the first. They go before `take_lines`, in the same batch.
+pub fn mute_under(song: &music_model::song::Song, track: &str, timing: &Timing, span: (f64, f64)) -> Vec<String> {
+    song.clips_on(track)
+        .into_iter()
+        .filter(|(_, c)| {
+            let (a, b) = music_model::song::clip_span_on(timing, c);
+            !c.is_note() && !c.is_pattern() && !c.mute && a < span.1 - 1e-6 && span.0 < b - 1e-6
+        })
+        .map(|(i, c)| {
+            let at = if c.beat.v == 1.0 { c.bars[0].to_string() } else { format!("{}:{}", c.bars[0], num(c.beat.v)) };
+            format!("clip set {} {at} clip={i} mute", crate::daw::quote(track))
+        })
+        .collect()
+}
+
 /// The line for the changes log that tells an agent about a finished recording: the track, where
 /// the take that plays starts, and its sample. `changes` shows it with the commands that added it.
 fn take_note(track: &str, timing: &Timing, rate: u32, takes: &[Take], sample: &str) -> Option<Change> {
@@ -805,6 +829,24 @@ mod tests {
         assert_eq!(point_text(1.0 / 3.0), "1:1.333333");
         assert_eq!(num(8.0), "8");
         assert_eq!(num(0.1234567), "0.123457");
+    }
+
+    #[test]
+    fn a_new_take_mutes_only_the_audio_it_plays_over() {
+        let song = music_model::song::Song::loads(
+            "[song]\nname = \"x\"\nbpm = 120.0\nkey = \"A minor\"\nbars = 16\n\n[samples.a]\nfrom = \"a.wav\"\n\n[[tracks]]\nname = \"vox\"\n\n[[tracks]]\nname = \"other\"\n\n\
+             [[clips]]\ntrack = \"vox\"\nbars = [3, 4]\nsample = \"a\"\n\n\
+             [[clips]]\ntrack = \"vox\"\nbars = [3, 3]\nsample = \"a\"\nmute = true\n\n\
+             [[clips]]\ntrack = \"vox\"\nbars = [9, 9]\nsample = \"a\"\n\n\
+             [[clips]]\ntrack = \"other\"\nbars = [3, 3]\nsample = \"a\"\n",
+            None,
+        )
+        .unwrap();
+        let timing = song.timing();
+        // 120 BPM: a bar is 2 s, so bars 2 and 3
+        assert_eq!(mute_under(&song, "vox", &timing, (2.0, 6.0)), ["clip set \"vox\" 3 clip=0 mute"]);
+        // ends where the clip starts: nothing to mute
+        assert!(mute_under(&song, "vox", &timing, (2.0, 4.0)).is_empty());
     }
 
     #[test]

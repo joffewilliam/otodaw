@@ -4502,6 +4502,30 @@ fn done_says_when_much_of_the_song_repeats_and_never_refuses() {
 }
 
 // ---------------------------------------------------------------- clip copy that changes the notes
+#[test]
+fn clip_copy_every_track_changes_the_notes_and_keeps_the_rest() {
+    let mut e = copy_song("copy_all", "1 2 3 5");
+    e.run("clip pad 1-2 pad");
+    e.run("clip copy * 1-2 to 9 steps=2");
+    let (kick, pad) = (e.clips("kick"), e.clips("pad"));
+    assert_eq!((kick.len(), pad.len()), (2, 2));
+    assert_ne!(kick[1].notes, kick[0].notes);
+    assert_eq!(pad[1].sample, pad[0].sample);
+}
+
+#[test]
+fn a_split_piece_keeps_the_key_of_the_clip_it_came_from() {
+    let mut e = T::new("split_key").basic(16);
+    e.run("section a 1-8");
+    e.run("section b 9-16 key=\"E major\"");
+    e.run("clip kick 5-12 hit notes \"1 2 3 5\" octave=3");
+    e.run("clip remove kick 9-10 cut");
+    let clips = e.clips("kick");
+    let last = clips.iter().max_by_key(|c| c.bars[0]).unwrap();
+    assert_eq!(last.bars[0], 11);
+    assert_eq!(e.song().clip_key(last), "C minor");
+}
+
 fn copy_song(name: &str, notes: &str) -> T {
     let mut e = T::new(name).basic(16);
     e.run(&format!("clip kick 1-2 hit notes \"{notes}\" octave=3"));

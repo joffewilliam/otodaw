@@ -52,7 +52,7 @@ the rest again.
 by hand. The guide's Writing bounce part shows how.
 - A section or a clip can have its own key: key= on the section or the clip.
 - clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
-cross the edges of the bars. Times take 227ms, 0.227s or 0.5b.
+cross the edges of the bars. Beat settings of effects take 227ms, 0.227s or 0.5b.
 - Don't paste a section unchanged. clip copy with steps=, octave=, thin= or flip changes the notes \
 of the copy. Before done, run repeats all and change what it lists unless the user asked for the \
 repeat.

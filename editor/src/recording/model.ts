@@ -64,7 +64,7 @@ export function meterLevel(peak: number): number {
 export type Target = { track: string; create: boolean };
 
 /// A plain track with no instrument: a recording of sound goes here.
-const isAudio = (t: MidiTrack) => (t.kind === "track" || !t.kind) && !t.instrument;
+export const isAudio = (t: MidiTrack) => (t.kind === "track" || !t.kind) && !t.instrument;
 
 /// Where Record goes. The track the user picked, while it can take a recording. Else an audio
 /// track named vocals, else the first audio track with no clips, else a new track named vocals

@@ -553,6 +553,8 @@ fn expand(song: &Song, t: &Timing, c: &Clip) -> R<Vec<Clip>> {
         // a pattern's notes play as the pattern writes them: a track's swing and accents are for its note clips
         n.swing = Some(Num::i(50));
         n.accent = vec![Num::i(1)];
+        // a pattern's notes read the song's key wherever it is placed, as the piano roll shows them
+        n.key = song.info.key.clone();
         out.push(n);
     }
     Ok(out)
@@ -1017,6 +1019,7 @@ mod tests {
         let s = Song::loads(&with_clip("pattern = \"p\""), None).unwrap();
         let f = flat(&s).unwrap();
         assert!(f.clips.iter().all(|c| c.track != "lane" && !c.is_pattern()));
+        assert!(f.clips.iter().filter(|c| c.is_note()).all(|c| c.key == s.info.key));
         let hits: Vec<f64> = f.clips.iter().filter(|c| c.track == "a").map(|c| c.beat.v).collect();
         assert_eq!(hits, [1.0, 3.0]);
         let notes: Vec<&Clip> = f.clips.iter().filter(|c| c.track == "n").collect();

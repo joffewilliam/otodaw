@@ -178,6 +178,9 @@ pub fn start_pass(app: &App, r: &Rec, track: String, from_bar: i64, punch: Optio
         if t.kind != "track" && !t.kind.is_empty() {
             return Err(format!("{track} is a {} track. Record on a plain track.", t.kind));
         }
+        if !t.instrument.is_empty() {
+            return Err(format!("{track} plays an instrument. Record on a plain track."));
+        }
     }
     for (a, b) in [punch, loop_bars].into_iter().flatten() {
         if a < 1 || b < a {
@@ -308,7 +311,9 @@ fn add_takes(app: &App, track: &str, takes: &[::recording::Take]) -> Result<(), 
     let taken = |n: &str| text.contains(&format!("[samples.{n}]")) || song.clips.iter().any(|c| c.sample == n);
     let timing = song.timing();
     let lines = rec::take_lines(track, song.has_track(track), &timing, RATE, takes, &taken);
-    let e = tauri::async_runtime::block_on(crate::projects::edit_lines(app, &lines));
+    // a new try plays alone: what it was recorded over goes quiet, in the same undo step
+    let batch: Vec<String> = rec::mute_under(&song, track, &timing, rec::take_span(RATE, takes)).into_iter().chain(lines.iter().cloned()).collect();
+    let e = tauri::async_runtime::block_on(crate::projects::edit_lines(app, &batch));
     if e.ok {
         if let Some(settings) = app.settings_now() {
             rec::log_takes(&Layout::of(&song_file, &settings).logs, track, &timing, RATE, takes, &lines);

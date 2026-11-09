@@ -474,7 +474,7 @@ pub fn diff(old: Option<&SongDoc>, new: &SongDoc) -> Touch {
         || old.info.keys().chain(new.info.keys()).any(|k| !INFO_QUIET.contains(&k.as_str()) && old.info.get(k) != new.info.get(k));
     for (i, (_, c)) in new.clips.iter().enumerate() {
         let tr = s(c, "track");
-        let rekeyed = c.contains_key("notes") && note_key(old, c) != note_key(new, c);
+        let rekeyed = (c.contains_key("notes") || c.contains_key("pattern")) && note_key(old, c) != note_key(new, c);
         if all || feeding.contains(tr) || samples.contains(s(c, "sample")) || rekeyed {
             audio.insert(i);
             if !all {

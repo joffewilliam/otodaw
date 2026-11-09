@@ -9,8 +9,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editor, showError } from "../shell";
 import { midiState, onMessage, openMidi, refreshMidi, trackChangedMidi, usesMidi } from "./midi";
-import { barAt, channelOptions, escapeAction, meterLevel, readPicks, recordTarget, startArgs, type Panel, type Pick } from "./model";
+import { barAt, channelOptions, escapeAction, isAudio, meterLevel, readPicks, recordTarget, startArgs, type Panel, type Pick } from "./model";
 import { commandFor } from "../shortcuts";
+import { recordsMidi } from "./midi_model";
 
 type Device = { name: string; default: boolean; channels: number; rate: number };
 type Status = {
@@ -80,9 +81,10 @@ async function loadSong() {
     picks = readPicks(localStorage.getItem(picksKey()));
   }
   const tracks = s.song?.tracks ?? [];
-  const plain = tracks.filter((t) => t.kind === "track" || !t.kind).map((t) => t.name);
+  const midiInput = midiState()?.status.input ?? null;
+  const plain = tracks.filter((t) => isAudio(t) || recordsMidi(tracks, t.name, midiInput)).map((t) => t.name);
   const picked = localStorage.getItem(`rec.track.${songName}`) ?? "";
-  const target = recordTarget(tracks, s.song?.clips ?? [], picked, midiState()?.status.input ?? null);
+  const target = recordTarget(tracks, s.song?.clips ?? [], picked, midiInput);
   const names = target.create ? [target.track, ...plain] : plain;
   trackSel.replaceChildren(...names.map((n) => new Option(n, n)));
   trackSel.value = target.track;
@@ -185,7 +187,7 @@ async function refresh() {
 async function problem(text: string) {
   if (box.hidden) {
     box.hidden = false;
-    await fillPanel();
+    await fillPanel().catch(() => undefined);
   }
   setMessage(text);
 }
@@ -294,7 +296,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && escapeAction({ panelOpen: !box.hidden, recording, blocked }) === "close") {
     e.preventDefault();
     closePanel();
-  } else if (commandFor(e, "recording") === "recording.cancel" && recording) {
+  } else if (!blocked && commandFor(e, "recording") === "recording.cancel" && recording) {
     e.preventDefault();
     void cancel();
   }

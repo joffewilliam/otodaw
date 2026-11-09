@@ -66,7 +66,19 @@ impl NoteChange {
     }
 
     /// Change the copies, each already at its destination. Returns the line that says what changed.
-    pub fn apply(&self, song: &Song, copies: &mut [Clip]) -> CR<String> {
+    pub fn apply(&self, song: &Song, copies: &mut [Clip], every_track: bool) -> CR<String> {
+        if every_track {
+            // `*` takes the audio and the patterns along as they are; only the notes change
+            let mut notes: Vec<Clip> = copies.iter().filter(|c| c.is_note()).cloned().collect();
+            if notes.is_empty() {
+                return bad("steps=, octave=, thin= and flip change notes; no note clips start in those bars");
+            }
+            let said = self.apply(song, &mut notes, false)?;
+            for (c, n) in copies.iter_mut().filter(|c| c.is_note()).zip(notes) {
+                *c = n;
+            }
+            return Ok(said);
+        }
         let tm = song.timing();
         if let Some(c) = copies.iter().find(|c| !c.is_note()) {
             let kind = if c.is_pattern() { "a pattern" } else { "an audio" };

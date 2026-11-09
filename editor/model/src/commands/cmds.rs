@@ -2813,7 +2813,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
         }
         moved.push(c);
     }
-    let changed = change.map(|ch| ch.apply(song, &mut moved)).transpose()?;
+    let changed = change.map(|ch| ch.apply(song, &mut moved, all)).transpose()?;
     let same = {
         let stay: Vec<&Clip> = song.clips.iter().enumerate().filter(|(i, _)| keep || !sel.contains(i)).map(|(_, c)| c).collect();
         moved.iter().filter(|c| stay.contains(c)).count()

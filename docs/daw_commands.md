@@ -106,7 +106,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip <track> <bars> <sample> notes "<text>" [glide=] [swing=] [accent=] [key=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key, or of `key=`; `.` holds, `-` rests, `5,` is the 5th an octave down; velocity, mutes, slides and chords too (Note text, below). `swing=<50-80>\|none`, `accent="1 .6 .8 .6"\|none`, and `key="E major"\|none` are in "Swing, accents and keys on note clips". |
 | `clip remove <track\|*> [<bars>] [<sample>] [cut]` | `clip remove bass_a 25-32`, `clip remove * 49-64` | Removes the clips that start in those bars. `*` does every track (tracks with no clips there are skipped, one undo step). `cut` splits the clips that cross the edges of the bars first, so exactly those bars go. `clip <track> [<bars>]` lists them. |
 | `clip move <track\|*> <bars> to <bar[:beat]> [track=]` | `clip move growlhold 36 to 37` | Moves the clips that start in those bars. The bar (or `bar:beat`) you name lands on the target; the clips keep their places around it. `track=` moves them to another track. |
-| `clip copy <track\|*> <bars> to <bar[:beat]> [track=] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]` | `clip copy hat 33-40 to 9`, `clip copy * 9-24 to 33`, `clip copy lead 9-16 to 33 steps=2 thin=25` | Copies clips the same way. `steps`, `octave`, `thin`, `seed` and `flip` change the notes of note clips (Copies that change the notes, below); audio and pattern clips refuse them. `*` copies every track's clips in those bars (each stays on its track; `track=` can't go with it). |
+| `clip copy <track\|*> <bars> to <bar[:beat]> [track=] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]` | `clip copy hat 33-40 to 9`, `clip copy * 9-24 to 33`, `clip copy lead 9-16 to 33 steps=2 thin=25` | Copies clips the same way. `steps`, `octave`, `thin`, `seed` and `flip` change the notes of note clips (Copies that change the notes, below); audio and pattern clips refuse them, and with `*` they are copied as they are. `*` copies every track's clips in those bars (each stays on its track; `track=` can't go with it). |
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `swing=`, `accent=`, `key=`, `loop`, `noloop`, `reverse`, `noreverse`, `mute`, `unmute`. A muted clip stays in the song and doesn't play. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `clip stretch <track> <bar[:beat]> to\|from <bar[:beat]> [clip=<index>]` | `clip stretch loop 9 to 11` | Moves an audio clip's end (`to`) or start (`from`) and stretches its sample to fill the new length, pitch kept (0.25 to 4 times). `daw-rs` only. |
@@ -308,7 +308,7 @@ actions, and every clip of the pattern follows: `roll bass pattern:verse add 5 2
 - `accent=` is a list of velocity scales from 0 to 2, one a step (`accent="1 .6 .8 .6"`). The list repeats and starts over at each bar. It scales velocities typed on notes too, the result stays in 1 to 127, and the clip's `vel=` applies after it.
 - `swing=none` and `accent=none` clear the value. On a clip that means following the track again. To play one clip plain under a swung or accented track, use `swing=50` or `accent=1` on the clip.
 - `key="E major"` on a clip, or on a section (`section end 57-64 key="E major"`), sets the key the degrees read against. `key=none` clears it. A clip reads its own key, else the key of the section it starts in, else the song key. A clip plays its whole length in that one key.
-- The notes of a pattern (`pattern notes`) stay as the pattern writes them: a track's `swing=` and `accent=` are for its note clips.
+- The notes of a pattern (`pattern notes`) stay as the pattern writes them: a track's `swing=` and `accent=` are for its note clips, and a section's `key=` doesn't change them. They read the song key.
 
 ### Writing bounce
 
@@ -783,7 +783,8 @@ and opens the offer again. `offer remove <name>` takes an open offer back.
 
 After the user records, `changes` has a line such as
 `new recorded take on track vocals at bar 1, 12.4 s, sample vocals_rec1_take001`. It names the
-track to work on.
+track to work on. A new take mutes the audio clips it was recorded over on that track, so a second
+try plays alone; `clip set ... unmute` brings one back.
 
 1. Check that the song has a key: `song`. If it has none, ask the user or set it with
    `song key="A minor"`.
@@ -795,7 +796,9 @@ track to work on.
 
    That is a natural starting point: the singer's slides and vibrato stay. Use a lower `speed`
    (20 ms) for a tighter hold, or `speed=0ms strength=100%` for the hard, robotic effect the user
-   may ask for. Add it before any delay or reverb on the track (`at=1`).
+   may ask for. Add it before any delay or reverb on the track (`at=1`). A corrector has one
+   scale. If the song's sections change key, give `root=` and `scale=` for the section the take
+   sings in; if the take crosses a key change, put each part on its own track.
 3. Check it. `fx vocals` shows the chain with the root and scale it took from the key.
    `levels render=<bars>` shows the track still sounds at the level it had. To compare, use
    `fx vocals bypass 1` and `fx vocals enable 1`. `measure` reads the sample before the chain, so
