@@ -1,7 +1,7 @@
 // The status line's text while the live engine builds samples (shown by main.ts).
 
 /** One source in the word bank, as `words_progress` returns it. */
-export type VocalSource = { name: string; status: string; words: number; error: string };
+export type VocalSource = { name: string; status: string; words: number; error: string; progress?: number };
 
 const VOCAL_STAGE: Record<string, string> = { queued: "Queued", downloading: "Downloading", separating: "Separating", transcribing: "Transcribing", cutting: "Cutting" };
 
@@ -11,6 +11,16 @@ export function vocalsText(sources: readonly VocalSource[]): string {
   if (!active.length) return "";
   const now = active.find((s) => s.status !== "queued") ?? active[0];
   return `${VOCAL_STAGE[now.status]} ${now.name}${active.length > 1 ? ` (${active.length - 1} more)` : ""}`;
+}
+
+const VOCAL_SHARE: Record<string, [number, number]> = { separating: [0, 0.5], transcribing: [0.5, 0.95], cutting: [0.95, 1] };
+
+/** How far the source being worked on has got, 0 to 1, across its stages. */
+export function vocalsShare(sources: readonly VocalSource[]): number {
+  const now = sources.find((s) => VOCAL_SHARE[s.status]);
+  if (!now) return 0;
+  const [from, to] = VOCAL_SHARE[now.status];
+  return from + (to - from) * (now.progress ?? 0);
 }
 
 /** Failures not told yet, as lines. `seen` remembers them until the source is tried again. */

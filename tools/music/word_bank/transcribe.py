@@ -16,6 +16,17 @@ MODEL = "Systran/faster-whisper-small"
 THREADS = 12
 
 
+def write_progress(folder, share):
+    """How far this stage is, 0 to 1, for the app's progress bar. A failed write costs nothing."""
+    tmp = os.path.join(folder, "progress.tmp")
+    try:
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(f"{share:.3f}")
+        os.replace(tmp, os.path.join(folder, "progress.txt"))
+    except OSError:
+        pass
+
+
 def main(argv):
     if len(argv) != 3:
         print("usage: transcribe.py <audio> <out.json>", file=sys.stderr)
@@ -33,7 +44,10 @@ def main(argv):
         vad_parameters={"min_silence_duration_ms": 500},
     )
     words = []
+    folder = os.path.dirname(os.path.abspath(out))
     for segment in segments:
+        if info.duration > 0:
+            write_progress(folder, min(1.0, float(segment.end) / float(info.duration)))
         for word in segment.words or []:
             words.append(
                 {

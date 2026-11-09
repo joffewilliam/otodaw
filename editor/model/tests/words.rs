@@ -33,7 +33,7 @@ impl WordBank for Fake {
         Ok(())
     }
     fn sources(&mut self) -> SR<Vec<WordSource>> {
-        Ok(vec![WordSource { name: "src".into(), status: "ready".into(), words: 5, error: String::new() }, WordSource { name: "next".into(), status: "separating".into(), words: 0, error: String::new() }])
+        Ok(vec![WordSource { name: "src".into(), status: "ready".into(), words: 5, error: String::new(), progress: 0.0 }, WordSource { name: "next".into(), status: "separating".into(), words: 0, error: String::new(), progress: 0.0 }])
     }
     fn takes(&mut self, _: Option<&str>) -> SR<Vec<WordTake>> {
         Ok(vec![take("w1", "Hello,", 0.9, Some(61.4)), take("w2", "hello", 0.8, None), take("w3", "world", 0.95, Some(60.0)), take("w4", "quiet", 0.3, None), take("w5", "there", 0.7, None)])

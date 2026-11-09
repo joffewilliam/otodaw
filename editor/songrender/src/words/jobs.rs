@@ -41,6 +41,9 @@ pub fn source_order(bank: &Path) -> Vec<PathBuf> {
     v.into_iter().map(|x| x.1).collect()
 }
 
+/// The file the scripts write how far their stage is to; a new stage starts without it.
+const PROGRESS: &str = "progress.txt";
+
 /// One source as the `words` command shows it.
 pub fn status_of(dir: &Path) -> WordSource {
     let st = read_status(dir);
@@ -49,6 +52,7 @@ pub fn status_of(dir: &Path) -> WordSource {
         status: st["state"].as_str().unwrap_or("failed").to_string(),
         words: st["words"].as_u64().unwrap_or(0) as usize,
         error: st["error"].as_str().unwrap_or("").to_string(),
+        progress: std::fs::read_to_string(dir.join(PROGRESS)).ok().and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(0.0).clamp(0.0, 1.0),
     }
 }
 
@@ -111,6 +115,7 @@ fn done(st: &Value, stage: &str) -> bool {
 }
 
 fn set_state(dir: &Path, st: &mut Value, state: &str) -> Result<(), String> {
+    let _ = std::fs::remove_file(dir.join(PROGRESS));
     st["state"] = json!(state);
     st["started"] = json!(super::now_ms());
     write_status(dir, st)
@@ -396,6 +401,18 @@ mod tests {
         run_queue(&bank.root, &fake);
         assert_eq!(*fake.log.borrow(), ["transcribe", "on vocals.wav"], "separation isn't repeated");
         assert_eq!(state(&bank, "a"), "ready");
+    }
+
+    #[test]
+    fn words_progress_comes_from_the_stage_and_a_new_stage_starts_at_nothing() {
+        let t = Tmp::new("progress");
+        let dir = t.0.join("song");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_status(&dir, &json!({"state": "separating"})).unwrap();
+        std::fs::write(dir.join(PROGRESS), "0.420").unwrap();
+        assert_eq!(status_of(&dir).progress, 0.42);
+        set_state(&dir, &mut json!({}), "transcribing").unwrap();
+        assert_eq!(status_of(&dir).progress, 0.0);
     }
 
     #[test]

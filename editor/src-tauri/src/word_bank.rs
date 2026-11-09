@@ -42,5 +42,5 @@ pub async fn words_add_link(app: State<'_, App>, url: String) -> Result<Vec<Stri
 #[tauri::command]
 pub fn words_progress(app: State<App>) -> Vec<Value> {
     let Ok(s) = settings(&app) else { return vec![] };
-    word_bank::progress(&s).into_iter().map(|w| json!({"name": w.name, "status": w.status, "words": w.words, "error": w.error})).collect()
+    word_bank::progress(&s).into_iter().map(|w| json!({"name": w.name, "status": w.status, "words": w.words, "error": w.error, "progress": w.progress})).collect()
 }

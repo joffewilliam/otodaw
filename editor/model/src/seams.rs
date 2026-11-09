@@ -377,6 +377,8 @@ pub struct WordSource {
     pub words: usize,
     /// Why it failed, in a few words.
     pub error: String,
+    /// How far the stage it is in has got, 0 to 1. 0 when the stage can't tell.
+    pub progress: f64,
 }
 
 /// The word bank's audio and Python side (`editor/songrender/src/words`), for the `words` command.

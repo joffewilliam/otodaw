@@ -16,6 +16,17 @@ MODEL = "htdemucs"
 THREADS = 12
 
 
+def write_progress(folder, share):
+    """How far this stage is, 0 to 1, for the app's progress bar. A failed write costs nothing."""
+    tmp = os.path.join(folder, "progress.tmp")
+    try:
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(f"{share:.3f}")
+        os.replace(tmp, os.path.join(folder, "progress.txt"))
+    except OSError:
+        pass
+
+
 def read_audio(path, rate):
     """The file as a float array of shape (2, frames) at `rate`."""
     import av
@@ -56,8 +67,19 @@ def main(argv):
     audio, out = argv[1], argv[2]
     import numpy as np
     import torch
+    import types
+    import demucs.apply
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
+
+    # demucs reports its chunks through tqdm; this takes them instead of a console bar
+    def counted(items, **_):
+        items = list(items)
+        for k, item in enumerate(items):
+            yield item
+            write_progress(out, (k + 1) / len(items))
+
+    demucs.apply.tqdm = types.SimpleNamespace(tqdm=counted)
 
     torch.set_num_threads(THREADS)
     model = get_model(MODEL)
@@ -66,7 +88,7 @@ def main(argv):
     ref = wav.mean(0)
     mean, std = ref.mean(), ref.std() + 1e-8
     with torch.no_grad():
-        stems = apply_model(model, ((wav - mean) / std)[None], device="cpu", shifts=0, split=True, overlap=0.25, progress=False)[0]
+        stems = apply_model(model, ((wav - mean) / std)[None], device="cpu", shifts=0, split=True, overlap=0.25, progress=True)[0]
     stems = stems * std + mean
     vocals = stems[model.sources.index("vocals")].numpy()
     # the rest is what the file holds minus the vocals, so the two add back to the original

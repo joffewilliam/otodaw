@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { showOnTop } from "./popup";
-import { newVocalFailures, vocalsText, type VocalSource } from "./status_model";
+import { newVocalFailures, vocalsShare, vocalsText, type VocalSource } from "./status_model";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
 import { exportOpen, openExport } from "./export/dialog";
@@ -229,9 +229,12 @@ async function pollVocals(quietFailures = false) {
   const failures = newVocalFailures(list, vocalsFailed);
   if (failures.length && !quietFailures) showError(failures.join("; "));
   const line = vocalsText(list);
-  if (line && line !== vocalsLine) showNote(line, 4000);
-  else if (!line && vocalsLine) showNote("Vocals ready", 3000);
+  if (!line && vocalsLine) showNote("Vocals ready", 3000);
   vocalsLine = line;
+  const share = Math.round(vocalsShare(list) * 100);
+  el("vocalrun").hidden = !line;
+  el("vocaltext").textContent = line && `${line} ${share}%`;
+  el("vocalbar").querySelector("i")!.style.width = `${share}%`;
   if (line) vocalsTimer = window.setTimeout(() => void pollVocals(), 2000);
 }
 

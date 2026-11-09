@@ -2,7 +2,7 @@
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { missingText, newVocalFailures, samplesText, vocalsText } from "../src/status_model.ts";
+import { missingText, newVocalFailures, samplesText, vocalsShare, vocalsText } from "../src/status_model.ts";
 
 test("the count shows while samples build", () => {
   assert.equal(samplesText(true, 55, 56, []), "Loading samples 55 of 56");
@@ -22,6 +22,16 @@ test("no song, no line", () => {
 });
 
 const src = (name: string, status: string, error = "") => ({ name, status, words: 0, error });
+
+test("vocals: the bar runs across the stages and never goes back", () => {
+  const at = (status: string, progress: number) => vocalsShare([{ ...src("a", status), progress }]);
+  assert.equal(vocalsShare([]), 0);
+  assert.equal(at("downloading", 0.5), 0);
+  assert.equal(at("separating", 0.5), 0.25);
+  assert.equal(at("separating", 1), at("transcribing", 0));
+  assert.equal(at("transcribing", 1), at("cutting", 0));
+  assert.equal(at("cutting", 1), 1);
+});
 
 test("vocals: names the source being worked on, and how many wait", () => {
   assert.equal(vocalsText([src("a", "ready"), src("b", "separating"), src("c", "queued")]), "Separating b (1 more)");
