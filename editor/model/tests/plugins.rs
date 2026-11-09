@@ -52,7 +52,19 @@ impl Plugins for FakePlugins {
         })
     }
     fn presets(&mut self, id: &str) -> SR<Vec<String>> {
-        Ok(if id == "vst3:BBBB0000" { vec!["Init".into(), "Bass".into()] } else { vec![] })
+        Ok(if id == "vst3:BBBB0000" { vec!["Init".into(), "Bass".into(), "Silent Bass".into(), "Bass Copy".into()] } else { vec![] })
+    }
+    fn check_sound(&mut self, _: &str, preset: Option<&str>) -> SR<Option<music_model::seams::SoundFacts>> {
+        Ok(Some(music_model::seams::SoundFacts {
+            sounds: preset != Some("Silent Bass"),
+            low: 36,
+            high: 84,
+            attack_ms: 5,
+            sustains: true,
+            tone: "dark".into(),
+            load_ms: 0,
+            fingerprint: preset.unwrap_or("").replace(" Copy", ""),
+        }))
     }
     fn preset_state(&mut self, _: &str, preset: &str) -> SR<Vec<u8>> {
         match preset {
@@ -351,7 +363,7 @@ fn plugin_list_and_find() {
     let out = e.run("plugins \"Fake Delay\" format=clap ti");
     assert!(out[0].ends_with("clap:com.fake.delay") && out[1].starts_with("1 of 4 parameters have ti"), "{out:?}");
     let out = e.run("plugins \"Fake Synth\" presets");
-    assert_eq!(out[1..], ["  Init".to_string(), "  Bass".to_string()]);
+    assert_eq!(out[1..], ["  Init".to_string(), "  Bass".to_string(), "  Silent Bass".to_string(), "  Bass Copy".to_string()]);
     assert_eq!(e.run("plugins nothing_like_it"), ["no plugin has nothing_like_it"]);
     let help = e.run("help fx").join("\n");
     assert!(help.contains("add plugin") && help.contains("preset="), "{help}");
@@ -550,6 +562,9 @@ fn instruments_lists_plugins_before_the_built_in_ones() {
     assert!(at("instrument=plugin:\"Fake Synth\" preset=\"Bass\"") < at("Built-in"), "{out:?}");
     assert!(at("Built-in") < at("instrument=synth preset=\"Sub\"") || at("Built-in") < at("instrument=synth preset=\"Reese\""), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("preset=\"Init\"")), "a blank preset isn't a sound: {out:?}");
+    assert!(!out.iter().any(|l| l.contains("Silent Bass")), "a silent sound isn't offered: {out:?}");
+    assert!(!out.iter().any(|l| l.contains("Bass Copy")), "the same audio isn't offered twice: {out:?}");
+    assert!(out.iter().any(|l| l.contains("preset=\"Bass\" (dark, sustains, attack 5 ms, plays notes 36-84)")), "{out:?}");
     e.fails("instruments the", "say what the part needs");
 }
 

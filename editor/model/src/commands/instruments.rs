@@ -3,11 +3,14 @@
 //! lists what the `Plugins` seam reports, so it works with whatever each user has installed.
 
 use super::*;
-use crate::seams::{PluginDesc, SampledDesc};
+use crate::seams::{PluginDesc, SampledDesc, SoundFacts};
 
 const MAX_PLUGINS: usize = 10;
 const MAX_SAMPLED: usize = 8;
 const MAX_BUILT_IN: usize = 3;
+const MAX_PER_INSTRUMENT: usize = 3;
+/// How long one section of a search may spend testing sounds. Agents' tool calls time out.
+const TEST_TIME: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Words that say nothing about a sound.
 const IGNORED: [&str; 12] = ["a", "an", "and", "the", "for", "with", "of", "in", "sound", "sounds", "instrument", "part"];
@@ -98,12 +101,88 @@ fn score(want: &[String], have: &[String]) -> u32 {
         .sum()
 }
 
-/// The best rows, best first, name order within a score. Rows under half the best score go.
-fn best(mut rows: Vec<(u32, String)>, max: usize) -> Vec<String> {
-    rows.retain(|r| r.0 > 0);
-    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let top = rows.first().map(|r| r.0).unwrap_or(0);
-    rows.into_iter().filter(|r| r.0 * 2 >= top).take(max).map(|r| format!("  {}", r.1)).collect()
+/// One search result.
+struct Row {
+    score: u32,
+    text: String,
+    /// The plugin and preset to test, or None for a built-in instrument.
+    test: Option<(String, Option<String>)>,
+}
+
+/// Rows that fit, best first, name order within a score. Rows under half the best score go.
+fn ranked(mut rows: Vec<Row>) -> Vec<Row> {
+    rows.retain(|r| r.score > 0);
+    // the shortest name first: `Violins - Long` is the plain form of `Violins - Long Flautando`
+    rows.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.text.len().cmp(&b.text.len())).then_with(|| a.text.cmp(&b.text)));
+    let top = rows.first().map(|r| r.score).unwrap_or(0);
+    rows.retain(|r| r.score * 2 >= top);
+    rows
+}
+
+/// At most a few articulations of one instrument, so one instrument doesn't fill the results:
+/// `Violins 1 - Long` and `Violins 1 - Short` are one instrument played two ways.
+fn few_of_each(rows: Vec<Row>) -> Vec<Row> {
+    let mut seen: std::collections::HashMap<String, usize> = Default::default();
+    rows.into_iter()
+        .filter(|r| {
+            let Some((_, Some(preset))) = &r.test else { return true };
+            let Some((instrument, _)) = preset.rsplit_once(" - ") else { return true };
+            let n = seen.entry(instrument.to_lowercase()).or_default();
+            *n += 1;
+            *n <= MAX_PER_INSTRUMENT
+        })
+        .collect()
+}
+
+fn facts_text(f: &SoundFacts) -> String {
+    format!(
+        "{}, {}, attack {} ms, plays notes {}-{}",
+        f.tone,
+        if f.sustains { "sustains" } else { "fades" },
+        f.attack_ms,
+        f.low,
+        f.high
+    )
+}
+
+/// What a search found, and whether it ran out of time before testing every sound.
+#[derive(Default)]
+struct Found {
+    rows: Vec<String>,
+    cut_short: bool,
+}
+
+/// The first `max` rows that play. Each is tested with a real note. A silent one is left out, and
+/// so is one that plays the same audio as a row already shown. Results of tests are kept, so a
+/// search that runs out of time gets further the next time.
+fn playing(s: &Session, rows: Vec<Row>, max: usize) -> Found {
+    let mut out = Found::default();
+    let mut heard = std::collections::HashSet::new();
+    let t0 = std::time::Instant::now();
+    for r in rows.into_iter().take(max * 3) {
+        if out.rows.len() == max {
+            break;
+        }
+        if t0.elapsed() > TEST_TIME {
+            out.cut_short = true;
+            break;
+        }
+        let facts = match &r.test {
+            // a sound that fails to load is no more use than a silent one
+            Some((id, preset)) => match s.plugins.borrow_mut().check_sound(id, preset.as_deref()) {
+                Ok(f) => f,
+                Err(_) => continue,
+            },
+            None => None,
+        };
+        match facts {
+            Some(f) if !f.sounds => {}
+            Some(f) if !heard.insert((r.test.as_ref().map(|t| t.0.clone()), f.fingerprint.clone())) => {}
+            Some(f) => out.rows.push(format!("  {} ({})", r.text, facts_text(&f))),
+            None => out.rows.push(format!("  {}", r.text)),
+        }
+    }
+    out
 }
 
 fn plugin_cmd(plugin: &str, preset: Option<&str>) -> String {
@@ -113,8 +192,8 @@ fn plugin_cmd(plugin: &str, preset: Option<&str>) -> String {
     }
 }
 
-/// Plugins with a matching preset or name, and the names of those with no preset list.
-fn search_plugins(s: &Session, want: &[String]) -> (Vec<String>, Vec<String>) {
+/// Plugins with a matching preset or name, and the other plugins with no preset list.
+fn search_plugins(s: &Session, want: &[String]) -> (Found, Vec<PluginDesc>) {
     let mut list: Vec<PluginDesc> = s.plugins.borrow_mut().list().unwrap_or_default();
     list.retain(|d| d.kind == "instrument" && !d.name.to_lowercase().starts_with("sfizz"));
     list.sort_by_key(|d| d.format != "vst3");
@@ -131,9 +210,9 @@ fn search_plugins(s: &Session, want: &[String]) -> (Vec<String>, Vec<String>) {
         if presets.is_empty() {
             let n = score(want, &own);
             if n > 0 {
-                rows.push((n, plugin_cmd(&d.name, None)));
+                rows.push(Row { score: n, text: plugin_cmd(&d.name, None), test: Some((d.id.clone(), None)) });
             } else {
-                unlisted.push(d.name.clone());
+                unlisted.push(d.clone());
             }
             continue;
         }
@@ -143,13 +222,13 @@ fn search_plugins(s: &Session, want: &[String]) -> (Vec<String>, Vec<String>) {
                 continue;
             }
             have.extend(own.iter().cloned());
-            rows.push((score(want, &have), plugin_cmd(&d.name, Some(p))));
+            rows.push(Row { score: score(want, &have), text: plugin_cmd(&d.name, Some(p)), test: Some((d.id.clone(), Some(p.clone()))) });
         }
     }
-    (best(rows, MAX_PLUGINS), unlisted)
+    (playing(s, few_of_each(ranked(rows)), MAX_PLUGINS), unlisted)
 }
 
-fn sampled_row(want: &[String], d: &SampledDesc) -> (u32, String) {
+fn sampled_row(want: &[String], d: &SampledDesc) -> Row {
     let have = words(&format!("{} {}", d.name, d.about));
     let mut what: Vec<&str> = vec![&d.name];
     if !d.about.is_empty() {
@@ -159,21 +238,21 @@ fn sampled_row(want: &[String], d: &SampledDesc) -> (u32, String) {
     if !d.keys.is_empty() {
         what.push(&keys);
     }
-    (score(want, &have), format!("{}: {}", what.join(", "), plugin_cmd(&d.plugin, Some(&d.name))))
+    Row { score: score(want, &have), text: format!("{}: {}", what.join(", "), plugin_cmd(&d.plugin, Some(&d.name))), test: Some((d.plugin_id.clone(), Some(d.name.clone()))) }
 }
 
 fn search_built_in(want: &[String]) -> Vec<String> {
-    let mut rows: Vec<(u32, String)> = crate::builtin::presets("synth")
+    let mut rows: Vec<Row> = crate::builtin::presets("synth")
         .into_iter()
         .map(|p| {
             let mut have = words(p);
             have.push("synth".into());
-            (score(want, &have), format!("track set <track> instrument=synth preset=\"{p}\""))
+            Row { score: score(want, &have), text: format!("track set <track> instrument=synth preset=\"{p}\""), test: None }
         })
         .collect();
-    rows.push((score(want, &words("drum kit percussion")), "track set <track> instrument=drums".into()));
-    rows.push((score(want, &words("sampler sample one shot")), "track set <track> instrument=sampler sample=<sample>".into()));
-    best(rows, MAX_BUILT_IN)
+    rows.push(Row { score: score(want, &words("drum kit percussion")), text: "track set <track> instrument=drums".into(), test: None });
+    rows.push(Row { score: score(want, &words("sampler sample one shot")), text: "track set <track> instrument=sampler sample=<sample>".into(), test: None });
+    ranked(rows).into_iter().take(MAX_BUILT_IN).map(|r| format!("  {}", r.text)).collect()
 }
 
 fn or_none(mut rows: Vec<String>) -> Vec<String> {
@@ -190,16 +269,24 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let (plugins, unlisted) = search_plugins(s, &want);
     let sampled: Vec<SampledDesc> = s.plugins.borrow_mut().sampled().unwrap_or_default();
-    let sampled = best(sampled.iter().map(|d| sampled_row(&want, d)).collect(), MAX_SAMPLED);
+    let sampled = playing(s, ranked(sampled.iter().map(|d| sampled_row(&want, d)).collect()), MAX_SAMPLED);
+    let mut cut_short = plugins.cut_short || sampled.cut_short;
     let mut out = vec!["Plugins:".to_string()];
-    out.extend(or_none(plugins));
-    if !unlisted.is_empty() {
-        out.push(format!("Other instrument plugins with no preset list. They may be silent until the user picks a sound in the plugin's window: {}", unlisted.join(", ")));
+    out.extend(or_none(plugins.rows));
+    let defaults: Vec<Row> = unlisted.iter().map(|d| Row { score: 1, text: plugin_cmd(&d.name, None), test: Some((d.id.clone(), None)) }).collect();
+    let defaults = playing(s, defaults, unlisted.len());
+    cut_short |= defaults.cut_short;
+    if !defaults.rows.is_empty() {
+        out.push("Other plugins, their default sound only:".into());
+        out.extend(defaults.rows);
     }
     out.push("Sampled instruments:".into());
-    out.extend(or_none(sampled));
+    out.extend(or_none(sampled.rows));
     out.push("Built-in, only if nothing above fits. Say why in done:".into());
     out.extend(or_none(search_built_in(&want)));
+    if cut_short {
+        out.push("Some sounds aren't tested yet. Run the same search again for more.".into());
+    }
     Ok(out)
 }
 
@@ -236,7 +323,9 @@ mod tests {
 
     #[test]
     fn weak_matches_are_dropped_and_the_best_come_first() {
-        let rows = vec![(1, "c".to_string()), (4, "b".to_string()), (5, "a".to_string()), (0, "d".to_string())];
-        assert_eq!(best(rows, 10), ["  a", "  b"]);
+        let row = |score, text: &str| Row { score, text: text.into(), test: None };
+        let rows = vec![row(1, "c"), row(4, "b"), row(5, "a"), row(0, "d")];
+        let got: Vec<String> = ranked(rows).into_iter().map(|r| r.text).collect();
+        assert_eq!(got, ["a", "b"]);
     }
 }

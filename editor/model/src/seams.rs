@@ -216,11 +216,30 @@ pub struct PluginParamDesc {
     pub group: String,
 }
 
+/// What a test note showed about a sound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundFacts {
+    pub sounds: bool,
+    /// The lowest and highest test notes that played.
+    pub low: i64,
+    pub high: i64,
+    pub attack_ms: i64,
+    /// A held note keeps playing, rather than fading out.
+    pub sustains: bool,
+    /// dark, warm or bright.
+    pub tone: String,
+    /// How long the plugin took to load this sound before it played.
+    pub load_ms: u64,
+    /// The same for two sounds of a plugin that play the same audio.
+    pub fingerprint: String,
+}
+
 /// A sampled instrument on this computer that a plugin plays: `track set <t>
 /// instrument=plugin:"<plugin>" preset="<name>"`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SampledDesc {
     pub plugin: String,
+    pub plugin_id: String,
     pub name: String,
     /// What it is, or empty when nothing is known but its name.
     pub about: String,
@@ -251,6 +270,12 @@ pub trait Plugins {
     fn presets(&mut self, id: &str) -> SR<Vec<String>>;
     /// The plugin's whole state after loading a factory preset.
     fn preset_state(&mut self, id: &str, preset: &str) -> SR<Vec<u8>>;
+    /// Play test notes on a plugin instrument with this preset (None: its default sound). None
+    /// when this program can't test sounds.
+    fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+        let _ = (id, preset);
+        Ok(None)
+    }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
         Ok(vec![])

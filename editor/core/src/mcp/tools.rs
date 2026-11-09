@@ -40,7 +40,8 @@ genre=<id>.
 - Choose each part's sound before you write its notes. The genre's [layers] list the parts. Run \
 instruments <the part's role> once per part, using the genre's words for the sound, and load a \
 result with the command it shows. Use a plugin or sampled instrument when one fits. Use a built-in \
-instrument only when nothing else fits, and say why in done.
+instrument only when nothing else fits, and say why in done. Each result says how it tested: \
+choose from that yourself, and stay inside the notes it plays.
 - Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.

@@ -430,8 +430,10 @@ instruments, then the built-in instruments. Each result is the command that load
 - Use a plugin or sampled instrument when one fits.
 - Use a built-in instrument only when nothing else fits, and say why in `done`.
 - Stay inside a sampled instrument's MIDI notes.
-- A plugin with no preset list may be silent until the user picks a sound in its window. Ask the
-  user to pick one before you write parts for it.
+- Every plugin and sampled result has been played with a test note, and silent ones are left out.
+  The note after each result says how it sounds: dark, warm or bright; whether a held note
+  sustains or fades; how fast it starts; and the lowest and highest test notes that played. Pick
+  from these. You don't need the user to choose a sound. Write notes inside the range it plays.
 - For one-shot drums and loops, `find` searches the sample library.
 
 ### Built-in instruments

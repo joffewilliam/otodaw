@@ -25,6 +25,7 @@ pub mod measure;
 pub mod master;
 pub mod notes;
 pub mod plugins;
+pub mod spitfire;
 pub mod render;
 pub mod resample;
 pub mod samples;

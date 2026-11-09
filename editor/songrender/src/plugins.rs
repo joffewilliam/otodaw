@@ -113,6 +113,9 @@ impl Plugins for Catalog {
     fn sampled(&mut self) -> SeamR<Vec<music_model::seams::SampledDesc>> {
         imp::sampled().map_err(user)
     }
+    fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        imp::check_sound(id, preset).map(Some).map_err(user)
+    }
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
@@ -556,8 +559,210 @@ mod imp {
     }
 
     /// (name, file) of the plugin's factory presets.
-    /// How long a render waits for sfizz to load an instrument.
+    /// sfizz reports a sound before it has finished loading every sample.
     const SFIZZ_LOAD_MS: u64 = 750;
+    /// How long a sound check waits for a plugin to start playing.
+    const LOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+    const CHECK_BLOCK: usize = 256;
+    const CHECK_RATE: f64 = 48000.0;
+
+    fn spitfire_patches(e: &PluginEntry) -> Vec<crate::spitfire::Patch> {
+        if e.vendor != "Spitfire Audio" || e.format != Format::Vst3 {
+            return vec![];
+        }
+        let Ok(appdata) = std::env::var("APPDATA") else { return vec![] };
+        let file = Path::new(&appdata).join("Spitfire Audio").join("Settings").join("Spitfire.properties");
+        crate::spitfire::patches(&file, &e.name, |root| preset_files(root, "zmulti").into_iter().map(|(n, _)| n).collect())
+    }
+
+    /// The plugin's own state with its default sound loaded, kept so each sound doesn't relaunch
+    /// the plugin and wait for it.
+    fn spitfire_default(e: &PluginEntry) -> Result<Vec<u8>, String> {
+        use sha2::{Digest, Sha256};
+        let hash: String = Sha256::digest(format!("{}|{}", e.id, e.version)).iter().take(12).map(|b| format!("{b:02x}")).collect();
+        let file = settings()?.tools.join("cache").join(format!("default_state_{hash}.bin"));
+        if let Ok(state) = std::fs::read(&file) {
+            if crate::spitfire::names_a_patch(&state) {
+                return Ok(state);
+            }
+        }
+        let mut p = Plugin::launch(host(), e.plugin_ref()).map_err(|x| format!("{}: failed to load: {x}", e.name))?;
+        p.prepare(plughost::ProcessSetup { sample_rate: CHECK_RATE, max_block: CHECK_BLOCK as u32, offline: true, sidechain: false, multi_out: false }).map_err(|x| format!("{}: {x}", e.name))?;
+        let t0 = std::time::Instant::now();
+        loop {
+            play(&mut p, &[], 4)?;
+            let state = p.save_state().map_err(|x| format!("{}: {x}", e.name))?;
+            if crate::spitfire::names_a_patch(&state) {
+                if let Some(d) = file.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                let _ = std::fs::write(&file, &state);
+                return Ok(state);
+            }
+            if t0.elapsed() > LOAD_LIMIT {
+                return Err(format!("{} didn't load its default sound", e.name));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+
+    fn checks_file() -> Result<PathBuf, String> {
+        Ok(settings()?.tools.join("cache").join("sound_checks.json"))
+    }
+
+    fn read_checks() -> serde_json::Map<String, serde_json::Value> {
+        checks_file().ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    fn write_check(keys: &[String], facts: &music_model::seams::SoundFacts) {
+        let Ok(file) = checks_file() else { return };
+        let mut all = read_checks();
+        let v = serde_json::json!({ "sounds": facts.sounds, "low": facts.low, "high": facts.high, "attack_ms": facts.attack_ms, "sustains": facts.sustains, "tone": facts.tone, "load_ms": facts.load_ms, "fingerprint": facts.fingerprint });
+        for k in keys {
+            all.insert(k.clone(), v.clone());
+        }
+        let tmp = file.with_extension("tmp");
+        if let Some(d) = file.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if std::fs::write(&tmp, serde_json::Value::Object(all).to_string()).is_ok() {
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+
+    fn cached_check(key: &str) -> Option<music_model::seams::SoundFacts> {
+        let all = read_checks();
+        let v = all.get(key)?;
+        Some(music_model::seams::SoundFacts {
+            sounds: v["sounds"].as_bool()?,
+            low: v["low"].as_i64()?,
+            high: v["high"].as_i64()?,
+            attack_ms: v["attack_ms"].as_i64()?,
+            sustains: v["sustains"].as_bool()?,
+            tone: v["tone"].as_str()?.to_string(),
+            load_ms: v["load_ms"].as_u64()?,
+            fingerprint: v["fingerprint"].as_str()?.to_string(),
+        })
+    }
+
+    fn state_key(e: &PluginEntry, state: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let hash: String = Sha256::digest(state).iter().take(12).map(|b| format!("{b:02x}")).collect();
+        format!("{}|{}|state:{hash}", e.id, e.version)
+    }
+
+    /// Run `blocks` blocks with `events` on the first; every sample of the first channels, mixed.
+    fn play(p: &mut Plugin, events: &[plughost::Event], blocks: usize) -> Result<Vec<f32>, String> {
+        let (_, outs) = p.channels().ok_or("the plugin isn't ready")?;
+        let mut bufs = vec![vec![0f32; CHECK_BLOCK]; outs as usize];
+        let transport = plughost::Transport { playing: 1, tempo: 120.0, ..plughost::Transport::default() };
+        let mut mixed = Vec::with_capacity(blocks * CHECK_BLOCK);
+        for i in 0..blocks {
+            let mut s: Vec<&mut [f32]> = bufs.iter_mut().map(|b| &mut b[..]).collect();
+            let e: &[plughost::Event] = if i == 0 { events } else { &[] };
+            if p.process(&[], &mut s, e, &transport, plughost::Deadline::Offline) != plughost::Status::Ok {
+                return Err("the plugin stopped".into());
+            }
+            for f in 0..CHECK_BLOCK {
+                mixed.push(bufs.iter().map(|b| b[f]).sum::<f32>() / outs.max(1) as f32);
+            }
+        }
+        Ok(mixed)
+    }
+
+    fn top(a: &[f32]) -> f32 {
+        a.iter().fold(0f32, |m, x| m.max(if x.is_finite() { x.abs() } else { 0.0 }))
+    }
+
+    fn test_note(p: &mut Plugin, key: u8, blocks: usize) -> Result<Vec<f32>, String> {
+        let a = play(p, &[plughost::Event::note_on(0, key, 0.8)], blocks)?;
+        play(p, &[plughost::Event::note_off(0, key)], 40)?;
+        Ok(a)
+    }
+
+    const AUDIBLE: f32 = 1e-3;
+
+    fn rms(a: &[f32]) -> f32 {
+        (a.iter().map(|x| x * x).sum::<f32>() / a.len().max(1) as f32).sqrt()
+    }
+
+    /// Facts about one note of a sound: how fast it starts, whether it holds and how bright it is.
+    pub fn describe(a: &[f32], rate: f64) -> (i64, bool, String, String) {
+        let peak = top(a);
+        let attack = a.iter().position(|x| x.abs() >= peak * 0.5).unwrap_or(0) as f64 / rate * 1000.0;
+        let at = |s: f64| ((s * rate) as usize).min(a.len());
+        let (early, late) = (rms(&a[at(0.1)..at(0.4)]), rms(&a[at(1.0)..at(1.5)]));
+        // the mean frequency of a signal, from how fast it moves against how big it is
+        let moved = (a.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / a.len().max(1) as f32).sqrt();
+        let mean_hz = (moved / rms(a).max(1e-9)) as f64 * rate / std::f64::consts::TAU;
+        let tone = if mean_hz < 500.0 { "dark" } else if mean_hz < 1800.0 { "warm" } else { "bright" };
+        (attack.round() as i64, late >= early * 0.4, tone.to_string(), format!("{:.5}/{mean_hz:.1}", rms(a)))
+    }
+
+    fn measure(e: &PluginEntry, state: &[u8]) -> Result<music_model::seams::SoundFacts, String> {
+        let mut p = Plugin::launch(host(), e.plugin_ref()).map_err(|x| format!("{}: failed to load: {x}", e.name))?;
+        p.prepare(plughost::ProcessSetup { sample_rate: CHECK_RATE, max_block: CHECK_BLOCK as u32, offline: true, sidechain: false, multi_out: false }).map_err(|x| format!("{}: {x}", e.name))?;
+        if !state.is_empty() {
+            p.load_state(state).map_err(|x| format!("{}: {x}", e.name))?;
+        }
+        let silent = music_model::seams::SoundFacts { sounds: false, low: 0, high: 0, attack_ms: 0, sustains: false, tone: String::new(), load_ms: 0, fingerprint: String::new() };
+        // play notes until one sounds: plugins load their samples in the background
+        let t0 = std::time::Instant::now();
+        let keys: [u8; 7] = [60, 48, 72, 36, 84, 67, 40];
+        let mut i = 0;
+        let load_ms = loop {
+            if top(&test_note(&mut p, keys[i % keys.len()], 30)?) > AUDIBLE {
+                break t0.elapsed().as_millis() as u64;
+            }
+            if t0.elapsed() > LOAD_LIMIT {
+                return Ok(silent);
+            }
+            i += 1;
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        };
+        let mut played = vec![];
+        for key in (24..=96).step_by(12) {
+            if top(&test_note(&mut p, key as u8, 48)?) > AUDIBLE {
+                played.push(key as i64);
+            }
+        }
+        let (Some(&low), Some(&high)) = (played.first(), played.last()) else { return Ok(silent) };
+        let middle = if played.contains(&60) { 60 } else { played[played.len() / 2] };
+        let a = test_note(&mut p, middle as u8, (1.5 * CHECK_RATE / CHECK_BLOCK as f64) as usize)?;
+        if a.iter().any(|x| !x.is_finite()) || top(&a) <= AUDIBLE {
+            return Ok(silent);
+        }
+        let (attack_ms, sustains, tone, fingerprint) = describe(&a, CHECK_RATE);
+        Ok(music_model::seams::SoundFacts { sounds: true, low, high, attack_ms, sustains, tone, load_ms, fingerprint })
+    }
+
+    fn checked(e: &PluginEntry, state: &[u8], also: Option<String>) -> Result<music_model::seams::SoundFacts, String> {
+        let key = state_key(e, state);
+        if let Some(f) = cached_check(&key) {
+            return Ok(f);
+        }
+        let f = measure(e, state)?;
+        write_check(&[key].into_iter().chain(also).collect::<Vec<_>>(), &f);
+        Ok(f)
+    }
+
+    pub fn check_sound(id: &str, preset: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
+        let e = entry(id)?;
+        let Some(name) = preset else { return checked(&e, &[], None) };
+        let key = format!("{}|{}|preset:{name}", e.id, e.version);
+        if let Some(f) = cached_check(&key) {
+            return Ok(f);
+        }
+        checked(&e, &preset_state(id, name)?, Some(key))
+    }
+
+    /// How long a render waits for this plugin to load its sound: renders don't wait on their
+    /// own, and a plugin still loading plays silence.
+    fn load_wait(e: &PluginEntry, state: &[u8]) -> std::time::Duration {
+        let measured = checked(e, state, None).map(|f| f.load_ms).unwrap_or(0);
+        let margin = if measured > 0 { measured + 500 } else { 0 };
+        std::time::Duration::from_millis(margin.max(if e.name == "sfizz" { SFIZZ_LOAD_MS } else { 0 }))
+    }
 
     fn is_sfizz(e: &PluginEntry) -> bool {
         e.name == "sfizz" && e.format == Format::Vst3
@@ -604,6 +809,7 @@ mod imp {
             .into_iter()
             .map(|x| music_model::seams::SampledDesc {
                 plugin: e.name.clone(),
+                plugin_id: e.id.clone(),
                 about: x.spec.as_ref().and_then(|s| s["use"].as_str()).unwrap_or_default().to_string(),
                 keys: x.spec.as_ref().map(keys_text).unwrap_or_default(),
                 name: x.name,
@@ -636,6 +842,10 @@ mod imp {
         if is_sfizz(&e) {
             return Ok(sfz_instruments()?.into_iter().map(|x| (x.name, x.file)).collect());
         }
+        let patches = spitfire_patches(&e);
+        if !patches.is_empty() {
+            return Ok(patches.into_iter().map(|x| (x.preset, PathBuf::new())).collect());
+        }
         let mut out = vec![];
         if e.format == Format::Vst3 {
             let mut roots = vec![documents().join("VST3 Presets"), PathBuf::from(std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:/ProgramData".into())).join("VST3 Presets")];
@@ -662,6 +872,15 @@ mod imp {
         let e = entry(id)?;
         if is_sfizz(&e) {
             return sfizz_preset(&e, name);
+        }
+        let patches = spitfire_patches(&e);
+        if !patches.is_empty() {
+            let Some(hit) = patches.iter().find(|x| x.preset.eq_ignore_ascii_case(name)) else {
+                let lo = name.to_lowercase();
+                let near: Vec<&str> = patches.iter().map(|x| x.preset.as_str()).filter(|n| n.to_lowercase().contains(&lo)).take(8).collect();
+                return Err(format!("{} has no sound '{name}'{}", e.name, if near.is_empty() { String::new() } else { format!("; near: {}", near.join(", ")) }));
+            };
+            return crate::spitfire::state_with(&spitfire_default(&e)?, hit);
         }
         let all = presets(id)?;
         let hit = all.iter().find(|(n, _)| n == name).or_else(|| {
@@ -712,13 +931,14 @@ mod imp {
         if !p.state.is_empty() && song.state_path(p).is_none() {
             return Err("its state file cannot be resolved without a song path".into());
         }
+        let mut loaded = vec![];
         if let Some(path) = song.state_path(p) {
             let data = std::fs::read(&path).map_err(|x| format!("its state file {}: {x}", path.display()))?;
             engine::Device::load_state(&mut dev, &data).map_err(|x| format!("its state didn't load: {x}"))?;
-            if offline && e.name == "sfizz" {
-                // sfizz loads its SFZ on a background thread; a render doesn't wait like playback does
-                std::thread::sleep(std::time::Duration::from_millis(SFIZZ_LOAD_MS));
-            }
+            loaded = data;
+        }
+        if offline && ek == engine::DeviceKind::Instrument {
+            std::thread::sleep(load_wait(&e, &loaded));
         }
         let known: Vec<u32> = engine::Device::params(&dev).iter().map(|q| q.id).collect();
         let base: Vec<(u32, f64)> = known.iter().map(|id| (*id, engine::Device::param(&dev, *id))).collect();
@@ -917,6 +1137,9 @@ mod imp {
         Err(NO.into())
     }
     pub fn sampled() -> Result<Vec<music_model::seams::SampledDesc>, String> {
+        Err(NO.into())
+    }
+    pub fn check_sound(_: &str, _: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
         Err(NO.into())
     }
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {
