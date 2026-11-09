@@ -68,9 +68,27 @@ pub fn run_queue_locked(bank: &Path, runner: &dyn Runner) {
     }
 }
 
+/// How many times a job may start before it counts as failed.
+const MAX_TRIES: u64 = 3;
+
 /// Run every waiting job, oldest first, until none is left. Jobs added meanwhile are seen.
 pub fn run_queue(bank: &Path, runner: &dyn Runner) {
     while let Some(dir) = source_order(bank).into_iter().find(|d| runnable(read_status(d)["state"].as_str().unwrap_or("queued"))) {
+        // a worker killed mid-job leaves it in its stage; it gets a few more tries, not endless ones
+        let mut st = read_status(&dir);
+        let tries = st["tries"].as_u64().unwrap_or(0);
+        st["tries"] = json!(tries + 1);
+        if tries >= MAX_TRIES {
+            st["state"] = json!("failed");
+            st["error"] = json!("The job crashed.");
+        }
+        if write_status(&dir, &st).is_err() {
+            let _ = std::fs::remove_file(dir.join("status.json"));
+            continue;
+        }
+        if tries >= MAX_TRIES {
+            continue;
+        }
         let at = dir.clone();
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(bank, &at, runner)));
         let error = match r {
@@ -378,6 +396,34 @@ mod tests {
         run_queue(&bank.root, &fake);
         assert_eq!(*fake.log.borrow(), ["transcribe", "on vocals.wav"], "separation isn't repeated");
         assert_eq!(state(&bank, "a"), "ready");
+    }
+
+    #[test]
+    fn words_a_job_that_keeps_killing_the_worker_stops_being_tried() {
+        struct Counts(std::cell::Cell<u32>);
+        impl Runner for Counts {
+            fn fetch(&self, _: &str, _: &Path) -> Result<Fetched, String> {
+                self.0.set(self.0.get() + 1);
+                Err("no".into())
+            }
+            fn separate(&self, _: &Path, _: &Path) -> Result<(), String> {
+                self.0.set(self.0.get() + 1);
+                Err("no".into())
+            }
+            fn transcribe(&self, _: &Path, _: &Path) -> Result<(), String> {
+                self.0.set(self.0.get() + 1);
+                Err("no".into())
+            }
+        }
+        let t = Tmp::new("tries");
+        let dir = t.0.join("song");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_status(&dir, &json!({"state": "separating", "tries": MAX_TRIES})).unwrap();
+        let r = Counts(std::cell::Cell::new(0));
+        run_queue(&t.0, &r);
+        assert_eq!(r.0.get(), 0);
+        assert_eq!(read_status(&dir)["state"], "failed");
+        assert_eq!(read_status(&dir)["error"], "The job crashed.");
     }
 
     #[test]

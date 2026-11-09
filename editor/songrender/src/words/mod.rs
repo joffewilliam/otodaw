@@ -98,10 +98,10 @@ impl Bank {
             return Err("Give a file, a folder or a YouTube link.".into());
         }
         let lower = t.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") || lower.contains("youtube.com") || lower.contains("youtu.be") {
+        let p = PathBuf::from(t);
+        if lower.starts_with("http://") || lower.starts_with("https://") || (!p.exists() && (lower.contains("youtube.com") || lower.contains("youtu.be"))) {
             return Ok(vec![self.add_link(t, raw)?]);
         }
-        let p = PathBuf::from(t);
         let files: Vec<PathBuf> = if p.is_dir() {
             let mut v: Vec<PathBuf> = std::fs::read_dir(&p).map_err(|e| format!("{}: {e}", p.display()))?.flatten().map(|e| e.path()).filter(|f| f.is_file() && audio_ok(f)).collect();
             v.sort();
@@ -179,6 +179,7 @@ impl Bank {
         if st["state"].as_str() == Some("failed") {
             st["state"] = json!("queued");
             st["error"] = json!("");
+            st["tries"] = json!(0);
             st["raw"] = json!(raw || st["raw"].as_bool().unwrap_or(false));
             write_status(dir, &st)?;
             return Ok(format!("queued {name} again"));

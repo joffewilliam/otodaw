@@ -403,12 +403,22 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
         if names.contains_key(&k) {
             continue;
         }
-        let sample = format!("wb_{:08x}_{}", fnv(&t.source) as u32, t.id);
+        let base = format!("wb_{:08x}_{}", fnv(&t.source) as u32, t.id);
         let wav = bank.wav(t)?;
-        let target = folder.join(format!("{sample}.wav"));
-        if !target.is_file() {
-            std::fs::copy(&wav, &target).map_err(|e| CmdError::Bad(format!("{}: {e}", wav.display())))?;
-        }
+        // a source can be removed and another take its name: reuse a file only if it is this word
+        let (mut sample, mut n) = (base.clone(), 2);
+        let target = loop {
+            let target = folder.join(format!("{sample}.wav"));
+            if !target.is_file() {
+                std::fs::copy(&wav, &target).map_err(|e| CmdError::Bad(format!("{}: {e}", wav.display())))?;
+                break target;
+            }
+            if std::fs::read(&target).ok() == std::fs::read(&wav).ok() {
+                break target;
+            }
+            sample = format!("{base}_{n}");
+            n += 1;
+        };
         let from = resolve_from(s, &target.to_string_lossy())?;
         names.insert(k, (sample, from));
     }
@@ -442,7 +452,8 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
         clip.name = t.text.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
         if o.tune {
             if let Some(p) = t.pitch {
-                let shift = tune_shift(p, &key).map_err(CmdError::Bad)?;
+                let here = s.need()?.key_at_bar(bars[0]).to_string();
+                let shift = tune_shift(p, if here.is_empty() { &key } else { &here }).map_err(CmdError::Bad)?;
                 if shift != 0.0 {
                     clip.transpose = Num::f(shift);
                     tuned += 1;

@@ -18,7 +18,7 @@ pub const SONG_EXT: &str = ".song.toml";
 /// Bars of a new project's ruler (part 4).
 pub const NEW_BARS: u32 = 64;
 /// Lines the projects folder's .gitignore holds, so `git status` shows only song files.
-pub const GITIGNORE: &[&str] = &["*/renders/", "*/.history/", "*/chats/", "*/commands.log", "*/changes.jsonl", "*.song.toml.lock", "*.tmp"];
+pub const GITIGNORE: &[&str] = &["*/renders/", "*/samples/words/", "*/.history/", "*/chats/", "*/commands.log", "*/changes.jsonl", "*.song.toml.lock", "*.tmp"];
 
 pub fn name_of(song: &Path) -> String {
     let n = song.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
