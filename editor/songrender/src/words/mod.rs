@@ -13,12 +13,13 @@
 pub mod cut;
 mod jobs;
 pub mod link;
+pub mod measure;
 mod runner;
 
 pub use jobs::{run_queue, run_queue_locked, source_order, status_of};
 pub use runner::{find_ffmpeg, Fetched, PythonRunner, Runner, CREATE_NO_WINDOW_BELOW_NORMAL};
 
-use music_model::seams::{SeamError, WordBank, WordSource, WordTake, SR};
+use music_model::seams::{SeamError, WordBank, WordMeasure, WordSource, WordTake, SR};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -308,5 +309,11 @@ impl WordBank for Bank {
             return Err(user(format!("{} is missing from the word bank", take.id)));
         }
         Ok(f)
+    }
+
+    fn measure(&mut self, take: &WordTake) -> SR<Option<WordMeasure>> {
+        let f = self.wav(take)?;
+        let Ok(audio) = crate::samples::load_audio(&f) else { return Ok(None) };
+        Ok(measure::measure([audio.left(), audio.right()], crate::samples::SR as f64))
     }
 }
