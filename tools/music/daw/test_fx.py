@@ -150,7 +150,7 @@ def main():
                     fails.append(f"{spec} on {sname}: noise rise {pre:.1f} dB in the silence before the input")
     print("\n".join(rows))
     # range checks: out-of-range values are errors, never clamped
-    for bad in ("eq bell 1kHz 6dB", "delay 1/8 feedback=90%", "width 2", "comp makeup=6dB", "reverb size=99%",
+    for bad in ("eq bell 1kHz 20dB", "delay 1/8 feedback=90%", "width 2", "comp makeup=6dB", "reverb size=99%",
                 "filter lp 1kHz res=0.5", "nosuch 1", "sat 3dB bogus=1"):
         try:
             fx.parse(bad)

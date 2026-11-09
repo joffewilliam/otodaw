@@ -108,7 +108,7 @@ pub fn effect_names() -> Vec<&'static str> {
 
 /// The values an insert or a plugin instrument shows as knobs: `fx` is the effect's place from 1
 /// or "instrument". A built-in effect: `{ kind: "effect", name, params: [{ name, lo, hi, unit,
-/// value, choices, auto, whole }] }` (whole: the value takes whole numbers). A hosted plugin:
+/// value, choices, auto, whole, switch }] }` (whole: the value takes whole numbers; switch: an on/off value, 0 or 1). A hosted plugin:
 /// `{ kind: "plugin", key, name, open, params: [{ id,
 /// name, min, max, unit, steps, group, value, set }] }`, its values as the song sets them, else as
 /// the playing plugin has them, else its defaults (`set`: the song sets it); read-only ones are
@@ -163,7 +163,7 @@ pub fn knob_values(song: &music_model::song::Song, track: &str, fx: &str, plugin
                         Val::F(x) => json!(x),
                         Val::S(s) => json!(s),
                     };
-                    json!({ "name": p.name, "lo": p.lo_f(), "hi": p.hi_f(), "unit": p.unit, "value": v, "default": d, "choices": p.choices, "auto": p.auto, "whole": p.whole() })
+                    json!({ "name": p.name, "lo": p.lo_f(), "hi": p.hi_f(), "unit": p.unit, "value": v, "default": d, "choices": p.choices, "auto": p.auto, "whole": p.whole(), "switch": p.switch })
                 })
                 .collect();
             return Ok(json!({ "kind": "effect", "name": eff.name(), "params": ps }));

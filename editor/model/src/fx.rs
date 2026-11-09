@@ -16,6 +16,9 @@ pub struct P {
     pub unit: &'static str,
     pub auto: bool,
     pub choices: &'static [&'static str],
+    /// The value is an on/off switch: 0 or 1, and the page shows a switch, not a knob. Marked in the table
+    /// with `sw`; the range is 0 to 1 and `whole` still decides what `set` accepts.
+    pub switch: bool,
 }
 
 impl P {
@@ -55,21 +58,26 @@ fn bound_str(s: &str) -> String {
 }
 
 const fn p(name: &'static str, default: &'static str, lo: &'static str, hi: &'static str, unit: &'static str, auto: bool) -> P {
-    P { name, default, lo: Some(lo), hi: Some(hi), unit, auto, choices: &[] }
+    P { name, default, lo: Some(lo), hi: Some(hi), unit, auto, choices: &[], switch: false }
+}
+
+/// An on/off switch (0 or 1, automatable): the page shows it as a switch.
+const fn sw(name: &'static str, default: &'static str) -> P {
+    P { name, default, lo: Some("0"), hi: Some("1"), unit: "", auto: true, choices: &[], switch: true }
 }
 
 const fn choice(name: &'static str, default: &'static str, choices: &'static [&'static str]) -> P {
-    P { name, default, lo: None, hi: None, unit: "choice", auto: false, choices }
+    P { name, default, lo: None, hi: None, unit: "choice", auto: false, choices, switch: false }
 }
 
 /// A text value: a name from the song, like the sample a convolution reverb takes its impulse response from.
 const fn text(name: &'static str) -> P {
-    P { name, default: "", lo: None, hi: None, unit: "text", auto: false, choices: &[] }
+    P { name, default: "", lo: None, hi: None, unit: "text", auto: false, choices: &[], switch: false }
 }
 
 /// A step pattern: `x` for a step that plays and `-` for one that is off, 1 to 32 steps (the step gate's).
 const fn pattern(name: &'static str, default: &'static str) -> P {
-    P { name, default, lo: None, hi: None, unit: "pattern", auto: false, choices: &[] }
+    P { name, default, lo: None, hi: None, unit: "pattern", auto: false, choices: &[], switch: false }
 }
 
 /// A step pattern is 1 to 32 of `x` and `-`.
@@ -119,10 +127,10 @@ macro_rules! eq_bands {
         [$(
             choice(concat!($pre, "mode"), $mode, EQ_MODES),
             p(concat!($pre, "freq"), $freq, "20", "20000", "Hz", true),
-            p(concat!($pre, "gain"), "0.0", "-24", "3", "dB", true),
+            p(concat!($pre, "gain"), "0.0", "-24", "18", "dB", true),
             p(concat!($pre, "q"), "0.7071", "0.1", "10", "", true),
             p(concat!($pre, "slope"), "24.0", "12", "48", "", false),
-            p(concat!($pre, "on"), $on, "0", "1", "", true),
+            sw(concat!($pre, "on"), $on),
         )*]
     };
 }
@@ -385,13 +393,13 @@ pub static EFFECTS: &[Kind] = &[
             p("cross2", "1000.0", "20", "20000", "Hz", true),
             p("cross3", "6000.0", "20", "20000", "Hz", true),
             p("b1_threshold", "-18.0", "-60", "0", "dB", true), p("b1_ratio", "4.0", "1", "20", "x", true), p("b1_attack", "5.0", "0.1", "200", "ms", true), p("b1_release", "100.0", "5", "2000", "ms", true),
-            p("b1_makeup", "0.0", "-24", "24", "dB", true), p("b1_solo", "0.0", "0", "1", "", true), p("b1_bypass", "0.0", "0", "1", "", true),
+            p("b1_makeup", "0.0", "-24", "24", "dB", true), sw("b1_solo", "0.0"), sw("b1_bypass", "0.0"),
             p("b2_threshold", "-18.0", "-60", "0", "dB", true), p("b2_ratio", "4.0", "1", "20", "x", true), p("b2_attack", "5.0", "0.1", "200", "ms", true), p("b2_release", "100.0", "5", "2000", "ms", true),
-            p("b2_makeup", "0.0", "-24", "24", "dB", true), p("b2_solo", "0.0", "0", "1", "", true), p("b2_bypass", "0.0", "0", "1", "", true),
+            p("b2_makeup", "0.0", "-24", "24", "dB", true), sw("b2_solo", "0.0"), sw("b2_bypass", "0.0"),
             p("b3_threshold", "-18.0", "-60", "0", "dB", true), p("b3_ratio", "4.0", "1", "20", "x", true), p("b3_attack", "5.0", "0.1", "200", "ms", true), p("b3_release", "100.0", "5", "2000", "ms", true),
-            p("b3_makeup", "0.0", "-24", "24", "dB", true), p("b3_solo", "0.0", "0", "1", "", true), p("b3_bypass", "0.0", "0", "1", "", true),
+            p("b3_makeup", "0.0", "-24", "24", "dB", true), sw("b3_solo", "0.0"), sw("b3_bypass", "0.0"),
             p("b4_threshold", "-18.0", "-60", "0", "dB", true), p("b4_ratio", "4.0", "1", "20", "x", true), p("b4_attack", "5.0", "0.1", "200", "ms", true), p("b4_release", "100.0", "5", "2000", "ms", true),
-            p("b4_makeup", "0.0", "-24", "24", "dB", true), p("b4_solo", "0.0", "0", "1", "", true), p("b4_bypass", "0.0", "0", "1", "", true),
+            p("b4_makeup", "0.0", "-24", "24", "dB", true), sw("b4_solo", "0.0"), sw("b4_bypass", "0.0"),
         ],
         positional: &[],
     },
@@ -404,9 +412,9 @@ pub static EFFECTS: &[Kind] = &[
             p("b1_level", "0.0", "-60", "12", "dB", true),
             p("b2_level", "0.0", "-60", "12", "dB", true),
             p("b3_level", "0.0", "-60", "12", "dB", true),
-            p("b1_mute", "0.0", "0", "1", "", true),
-            p("b2_mute", "0.0", "0", "1", "", true),
-            p("b3_mute", "0.0", "0", "1", "", true),
+            sw("b1_mute", "0.0"),
+            sw("b2_mute", "0.0"),
+            sw("b3_mute", "0.0"),
         ],
         positional: &[],
     },
@@ -417,7 +425,7 @@ pub static EFFECTS: &[Kind] = &[
             choice("scale", "chromatic", &["major", "minor", "chromatic", "custom"]),
             p("speed", "30.0", "0", "500", "ms", true),
             p("strength", "1.0", "0", "1", "frac", true),
-            p("note_c", "1.0", "0", "1", "", true), p("note_cs", "1.0", "0", "1", "", true), p("note_d", "1.0", "0", "1", "", true), p("note_ds", "1.0", "0", "1", "", true), p("note_e", "1.0", "0", "1", "", true), p("note_f", "1.0", "0", "1", "", true), p("note_fs", "1.0", "0", "1", "", true), p("note_g", "1.0", "0", "1", "", true), p("note_gs", "1.0", "0", "1", "", true), p("note_a", "1.0", "0", "1", "", true), p("note_as", "1.0", "0", "1", "", true), p("note_b", "1.0", "0", "1", "", true),
+            sw("note_c", "1.0"), sw("note_cs", "1.0"), sw("note_d", "1.0"), sw("note_ds", "1.0"), sw("note_e", "1.0"), sw("note_f", "1.0"), sw("note_fs", "1.0"), sw("note_g", "1.0"), sw("note_gs", "1.0"), sw("note_a", "1.0"), sw("note_as", "1.0"), sw("note_b", "1.0"),
         ],
         positional: &[],
     },
@@ -902,7 +910,7 @@ mod tests {
         let eq_line = &describe()[0];
         assert!(
             eq_line.starts_with(concat!(
-                "eq: mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071) auto, ",
+                "eq: mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..18dB (0dB) auto, q 0.1..10 (0.7071) auto, ",
                 "slope 12..48 (24), on 0..1 (1) auto, b2_mode lowcut|highcut|bell|lowshelf|highshelf|notch (lowshelf), b2_freq 20Hz..20kHz (80Hz) auto,"
             )),
             "{eq_line}"
@@ -936,7 +944,7 @@ mod tests {
         // nine bands is an error, and so is each value out of its range or kind
         assert!(parse("eq b9_on=1").unwrap_err().starts_with("eq has no parameter 'b9_on'; it has mode, freq, gain, q, slope, on, b2_mode"));
         assert_eq!(parse("eq b2_freq=10Hz").unwrap_err(), "eq b2_freq 10Hz is outside 20Hz .. 20kHz");
-        assert_eq!(parse("eq b3_gain=6dB").unwrap_err(), "eq b3_gain 6dB is outside -24dB .. 3dB");
+        assert_eq!(parse("eq b3_gain=20dB").unwrap_err(), "eq b3_gain 20dB is outside -24dB .. 18dB");
         assert_eq!(parse("eq b3_q=0.01").unwrap_err(), "eq b3_q 0.01 is outside 0.1 .. 10");
         assert_eq!(parse("eq b4_slope=60").unwrap_err(), "eq b4_slope 60 is outside 12 .. 48");
         assert_eq!(parse("eq b5_on=2").unwrap_err(), "eq b5_on 2 is outside 0 .. 1");
@@ -960,7 +968,55 @@ mod tests {
                 assert!(e.check_auto(&key(f), &[], &[]).unwrap_err().contains("can't be automated; these can: freq, gain, q, on, b2_freq"), "{}", key(f));
             }
         }
-        assert_eq!(e.check_auto("b4_gain", &[-30.0], &["-30".into()]).unwrap_err(), "eq b4_gain automation value -30 is outside -24 .. 3");
+        assert_eq!(e.check_auto("b4_gain", &[-30.0], &["-30".into()]).unwrap_err(), "eq b4_gain automation value -30 is outside -24 .. 18");
         assert_eq!(e.kind.params.len(), EQ_BANDS * EQ_PER_BAND);
+    }
+    #[test]
+    fn eq_gain_goes_from_minus_24_to_plus_18_on_every_band() {
+        for b in 1..=EQ_BANDS {
+            let pre = if b == 1 { String::new() } else { format!("b{b}_") };
+            let k = kind("eq").unwrap();
+            let g = k.params.iter().find(|p| p.name == format!("{pre}gain")).unwrap();
+            assert_eq!((g.lo_f(), g.hi_f()), (Some(-24.0), Some(18.0)), "band {b}");
+            for (v, ok) in [("-24dB", true), ("18dB", true), ("12.5dB", true), ("-24.5dB", false), ("18.5dB", false)] {
+                let r = parse(&format!("eq {pre}gain={v}"));
+                assert_eq!(r.is_ok(), ok, "band {b} {v}");
+            }
+        }
+        assert_eq!(parse("eq bell 1kHz 18dB").unwrap().spec(), "eq bell 1kHz 18dB");
+        assert_eq!(parse("eq bell 1kHz 18.5dB").unwrap_err(), "eq gain 18.5dB is outside -24dB .. 18dB");
+        let e = parse("eq b2_on=1 b2_gain=15dB").unwrap();
+        assert!(e.check_auto("b2_gain", &[18.0], &["18".into()]).is_ok());
+        assert!(e.check_auto("gain", &[18.5], &["18.5".into()]).is_err());
+    }
+
+    #[test]
+    fn on_off_parameters_are_marked_as_switches() {
+        let mut got: Vec<String> = Vec::new();
+        for k in EFFECTS.iter() {
+            for p in k.params.iter().filter(|p| p.switch) {
+                assert_eq!((p.lo, p.hi, p.unit, p.auto), (Some("0"), Some("1"), "", true), "{} {}", k.name, p.name);
+                got.push(format!("{} {}", k.name, p.name));
+            }
+        }
+        let mut want: Vec<String> = Vec::new();
+        for b in 1..=4 {
+            want.push(format!("multiband b{b}_solo"));
+            want.push(format!("multiband b{b}_bypass"));
+        }
+        for b in 1..=3 {
+            want.push(format!("splitter b{b}_mute"));
+        }
+        for n in ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"] {
+            want.push(format!("pitchfix note_{n}"));
+        }
+        for b in 1..=EQ_BANDS {
+            want.push(format!("eq {}on", if b == 1 { String::new() } else { format!("b{b}_") }));
+        }
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+        // a knob is never a switch: the other 0..1 values (mix, depth, wet) stay knobs
+        assert!(!kind("sat").unwrap().params.iter().any(|p| p.switch));
     }
 }

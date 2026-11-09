@@ -58,7 +58,8 @@ eq lead remove 8
 eq lead remove 8
 eq lead set 6 freq=30kHz
 eq lead set 6 freq=10Hz
-eq lead set 6 gain=6dB
+eq lead set 6 gain=20dB
+eq lead set 6 gain=18dB
 eq lead set 6 q=0.05
 eq lead set 6 mode=peak
 eq lead set 6 slope=24
@@ -91,7 +92,7 @@ automate lead freq 1:50Hz 4:150Hz fx=1
 automate lead b2_mode 1:0 4:2 fx=1
 automate lead b2_slope 1:12 4:48 fx=1
 automate lead b9_freq 1:200Hz 4:2kHz fx=1
-automate lead b2_gain 1:0dB 4:6dB fx=1
+automate lead b2_gain 1:0dB 4:20dB fx=1
 automate lead b2_on 1:0 4:2 fx=1
 fx lead bypass 1
 eq lead

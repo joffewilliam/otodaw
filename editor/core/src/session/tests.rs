@@ -531,3 +531,31 @@ fn a_pick_from_the_window_runs_between_two_lines_of_an_agent_batch() {
     let st: Vec<_> = offers.iter().map(|o| (o.name.as_str(), o.state.as_str())).collect();
     assert_eq!(st, [("kick", "picked"), ("hats", "open")], "the agent's new offer and the user's pick are both kept");
 }
+
+/// A click on an effect switch is the one `fx set` line the panel sends: it writes 0 or 1, takes one undo
+/// step, and the same switch still takes an automation lane.
+#[test]
+fn a_switch_click_writes_one_or_zero_in_one_undo_step() {
+    let s = Scratch::new("switch", "daw_test_riddim", "sess_switch");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let (out, ok) = ss.batch(&s.song, USER, "track add hand_s\nfx hand_s add multiband\nfx hand_s add pitchfix").wait();
+    assert!(ok, "{out:?}");
+    let base = s.text();
+    for (line, want) in [("fx hand_s set 1 b2_solo=1", "b2_solo=1"), ("fx hand_s set 2 note_cs=0", "note_cs=0")] {
+        let (out, ok) = ss.batch(&s.song, USER, line).wait();
+        assert!(ok, "{out:?}");
+        assert!(s.text().contains(want), "{want}");
+        let (out, ok) = ss.batch(&s.song, USER, "undo").wait();
+        assert!(ok, "{out:?}");
+        assert_eq!(s.text(), base, "one undo takes back {line}");
+    }
+    // 1 then 0 writes 1 and then the default again
+    assert!(ss.batch(&s.song, USER, "fx hand_s set 1 b3_bypass=1").wait().1);
+    assert!(s.text().contains("b3_bypass=1"));
+    assert!(ss.batch(&s.song, USER, "fx hand_s set 1 b3_bypass=0").wait().1);
+    assert_eq!(s.text(), base);
+    // a switch takes an automation lane
+    let (out, ok) = ss.batch(&s.song, USER, "automate hand_s b2_solo 1:0 3:1 fx=1").wait();
+    assert!(ok, "{out:?}");
+    assert!(s.text().contains("b2_solo"));
+}

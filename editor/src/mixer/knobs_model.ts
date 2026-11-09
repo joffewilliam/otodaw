@@ -16,6 +16,8 @@ export type EffectParam = {
   auto: boolean;
   /** The value takes whole numbers only (a stage count, look-ahead in ms): the knob snaps to them. */
   whole?: boolean;
+  /** An on/off value (0 or 1), marked in the effect table: the panel shows a switch, not a knob. */
+  switch?: boolean;
 };
 /** A hosted plugin's value, plain (`set`: the song sets it). */
 export type PluginParam = {
@@ -50,15 +52,54 @@ export type Dial = {
   set: boolean;
 };
 
-/** The number knobs of an effect (choices are a list, not a knob). */
+/** The number knobs of an effect (choices are a list, a pattern is a line, a switch is a switch). */
 export function effectDials(k: EffectKnobs): Dial[] {
   return k.params
-    .filter((p) => p.unit !== "choice" && p.lo != null && p.hi != null && typeof p.value === "number")
+    .filter((p) => !p.switch && p.unit !== "choice" && p.lo != null && p.hi != null && typeof p.value === "number")
     .map((p) => ({
       key: p.name, label: p.name, lo: p.lo!, hi: p.hi!, home: typeof p.default === "number" ? p.default : null,
       steps: p.whole ? Math.round(p.hi! - p.lo!) : 0, unit: p.unit,
       value: p.value as number, set: true,
     }));
+}
+
+/** One on/off value of an effect. */
+export type Switch = {
+  /** What the command line names it by. */
+  key: string;
+  /** The name without its group: `solo` for `b1_solo`; the whole name when it has no group. */
+  label: string;
+  on: boolean;
+  /** It takes an automation lane. */
+  auto: boolean;
+};
+/** The switches that sit together: the ones whose names start with the same word before the first
+ *  `_` (`b1` for `b1_solo` and `b1_bypass`, `note` for the twelve notes); "" for a name with no `_`. */
+export type SwitchRow = { group: string; switches: Switch[] };
+
+/** The effect's on/off values (the ones the effect table marks as switches), in the table's order, as
+ *  rows by the first word of the name. A value at or above half is on (the eq's `on` can sit between). */
+export function effectSwitches(k: EffectKnobs): SwitchRow[] {
+  const rows: SwitchRow[] = [];
+  for (const p of k.params) {
+    if (!p.switch || typeof p.value !== "number") continue;
+    const cut = p.name.indexOf("_");
+    const group = cut < 0 ? "" : p.name.slice(0, cut);
+    let row = rows.find((r) => r.group === group);
+    if (!row) rows.push((row = { group, switches: [] }));
+    row.switches.push({ key: p.name, label: cut < 0 ? p.name : p.name.slice(cut + 1), on: p.value >= 0.5, auto: p.auto });
+  }
+  return rows;
+}
+
+/** The one line a click on a switch sends: it sets the opposite, 1 or 0. */
+export function switchLine(track: string, place: Place, s: Switch): string {
+  return `fx ${word(track)} set ${place} ${s.key}=${s.on ? 0 : 1}`;
+}
+
+/** The lane a click records into while automation record is on; null for a switch with no lane. */
+export function switchLane(track: string, place: Place, s: Switch): RecLane | null {
+  return s.auto ? fxLane(track, s.key, place) : null;
 }
 
 /** The knobs of a plugin's values in `group`. */

@@ -10,8 +10,9 @@ import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
 import { touch } from "./autorec";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, patternLine, patternOk, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
-  type Dial, type Knobs, type Place,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, effectSwitches, followKey, patternLine, patternOk, pluginDials, pluginGroups, setLine, spectrumPoints, switchLane,
+  switchLine, valueText,
+  type Dial, type Knobs, type Place, type Switch, type SwitchRow,
 } from "./knobs_model";
 import { eqPanel } from "./eq_panel";
 import { presetBar } from "./presets";
@@ -102,6 +103,22 @@ function knob(track: string, place: Place, k: Knobs, d: Dial, commit: (v: number
   return w;
 }
 
+/** A switch: a click sets the opposite, 1 or 0, as one change (`send` runs its line); with automation
+ *  record on, the click records into the lane the way a knob does and `again` shows the song. */
+function toggle(track: string, place: Place, s: Switch, send: (line: string) => void, again: () => void): HTMLElement {
+  const b = el("button", `kn-switch${s.on ? " on" : ""}`, s.label);
+  b.setAttribute("role", "switch");
+  b.setAttribute("aria-checked", String(s.on));
+  b.title = `${s.key}: ${s.on ? "on" : "off"}`;
+  b.addEventListener("click", () => {
+    const lane = switchLane(track, place, s);
+    const rec = lane ? touch(lane, s.on ? 1 : 0, 0, 1) : null;
+    rec?.move(s.on ? 0 : 1);
+    void (rec ? rec.release() : Promise.resolve(false)).then((wrote) => (wrote ? again() : send(switchLine(track, place, s))));
+  });
+  return b;
+}
+
 /** The analyser's display: the bands the engine publishes for the effect at `place`, read the way the
  *  meters are (a command the page polls). It draws until `canvas` leaves the page. */
 function spectrumView(track: string, place: number, floor: () => number): HTMLCanvasElement {
@@ -170,6 +187,7 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
   }
   const parts: HTMLElement[] = [head];
   let dials: Dial[];
+  let switches: SwitchRow[] = [];
   if (k.kind === "plugin") {
     const presets = await presetBar(track, place, k.key, run);
     if (presets) parts.push(presets);
@@ -223,6 +241,7 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
       parts.push(inp);
     }
     dials = effectDials(k);
+    switches = effectSwitches(k);
   }
   if (k.kind === "effect" && k.name === "spectrum" && typeof place === "number") {
     const fl = k.params.find((p) => p.name === "floor");
@@ -232,6 +251,12 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
     const grid = el("div", "kn-grid");
     for (const d of dials) grid.append(knob(track, place, k, d, (v) => void run([setLine(track, place, d, v)])));
     parts.push(grid);
+  }
+  for (const row of switches) {
+    const r = el("div", "kn-switches");
+    if (row.group) r.append(el("span", "kn-switch-group", row.group));
+    for (const sw of row.switches) r.append(toggle(track, place, sw, (line) => void run([line]), again));
+    parts.push(r);
   }
   box.replaceChildren(...parts);
 }

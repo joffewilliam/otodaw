@@ -24,7 +24,7 @@ macro_rules! bands {
         [$(
             PDef::new(concat!($p, "mode"), "choice", 0.0, 5.0, $mode).stepped(6),
             PDef::new(concat!($p, "freq"), "Hz", 20.0, 20000.0, $f).log().smooth(15.0),
-            PDef::new(concat!($p, "gain"), "dB", -24.0, 3.0, 0.0).smooth(15.0),
+            PDef::new(concat!($p, "gain"), "dB", -24.0, 18.0, 0.0).smooth(15.0),
             PDef::new(concat!($p, "q"), "", 0.1, 10.0, 0.7071).smooth(15.0),
             PDef::new(concat!($p, "slope"), "", 12.0, 48.0, 24.0).stepped(4),
             PDef::new(concat!($p, "on"), "", 0.0, 1.0, $on).smooth(10.0),

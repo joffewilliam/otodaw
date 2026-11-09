@@ -317,7 +317,7 @@ renderer refuses such a song (`Song.plugin_refusal`).
 
 One `eq` effect has up to 8 bands. Band 1 uses the bare names and bands 2 to 8 repeat them as `b2_`
 to `b8_`: `mode` (lowcut, highcut, bell, lowshelf, highshelf, notch), `freq` (20 Hz to 20 kHz),
-`gain` (-24 to +3 dB), `q` (0.1 to 10), `slope` (12 to 48 dB/oct, a cut only) and `on` (0 or 1).
+`gain` (-24 to +18 dB; the Python twin reads and writes it and plays at most +3 dB), `q` (0.1 to 10), `slope` (12 to 48 dB/oct, a cut only) and `on` (0 or 1).
 Defaults: band 1 a bell at 1 kHz, on; bands 2 to 8 off, at 80 Hz (low shelf), 250 Hz, 600 Hz,
 1.5 kHz, 3.5 kHz, 8 kHz (bells) and 12 kHz (high shelf). The song writes only the values that
 differ from the default, so an `eq` string written before the bands existed reads and writes

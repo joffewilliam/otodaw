@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  choiceLine, patternLine, patternOk, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
+  choiceLine, patternLine, patternOk, dialAngle, dialLane, dialLearn, dragValue, effectDials, effectSwitches, followKey, num, pluginDials, pluginGroups, setLine, spectrumPoints,
+  switchLane, switchLine, valueText,
   type EffectKnobs, type PluginKnobs,
 } from "../src/mixer/knobs_model.ts";
 
@@ -140,4 +141,52 @@ test("a step pattern is not a knob: it is a line of x and -, set by its own comm
   assert.equal(patternLine("lead", 2, "pattern", "x--x"), "fx lead set 2 pattern=x--x");
   for (const ok of ["x", "-", "x-x-", "x".repeat(32)]) assert.ok(patternOk(ok), ok);
   for (const bad of ["", "xo", "x -", "X", "x".repeat(33)]) assert.ok(!patternOk(bad), bad);
+});
+
+const multiband: EffectKnobs = {
+  kind: "effect",
+  name: "multiband",
+  params: [
+    { name: "cross1", lo: 20, hi: 20000, unit: "Hz", value: 120, default: 120, choices: [], auto: true },
+    { name: "b1_makeup", lo: -24, hi: 24, unit: "dB", value: 0, default: 0, choices: [], auto: true },
+    { name: "b1_solo", lo: 0, hi: 1, unit: "", value: 0, default: 0, choices: [], auto: true, whole: true, switch: true },
+    { name: "b1_bypass", lo: 0, hi: 1, unit: "", value: 1, default: 0, choices: [], auto: true, whole: true, switch: true },
+    { name: "b2_solo", lo: 0, hi: 1, unit: "", value: 0, default: 0, choices: [], auto: true, whole: true, switch: true },
+    { name: "b2_bypass", lo: 0, hi: 1, unit: "", value: 0, default: 0, choices: [], auto: true, whole: true, switch: true },
+  ],
+};
+
+test("values marked as switches are switches, not knobs, and the rest stay knobs", () => {
+  assert.deepEqual(effectDials(multiband).map((d) => d.key), ["cross1", "b1_makeup"]);
+  const rows = effectSwitches(multiband);
+  assert.deepEqual(rows.map((r) => [r.group, r.switches.map((s) => [s.key, s.label, s.on])]), [
+    ["b1", [["b1_solo", "solo", false], ["b1_bypass", "bypass", true]]],
+    ["b2", [["b2_solo", "solo", false], ["b2_bypass", "bypass", false]]],
+  ]);
+  // a 0..1 value the table does not mark stays a knob, whatever its range
+  const sat: EffectKnobs = { kind: "effect", name: "sat", params: [{ name: "mix", lo: 0, hi: 1, unit: "frac", value: 1, default: 1, choices: [], auto: false }] };
+  assert.deepEqual(effectDials(sat).map((d) => d.key), ["mix"]);
+  assert.deepEqual(effectSwitches(sat), []);
+});
+
+test("a switch with no group in its name is a row of its own; twelve notes are one row", () => {
+  const p = (name: string, value: number) => ({ name, lo: 0, hi: 1, unit: "", value, default: 1, choices: [], auto: true, switch: true });
+  const notes = ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"];
+  const pitchfix: EffectKnobs = { kind: "effect", name: "pitchfix", params: notes.map((n) => p(`note_${n}`, 1)) };
+  const rows = effectSwitches(pitchfix);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].group, "note");
+  assert.deepEqual(rows[0].switches.map((s) => s.label), notes);
+  const eqOn: EffectKnobs = { kind: "effect", name: "eq", params: [p("on", 0.5)] };
+  assert.deepEqual(effectSwitches(eqOn).map((r) => [r.group, r.switches[0].key, r.switches[0].on]), [["", "on", true]]);
+});
+
+test("a switch click is one fx set line that writes the opposite, 1 or 0, and records into its lane", () => {
+  const [b1, b2] = effectSwitches(multiband);
+  const [solo, bypass] = b1.switches;
+  assert.equal(switchLine("bass a", 2, solo), 'fx "bass a" set 2 b1_solo=1');
+  assert.equal(switchLine("bass a", 2, bypass), 'fx "bass a" set 2 b1_bypass=0');
+  assert.equal(switchLine("pad", 1, b2.switches[1]), "fx pad set 1 b2_bypass=1");
+  assert.deepEqual(switchLane("pad", 1, solo), { track: "pad", param: "b1_solo", fx: "1" });
+  assert.equal(switchLane("pad", 1, { ...solo, auto: false }), null);
 });

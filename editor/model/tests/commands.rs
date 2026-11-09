@@ -668,7 +668,7 @@ fn fx_and_automate() {
     assert!(ch[3] == "ott 50%" && ch[2] == "filter lp 3kHz res=0.2", "{ch:?}");
     e.run("fx bass_a set 1 clip 3dB");
     assert_eq!(e.song().track("bass_a").unwrap().fx[0], "clip 3dB");
-    e.fails("fx bass_a add eq bell 1kHz 9dB", "outside");
+    e.fails("fx bass_a add eq bell 1kHz 20dB", "outside");
     e.fails("fx bass_a add wobble", "unknown effect");
     e.fails("fx bass_a set ott depth=300%", "outside");
     e.run("automate bass_a cutoff 1:250Hz 4.5:1.2kHz 5:3kHz");
@@ -2555,7 +2555,7 @@ fn song_keys() {
     raises(s.add_track(t), "not a group track");
     raises(s.add_clip(Clip::new("pad", [7, 9], "tone")), "run past");
     let mut t = music_model::song::Track::new("y");
-    t.fx = vec!["eq bell 1kHz 9dB".into()];
+    t.fx = vec!["eq bell 1kHz 20dB".into()];
     raises(s.add_track(t), "outside");
     raises(s.set_sample("bad", "x.wav", vec!["stretch fast".into()]), "not a number");
     raises(
