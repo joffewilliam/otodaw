@@ -59,6 +59,7 @@ repeat.
 - slice <sample> says what each slice sounds like. Read it before you choose slices.
 - changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide's \
 Tuning a recorded vocal part shows how.
+- For vocals, follow the guide's Mixing vocals part, in order.
 - When a sound is a matter of taste, offer 2 to 6 versions (offer, option, offer end).
 - End each turn with done \"<summary>\".
 - A run still going after 4 minutes returns what it has so far and goes on in the background: \
@@ -225,8 +226,8 @@ fn tool_list() -> Vec<Tool> {
         Tool::new(
             "levels",
             "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
-             (LUFS), energy by band, stereo width and clipping. By default it reads the last render in the song's \
-             renders folder. With render (a bar range, a section or all) it renders that first, with stems. With \
+             (LUFS), energy by band, stereo width and clipping. By default it reads the last render. With render (a bar \
+             range, a section or all) it renders that first, with stems. With \
              source live it measures what plays now for a few seconds (the song must be playing).",
             schema(json!({
                 "type": "object",
@@ -414,8 +415,8 @@ impl Inner {
                 return fail(lines.join("\n"));
             }
         }
-        let renders = crate::project::Layout::of(&song, &self.settings).renders;
-        let Some((mix, stems)) = levels::last_render(&renders) else {
+        let lay = crate::project::Layout::of(&song, &self.settings);
+        let Some((mix, stems)) = levels::last_render(&[lay.renders, lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
             return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
         };
         match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
