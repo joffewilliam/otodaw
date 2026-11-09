@@ -195,6 +195,21 @@ fn stopping_the_transport_ends_the_take_where_it_stopped() {
 }
 
 #[test]
+fn stopping_the_transport_in_the_count_in_ends_the_session_with_no_take() {
+    let mut r = rig(cfg(512, 512, 512, 0, false));
+    r.measure().unwrap();
+    let plan = RecordPlan::from_bars(&r.tempo, 3, None, None, 2, r.dir.path(), "ci");
+    r.rec.start(&mut r.eng, plan, Some(METRO));
+    r.run(BAR as u64 / 2);
+    assert!(r.rec.recording());
+    r.eng.stop();
+    r.run(8192);
+    assert!(!r.rec.recording(), "the recorder stays armed after the transport stopped");
+    assert!(r.rec.takes().is_empty());
+    assert!(r.events.contains(&RecorderEvent::Interrupted));
+}
+
+#[test]
 fn blocks_of_different_sizes_and_order_still_line_up_after_a_measurement() {
     // The pairing of the two callbacks moves by up to one input block between ticks; the median
     // of the last ticks keeps it steady, and the measurement includes it.
