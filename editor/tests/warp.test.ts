@@ -147,7 +147,7 @@ test("each warp line is one undo step in the Rust model", () => {
     const settings = path.join(dir, "settings.toml");
     fs.writeFileSync(settings, `tools = "D:/New folder/tools/music"\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
     const run = (lines: string[]) => {
-      const r = spawnSync(exe, ["--who", "user", file, "-"], { input: lines.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings } });
+      const r = spawnSync(exe, ["--who", "user", file, "-"], { input: lines.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings, MUSIC_CODE: repo } });
       assert.equal(r.status, 0, `the lines failed:\n${lines.join("\n")}\n---\n${r.stdout}${r.stderr}`);
       return r.stdout;
     };

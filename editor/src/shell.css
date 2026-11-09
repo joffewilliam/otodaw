@@ -15,7 +15,7 @@ body.alt .mtitle u, .menu.kb .mitem u { text-decoration: underline; }
 #vocalrun { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-width: 0; color: var(--fg-3); white-space: nowrap; pointer-events: none; }
 #vocalrun[hidden] { display: none; }
 #vocaltext { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
-#vocalbar { flex: none; width: 120px; height: 4px; background: var(--bg-3, rgba(127, 127, 127, 0.3)); border-radius: 2px; overflow: hidden; }
+#vocalbar { flex: none; width: 120px; height: 4px; background: var(--edge); border-radius: 2px; overflow: hidden; }
 #vocalbar i { display: block; height: 100%; width: 0; background: var(--accent); }
 #firun { display: flex; align-items: center; padding: 0 10px; color: var(--fg-3); white-space: nowrap; pointer-events: none; }
 #winbtns button { width: 46px; height: 32px; border: 0; border-radius: 0; background: transparent; padding: 0;

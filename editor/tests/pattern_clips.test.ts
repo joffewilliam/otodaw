@@ -83,7 +83,7 @@ function scratch() {
   const run = (lines: (string | null)[]) => {
     const list = lines.filter((l): l is string => l != null);
     assert.ok(list.length, "the gesture wrote no line");
-    const r = spawnSync(exe, ["--who", "user", file, "-"], { input: list.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings } });
+    const r = spawnSync(exe, ["--who", "user", file, "-"], { input: list.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings, MUSIC_CODE: repo } });
     assert.equal(r.status, 0, `the lines failed:\n${list.join("\n")}\n---\n${r.stdout}${r.stderr}`);
     return r.stdout;
   };
