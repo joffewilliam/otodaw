@@ -50,6 +50,11 @@ symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "a
 # over HTTPS or local HTTP (MIT or Apache 2.0); rustls with ring (Apache 2.0, ISC), as the updater has
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# the free instruments download (src/free_instruments.rs): unpacking zips and their sha256 check
+# (zip and deflate64: MIT; flate2 and miniz_oxide: MIT or Apache 2.0; sha2: MIT or Apache 2.0)
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate64"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.10"
 
 [features]
 # Count heap use on the audio thread in tests (the engine marks it): tests/live_rt_alloc.rs

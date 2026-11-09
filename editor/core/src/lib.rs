@@ -12,6 +12,7 @@ pub mod credentials;
 pub mod daw;
 pub mod engine;
 pub mod export;
+pub mod free_instruments;
 pub mod live;
 pub mod master;
 pub mod mcp;
