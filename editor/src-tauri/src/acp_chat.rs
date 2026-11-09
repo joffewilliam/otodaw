@@ -88,6 +88,11 @@ struct Inner {
     /// The effort option each agent's last session reported (`acp::effort_option`), by agent id. An
     /// agent that reported none has no entry.
     efforts: HashMap<String, Value>,
+    /// The model and effort options each open session reported last, by session id: what the
+    /// session is on, so a change of the picks sends only what differs.
+    session_opts: HashMap<String, acp::Options>,
+    /// The model an agent's own default is (a session made with no model picked), by agent id.
+    defaults: HashMap<String, String>,
     /// The spending limit stopped this turn already.
     limit_hit: bool,
     /// The built-in agent's provider, when it is the picked agent (no adapter runs then).
@@ -124,6 +129,7 @@ impl Inner {
         self.conn = None;
         self.live.clear();
         self.grants.clear();
+        self.session_opts.clear();
     }
 }
 
@@ -142,6 +148,18 @@ impl Inner {
         } else {
             self.efforts.insert(kind.id().to_string(), o.effort);
         }
+    }
+
+    /// What an open session reported: kept for the pickers, and for the next change of the picks.
+    /// A session made with no model picked is on the agent's own model: that is its default.
+    fn keep_session(&mut self, kind: Kind, session: &str, o: acp::Options, own_model: bool) {
+        if own_model {
+            if let Some(m) = o.model["current"].as_str().filter(|m| !m.is_empty()) {
+                self.defaults.insert(kind.id().to_string(), m.to_string());
+            }
+        }
+        self.session_opts.insert(session.to_string(), o.clone());
+        self.keep_options(kind, o);
     }
 }
 
@@ -307,6 +325,8 @@ impl Chat {
             costs: spend::Sessions::default(),
             models: HashMap::new(),
             efforts: HashMap::new(),
+            session_opts: HashMap::new(),
+            defaults: HashMap::new(),
             limit_hit: false,
             builtin,
             cancel: None,
@@ -464,6 +484,9 @@ impl Chat {
             let mut i = self.0.lock().unwrap();
             if i.gen != gen {
                 return;
+            }
+            if let Some(m) = o.model["current"].as_str().filter(|m| !m.is_empty()) {
+                i.defaults.insert(kind.id().to_string(), m.to_string());
             }
             i.keep_options(kind, o);
         }
@@ -632,7 +655,7 @@ impl Chat {
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
         let kind = conn.launch.kind;
-        let (cwd, saved, live, song, song_path, model, effort, limit) = {
+        let (cwd, saved, live, song, song_path, model, effort, limit, own, open_opts) = {
             let i = self.0.lock().unwrap();
             let s = i.settings.as_ref().ok_or("No settings file.")?;
             let song = i.song.clone();
@@ -640,7 +663,9 @@ impl Chat {
             let saved = i.thread.as_ref().and_then(|t| t.session.clone());
             let live = saved.as_ref().is_some_and(|x| i.live.contains(x));
             let now = s.refreshed();
-            (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.effort(kind.id()), now.agent.daily_limit)
+            let own = i.defaults.get(kind.id()).cloned();
+            let open_opts = saved.as_ref().and_then(|x| i.session_opts.get(x).cloned());
+            (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.effort(kind.id()), now.agent.daily_limit, own, open_opts)
         };
         // the spending limit: no turn starts once today's spend has reached it, and a raised
         // limit or a new day lets batches run again
@@ -659,7 +684,13 @@ impl Chat {
         // a session made or loaded here starts on the model and effort picked in the settings
         let (session, first, grant, option) = rt.block_on(async {
             if let (Some(s), true) = (&saved, live) {
-                return Ok::<_, String>((s.clone(), false, None, None));
+                // the picks may have changed since the session started (Settings, or the chat's own
+                // menus during an earlier turn): the session goes on, on the new model and effort
+                let o = match open_opts {
+                    Some(o) => conn.change_options(s, o.model, o.effort, model.clone().or(own), effort.clone()).await.ok(),
+                    None => None,
+                };
+                return Ok::<_, String>((s.clone(), false, None, o));
             }
             if let (Some(s), true) = (&saved, conn.info.load_session) {
                 let g = acp_mcp::grant(kind);
@@ -675,8 +706,9 @@ impl Chat {
         })?;
         {
             let mut i = self.0.lock().unwrap();
+            let changed = option.is_some() && !first && live;
             if let Some(o) = option {
-                i.keep_options(kind, o);
+                i.keep_session(kind, &session, o, first && model.is_none());
             }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
@@ -688,6 +720,10 @@ impl Chat {
             if let Some(t) = i.thread.as_mut() {
                 t.session = Some(session.clone());
                 save(t);
+            }
+            drop(i);
+            if changed {
+                self.push_state();
             }
         }
         let mut blocks = vec![];
@@ -853,6 +889,15 @@ pub fn chat_state(chat: State<Chat>, song: String) -> Value {
     if reconnect {
         chat.connect();
     }
+    {
+        // the effort levels depend on the model: show the open session's own
+        let mut i = chat.0.lock().unwrap();
+        let kind = i.agent;
+        let opts = i.thread.as_ref().and_then(|t| t.session.as_ref()).and_then(|s| i.session_opts.get(s)).cloned();
+        if let (Some(o), None) = (opts, i.builtin) {
+            i.keep_options(kind, o);
+        }
+    }
     Chat::state_json(&chat.0.lock().unwrap())
 }
 
@@ -898,6 +943,43 @@ fn use_agent(chat: &Chat, agent: &str) -> Result<(), String> {
     chat.connect();
     chat.push_state();
     Ok(())
+}
+
+/// The chat's model and effort menus changed the settings: put the open session on them now, so
+/// the next message uses them and the effort menu shows the levels of the new model. The session
+/// and its conversation stay. Does nothing while a turn runs (the next turn applies them), or
+/// when there is no open session (a new one starts on the settings).
+#[tauri::command]
+pub async fn chat_apply(chat: State<'_, Chat>) -> Result<(), String> {
+    let me = Chat(chat.0.clone());
+    tauri::async_runtime::spawn_blocking(move || me.apply_picks()).await.map_err(|e| e.to_string())?
+}
+
+impl Chat {
+    fn apply_picks(&self) -> Result<(), String> {
+        let (conn, session, kind, model, effort, opts) = {
+            let i = self.0.lock().unwrap();
+            let (Some(conn), Some(session)) = (i.conn.clone(), i.thread.as_ref().and_then(|t| t.session.clone())) else { return Ok(()) };
+            if i.working || i.builtin.is_some() || !i.live.contains(&session) {
+                return Ok(());
+            }
+            let Some(opts) = i.session_opts.get(&session).cloned() else { return Ok(()) };
+            let kind = conn.launch.kind;
+            let s = i.settings.as_ref().ok_or("No settings file.")?.refreshed();
+            let model = s.agent.model(kind.id()).or_else(|| i.defaults.get(kind.id()).cloned());
+            (conn, session, kind, model, s.agent.effort(kind.id()), opts)
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let r = rt.block_on(conn.change_options(&session, opts.model, opts.effort, model, effort));
+        {
+            let mut i = self.0.lock().unwrap();
+            if let Ok(o) = &r {
+                i.keep_session(kind, &session, o.clone(), false);
+            }
+        }
+        self.push_state();
+        r.map(|_| ())
+    }
 }
 
 /// Try the agent again after it stopped or failed to start.

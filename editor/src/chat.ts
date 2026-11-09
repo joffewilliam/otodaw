@@ -6,8 +6,9 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
-import type { EffortOption, ModelOption } from "./settings/model";
-import { esc, toolHtml } from "./chat_model";
+import { builtinModelValue, effortPatch, isBuiltin, modelPatch, type AgentId, type BuiltinFacts, type EffortOption, type ModelOption, type Settings } from "./settings/model";
+import { loadSettings, onSettings, saveSettings } from "./settings/store";
+import { chatPicks, effortGone, esc, savedPicks, toolHtml, type Menu } from "./chat_model";
 import { C } from "./theme";
 
 type Opt = { id: string; name: string; kind: string };
@@ -124,8 +125,107 @@ function drawState(s: ChatState) {
   thinkingEl.textContent = `${s.name} is thinking`;
   if (threadChanged) drawThread();
   showTerm(s.term || pendingTerm);
+  drawPicks();
+  localModels();
   for (const w of watchers) w(s);
 }
+
+// ------------------------------------------------------------------ model and effort menus
+
+// the same two settings as Settings > Agent: one pick, two places to change it
+const picksEl = el("chatpicks");
+let saved: Settings | null = null;
+// a local provider's models (its server's list), for the agent named in `localFor`
+let local: BuiltinFacts | null = null;
+let localFor = "";
+// a pick of the menus is being applied: the settings change it causes needs no second apply
+let picking = false;
+// the saved picks of the chat's agent as of the last settings change
+let seen = "";
+
+const picksKey = () => (cs && saved ? JSON.stringify(savedPicks(cs.agent, saved.agent)) : "");
+
+function menuHtml(id: string, label: string, m: Menu, off: boolean): string {
+  const rows = m.choices.map((c) => `<option value="${esc(c.value)}"${c.value === m.value ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+  return `<select id="${id}" aria-label="${label}" title="${label}"${off ? " disabled" : ""}>${rows}</select>`;
+}
+
+/// The model and effort menus by the message box. Not redrawn under a menu or box that has focus.
+function drawPicks(force = false) {
+  if (!force && picksEl.contains(document.activeElement)) return;
+  if (!cs || !saved || cs.term) {
+    picksEl.hidden = true;
+    return;
+  }
+  const p = chatPicks(cs.agent, cs.models?.[cs.agent], cs.efforts?.[cs.agent], savedPicks(cs.agent, saved.agent), cs.agent === localFor ? local : null);
+  // a turn in progress keeps the model it started on: the menus wait for it to end
+  const off = cs.working;
+  let h = "";
+  if (p.model) h += menuHtml("chatmodel", "Model", p.model, off);
+  if (p.text != null) h += `<input id="chatmodeltext" aria-label="Model" title="Model" placeholder="Model" spellcheck="false" autocomplete="off" value="${esc(p.text)}"${off ? " disabled" : ""}>`;
+  if (p.effort) h += menuHtml("chateffort", "Effort", p.effort, off);
+  picksEl.innerHTML = h;
+  picksEl.hidden = !h;
+}
+
+/// A local provider's own model list, read when it becomes the chat's agent.
+function localModels() {
+  const id = cs?.agent ?? "";
+  if (!isBuiltin(id) || id === "openrouter" || id === localFor) return;
+  localFor = id;
+  local = null;
+  invoke<BuiltinFacts>("builtin_check", { kind: id })
+    .then((f) => {
+      if (localFor === id) {
+        local = f;
+        drawPicks();
+      }
+    })
+    .catch(() => {});
+}
+
+picksEl.addEventListener("change", async (e) => {
+  const t = e.target as HTMLSelectElement | HTMLInputElement;
+  if (!cs || !saved) return;
+  const agent = cs.agent as AgentId;
+  picking = true;
+  try {
+    if (t.id === "chatmodel") await saveSettings(modelPatch(agent, t.value));
+    else if (t.id === "chateffort") await saveSettings(effortPatch(agent, t.value));
+    else if (t.id === "chatmodeltext") {
+      const r = builtinModelValue(t.value);
+      if ("error" in r) throw r.error;
+      await saveSettings(modelPatch(agent, r.value ?? ""));
+    }
+    if (!isBuiltin(agent)) {
+      // the open session goes on, on the new pick, from the next message
+      await invoke("chat_apply");
+      drawState(await invoke<ChatState>("chat_state", { song }));
+      // the new model may not offer the effort that was picked: back to Default
+      if (t.id === "chatmodel" && saved && effortGone(cs?.efforts?.[agent], savedPicks(agent, saved.agent).effort)) {
+        await saveSettings(effortPatch(agent, ""));
+        await invoke("chat_apply");
+      }
+    }
+  } catch (err) {
+    drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) });
+  } finally {
+    picking = false;
+  }
+  (document.activeElement as HTMLElement | null)?.blur();
+  drawPicks(true);
+});
+loadSettings().then((s) => { saved = s; seen = picksKey(); drawPicks(); }).catch(() => {});
+onSettings((s) => {
+  saved = s;
+  const key = picksKey();
+  // a pick changed in Settings reaches the open session now, so its effort levels follow the model
+  if (!picking && seen && key !== seen && cs && !cs.working && !isBuiltin(cs.agent)) {
+    invoke("chat_apply").catch(() => {});
+  }
+  seen = key;
+  drawPicks();
+});
 
 // a setup screen's Sign in is starting: keep the terminal up until the login's own state arrives
 let pendingTerm = false;

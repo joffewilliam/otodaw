@@ -43,3 +43,11 @@
   color: var(--fg-0); font: inherit; padding: 5px 8px; outline: none; }
 #chatbox:focus { border-color: var(--accent-line); }
 #agentstate { color: var(--fg-2); }
+#chatpicks { flex: none; display: flex; gap: 6px; padding: 0 6px 6px; }
+#chatpicks[hidden] { display: none; }
+#chatpicks select, #chatpicks input { height: 22px; min-width: 0; max-width: 60%; border: 1px solid var(--edge); border-radius: 4px; background: var(--well);
+  color: var(--fg-1); font: inherit; font-weight: 400; padding: 0 6px; outline: none; }
+#chatpicks input { width: 160px; }
+#chatpicks input:focus, #chatpicks select:focus { border-color: var(--accent-line); }
+#chatpicks select:disabled, #chatpicks input:disabled { color: var(--fg-4); }
+#chatpicks option { background: var(--bar); }
