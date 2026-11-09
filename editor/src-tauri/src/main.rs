@@ -15,6 +15,7 @@ mod audio;
 mod audition;
 mod browser;
 mod export;
+mod free_instruments;
 mod layout;
 mod mixer;
 mod options;
@@ -344,6 +345,7 @@ fn main() {
         .manage(chat)
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
+        .manage(free_instruments::FreeInstruments::default())
         .on_window_event(panels::window_event)
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
@@ -368,6 +370,7 @@ fn main() {
             appsettings::repo_setup, appsettings::repo_prompt, appsettings::onboarding_done, appsettings::onboarding_set,
             appsettings::open_page,
             appsettings::plugin_default_folders,
+            free_instruments::free_instruments_state, free_instruments::free_instruments_download, free_instruments::free_instruments_cancel, free_instruments::free_instruments_not_now,
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear, agents::builtin_check,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
@@ -450,6 +453,9 @@ fn main() {
                 }
             }
             options::start_prebuild(app.handle().clone());
+            if let Some(s) = &st.settings {
+                free_instruments::start(app.handle(), s.tools.clone(), &s.code);
+            }
             if let Some(n) = first.clone() {
                 if let Err(e) = open_song_in(app.handle(), &n) {
                     *st.problem.lock().unwrap() = e;

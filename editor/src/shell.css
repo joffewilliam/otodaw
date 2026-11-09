@@ -12,6 +12,7 @@ body.alt .mtitle u, .menu.kb .mitem u { text-decoration: underline; }
 #tbname { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center;
   justify-content: center; color: var(--fg-3); pointer-events: none; white-space: nowrap; }
 #winbtns { margin-left: auto; display: flex; z-index: 1; }
+#firun { display: flex; align-items: center; padding: 0 10px; color: var(--fg-3); white-space: nowrap; pointer-events: none; }
 #winbtns button { width: 46px; height: 32px; border: 0; border-radius: 0; background: transparent; padding: 0;
   display: flex; align-items: center; justify-content: center; cursor: default; }
 #winbtns button:hover { background: var(--hover); }
