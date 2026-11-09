@@ -84,22 +84,20 @@ pub fn rec_state(r: State<Rec>) -> Value {
 #[tauri::command]
 pub fn rec_input(app: State<App>, r: State<Rec>, device: Option<String>, channels: String) -> Result<Value, String> {
     let p = player(&app)?;
-    let map = parse_channels(&channels)?;
     let mut ctl = r.ctl.lock().unwrap();
+    open_in(&p, &r, &mut ctl, device, channels)
+}
+
+/// Open an input for `ctl`. A device that can't open leaves the controller with no input.
+fn open_in(p: &Player, r: &Rec, ctl: &mut Controller, device: Option<String>, channels: String) -> Result<Value, String> {
+    let map = parse_channels(&channels)?;
     if ctl.recording() {
         return Err("Stop recording first.".into());
     }
     let manual = ctl.latency().map(|l| l.get().manual_frames).unwrap_or(0);
     ctl.detach()?;
     p.rec_hook.set(None);
-    let opened = rec::open_input(device.clone(), map, RATE, BLOCK);
-    let (parts, monitor, hook) = match opened {
-        Ok(x) => x,
-        Err(e) => {
-            *r.message.lock().unwrap() = e.clone();
-            return Err(e);
-        }
-    };
+    let (parts, monitor, hook) = rec::open_input(device.clone(), map, RATE, BLOCK)?;
     parts.latency.set_manual_frames(manual);
     let info = json!({ "device": parts.device, "rate": parts.device_rate });
     ctl.attach(parts)?;
@@ -134,15 +132,17 @@ pub fn rec_close(app: State<App>, r: State<Rec>) -> Result<(), String> {
 #[tauri::command]
 pub fn rec_set(app: State<App>, r: State<Rec>, monitor: Option<bool>, metronome: Option<bool>, offset_ms: Option<f64>) -> Result<(), String> {
     let p = player(&app)?;
-    let mut cfg = r.cfg.lock().unwrap();
-    if let Some(m) = monitor {
-        cfg.monitor = m;
-        p.set_device_param(MONITOR_DEV, rec::PARAM_MONITOR, if m { 1.0 } else { 0.0 });
-    }
-    if let Some(m) = metronome {
-        cfg.metronome = m;
-        p.set_device_param(METRO_DEV, rec::PARAM_COUNT_IN_ONLY, 0.0);
-        p.set_device_param(METRO_DEV, rec::METRO_ON, if m { 1.0 } else { 0.0 });
+    {
+        let mut cfg = r.cfg.lock().unwrap();
+        if let Some(m) = monitor {
+            cfg.monitor = m;
+            p.set_device_param(MONITOR_DEV, rec::PARAM_MONITOR, if m { 1.0 } else { 0.0 });
+        }
+        if let Some(m) = metronome {
+            cfg.metronome = m;
+            p.set_device_param(METRO_DEV, rec::PARAM_COUNT_IN_ONLY, 0.0);
+            p.set_device_param(METRO_DEV, rec::METRO_ON, if m { 1.0 } else { 0.0 });
+        }
     }
     if let Some(ms) = offset_ms {
         if !ms.is_finite() || ms.abs() > 500.0 {
@@ -162,7 +162,9 @@ pub fn rec_start(app: State<App>, r: State<Rec>, track: String, from_bar: i64, p
     start_pass(&app, &r, track, from_bar, punch, loop_bars, count_in)
 }
 
-/// The record panel's Record, and the agent's `record` tool.
+/// The record panel's Record, and the agent's `record` tool. With no input open, or one that has
+/// stopped sending, it opens the last one set (at first the default input, channel 1). A track
+/// that is not in the song yet is added with the take, in the same undo step (`add_takes`).
 pub fn start_pass(app: &App, r: &Rec, track: String, from_bar: i64, punch: Option<(i64, i64)>, loop_bars: Option<(i64, i64)>, count_in: u32) -> Result<(), String> {
     let p = player(app)?;
     let song_file = song_path(app)?;
@@ -193,10 +195,18 @@ pub fn start_pass(app: &App, r: &Rec, track: String, from_bar: i64, punch: Optio
         count_in_bars: count_in.min(4),
         metronome: Some(METRO_DEV),
     };
-    // the count-in clicks even with the metronome off
-    p.click_for_take(r.cfg.lock().unwrap().metronome, count_in);
     let mut ctl = r.ctl.lock().unwrap();
-    p.with_engine(|e| ctl.start(e, req))?;
+    if !ctl.recording() && !ctl.input_ready() {
+        let cfg = r.cfg.lock().unwrap().clone();
+        open_in(&p, r, &mut ctl, cfg.device, cfg.channels)?;
+    }
+    // the count-in clicks even with the metronome off
+    let metronome = r.cfg.lock().unwrap().metronome;
+    p.click_for_take(metronome, count_in);
+    if let Err(e) = p.with_engine(|e| ctl.start(e, req)) {
+        p.click_after_take(metronome);
+        return Err(e);
+    }
     *r.track.lock().unwrap() = track;
     r.message.lock().unwrap().clear();
     Ok(())
@@ -296,9 +306,13 @@ fn add_takes(app: &App, track: &str, takes: &[::recording::Take]) -> Result<(), 
     let song = music_model::song::Song::load(&song_file).map_err(|e| e.to_string())?;
     let text = std::fs::read_to_string(&song_file).unwrap_or_default();
     let taken = |n: &str| text.contains(&format!("[samples.{n}]")) || song.clips.iter().any(|c| c.sample == n);
-    let lines = rec::take_lines(track, song.has_track(track), &song.timing(), RATE, takes, &taken);
+    let timing = song.timing();
+    let lines = rec::take_lines(track, song.has_track(track), &timing, RATE, takes, &taken);
     let e = tauri::async_runtime::block_on(crate::projects::edit_lines(app, &lines));
     if e.ok {
+        if let Some(settings) = app.settings_now() {
+            rec::log_takes(&Layout::of(&song_file, &settings).logs, track, &timing, RATE, takes, &lines);
+        }
         Ok(())
     } else {
         for t in takes {

@@ -13,6 +13,7 @@
 //!   the takes, and `take_lines` makes the commands that add them as clips in one batch (one
 //!   undo step per command). A cancelled or failed session deletes its files.
 
+use music_model::changes::{Change, ChangesLog};
 use music_model::timing::Timing;
 use ::engine::{Device, DeviceId, DeviceSlot, Engine, GraphSpec, NodeSpec, Shared, TempoMap};
 use recording::input::InputStats;
@@ -21,7 +22,7 @@ use recording::stream::{InputOptions, InputStream};
 use recording::{ChannelMap, InputMonitor, LatencyState, Metronome, OutputSync, RecordPlan, Recorder, RecorderEvent, SyncReader, Take, WavFormat};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -199,6 +200,11 @@ pub struct InputDevice {
 }
 
 pub fn input_devices() -> Result<Vec<InputDevice>, String> {
+    match test_input_mode().as_deref() {
+        Some("none") => return Ok(vec![]),
+        Some(_) => return Ok(vec![InputDevice { name: "Test input".into(), default: true, channels: 2, rate: 48000 }]),
+        None => {}
+    }
     let mut v: Vec<InputDevice> = recording::stream::list_input_devices()?
         .into_iter()
         .map(|d| InputDevice { name: d.name, default: d.is_default, channels: d.max_channels, rate: d.default_rate })
@@ -220,12 +226,15 @@ pub struct InputParts {
     pub device_rate: u32,
     pub channels: ChannelMap,
     /// Keeps the device open. None for a simulated input.
-    pub stream: Option<InputStream>,
+    pub stream: Option<Box<dyn Send>>,
 }
 
 /// Open an input device. Returns the parts for the controller, the monitor ring for the graph
 /// and the clock pair for the output callback.
 pub fn open_input(device: Option<String>, channels: ChannelMap, engine_rate: u32, engine_block: usize) -> Result<(InputParts, FrameConsumer, HookItem), String> {
+    if let Some(mode) = test_input_mode() {
+        return open_test_input(&mode, channels, engine_rate, engine_block);
+    }
     let latency = LatencyState::new(engine_rate as f64);
     let mut opts = InputOptions::new(engine_rate);
     opts.device = device;
@@ -243,21 +252,97 @@ pub fn open_input(device: Option<String>, channels: ChannelMap, engine_rate: u32
         device: s.info.device.clone(),
         device_rate: s.info.device_rate,
         channels,
-        stream: Some(s),
+        stream: Some(Box::new(s)),
     };
     Ok((parts, monitor, HookItem { sync, latency }))
 }
 
-/// A device error in words the panel shows.
+/// A device error in words the panel shows. The device's own text goes to the log.
 fn input_error(e: String) -> String {
     let l = e.to_lowercase();
-    if l.contains("access") || l.contains("denied") || l.contains("0x80070005") {
-        format!("Windows blocked the input ({e}). Allow microphone access in Windows privacy settings.")
-    } else if l.contains("no sound input") {
-        "There is no sound input.".to_string()
+    if l.contains("no sound input") {
+        "No microphone found.".to_string()
+    } else if l.contains("access") || l.contains("denied") || l.contains("0x80070005") {
+        eprintln!("recording: input refused: {e}");
+        "Windows blocked the microphone. Allow it in Windows privacy settings.".to_string()
     } else {
-        format!("The input didn't open: {e}")
+        eprintln!("recording: input failed: {e}");
+        "The input didn't open. Pick another one.".to_string()
     }
+}
+
+/// `MUSIC_EDITOR_TEST_INPUT`: a stand-in for the sound device, so the app's checks need no
+/// microphone. `tone` sends a steady voice-like tone, `stall` sends it for 1.5 s and then
+/// nothing, `none` has no device, `denied` refuses like a device Windows has blocked.
+fn test_input_mode() -> Option<String> {
+    std::env::var("MUSIC_EDITOR_TEST_INPUT").ok().filter(|s| !s.is_empty())
+}
+
+/// The test input's thread; it ends when the input closes.
+struct TestInput {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for TestInput {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn open_test_input(mode: &str, channels: ChannelMap, rate: u32, block: usize) -> Result<(InputParts, FrameConsumer, HookItem), String> {
+    match mode {
+        "none" => return Err(input_error("no sound input".into())),
+        "denied" => return Err(input_error("Access is denied. (0x80070005)".into())),
+        _ => {}
+    }
+    let (capture_in, capture, _) = recording::ring::frame_ring(rate as usize * 20);
+    let (monitor_in, monitor, _) = recording::ring::frame_ring(rate as usize);
+    let mut proc = recording::InputProcessor::new(rate, rate, 2, channels, capture_in, monitor_in)?;
+    let received = proc.received();
+    let stats = proc.stats();
+    let (sync, reader) = recording::sync_channel(received.clone(), 1 << 16, block);
+    let latency = LatencyState::new(rate as f64);
+    let stop = Arc::new(AtomicBool::new(false));
+    let until = (mode == "stall").then(|| Instant::now() + Duration::from_millis(1500));
+    let quit = stop.clone();
+    let thread = std::thread::Builder::new()
+        .name("test input".into())
+        .spawn(move || {
+            const FRAMES: usize = 480;
+            let mut data = vec![0f32; FRAMES * 2];
+            let (mut phase, step) = (0f64, 220.0 / rate as f64);
+            let mut due = Instant::now();
+            while !quit.load(Ordering::Acquire) {
+                if until.is_none_or(|t| Instant::now() < t) {
+                    for f in data.chunks_exact_mut(2) {
+                        let v = (1..=8).map(|k| (std::f64::consts::TAU * phase * k as f64).sin() / k as f64).sum::<f64>() as f32 * 0.1;
+                        phase = (phase + step).fract();
+                        f[0] = v;
+                        f[1] = v;
+                    }
+                    proc.process(&data);
+                }
+                due += Duration::from_secs_f64(FRAMES as f64 / rate as f64);
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let parts = InputParts {
+        capture,
+        reader,
+        latency: latency.clone(),
+        received,
+        stats,
+        device: "Test input".into(),
+        device_rate: rate,
+        channels,
+        stream: Some(Box::new(TestInput { stop, thread: Some(thread) })),
+    };
+    Ok((parts, monitor, HookItem { sync, latency }))
 }
 
 // ------------------------------------------------------------------ the controller
@@ -318,7 +403,7 @@ struct Input {
     device: String,
     device_rate: u32,
     mono: bool,
-    _stream: Option<InputStream>,
+    _stream: Option<Box<dyn Send>>,
     last_rx: u64,
     last_rx_at: Instant,
     lost: bool,
@@ -383,6 +468,11 @@ impl Controller {
 
     pub fn has_input(&self) -> bool {
         self.input.is_some()
+    }
+
+    /// An input is open and sending sound.
+    pub fn input_ready(&self) -> bool {
+        self.input.as_ref().is_some_and(|i| !i.lost)
     }
 
     pub fn recording(&self) -> bool {
@@ -660,6 +750,28 @@ pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, t
         lines.push(clip);
     }
     lines
+}
+
+/// The line for the changes log that tells an agent about a finished recording: the track, where
+/// the take that plays starts, and its sample. `changes` shows it with the commands that added it.
+fn take_note(track: &str, timing: &Timing, rate: u32, takes: &[Take], sample: &str) -> Option<Change> {
+    let t = takes.last()?;
+    let seconds = t.timeline_start as f64 / rate as f64;
+    let beat = if timing.steady() { seconds * timing.bpm() / 60.0 } else { timing.time_beat(seconds) };
+    let place = point_text_on(beat, timing);
+    let length = t.frames as f64 / rate as f64;
+    let more = if takes.len() > 1 { format!(" ({} takes, the last one plays)", takes.len()) } else { String::new() };
+    let text = format!("new recorded take on track {track} at bar {place}, {length:.1} s, sample {sample}{more}");
+    Some(Change { subject: format!("track {track}"), detail: "new recorded take".into(), text, touched: vec![format!("track:{track}")] })
+}
+
+/// Tell the changes log that a recording went into the song. `lines` are the `take_lines` that
+/// added it; their last sample is the take that plays.
+pub fn log_takes(logs: &Path, track: &str, timing: &Timing, rate: u32, takes: &[Take], lines: &[String]) {
+    let sample = lines.iter().rev().find_map(|l| l.strip_prefix("sample ")?.split(' ').next()).unwrap_or_default();
+    if let Some(c) = take_note(track, timing, rate, takes, sample) {
+        ChangesLog::new(logs).add(crate::session::USER, &format!("record {track}"), &[c]);
+    }
 }
 
 /// The bars of a 1-based bar range as frames [a, b) on a tempo map.
