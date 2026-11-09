@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { showOnTop } from "./popup";
+import { newVocalFailures, vocalsText, type VocalSource } from "./status_model";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
 import { exportOpen, openExport } from "./export/dialog";
@@ -215,6 +216,41 @@ async function importAudio() {
   }
 }
 
+// ---- vocals cut into words (only where the word bank's Python folder exists)
+
+let wordsOn = false;
+let vocalsTimer = 0;
+let vocalsLine = "";
+const vocalsFailed = new Set<string>();
+
+async function pollVocals(quietFailures = false) {
+  window.clearTimeout(vocalsTimer);
+  const list = await invoke<VocalSource[]>("words_progress").catch(() => [] as VocalSource[]);
+  const failures = newVocalFailures(list, vocalsFailed);
+  if (failures.length && !quietFailures) showError(failures.join("; "));
+  const line = vocalsText(list);
+  if (line && line !== vocalsLine) showNote(line, 4000);
+  else if (!line && vocalsLine) showNote("Vocals ready", 3000);
+  vocalsLine = line;
+  if (line) vocalsTimer = window.setTimeout(() => void pollVocals(), 2000);
+}
+
+async function importVocals() {
+  try {
+    const added = await invoke<string[]>("words_import");
+    if (added.length) void pollVocals();
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function vocalsLinkDialog() {
+  dialog("Vocals from link", field("vlink", "Link", ""), "Add", async (d) => {
+    await invoke("words_add_link", { url: val(d, "vlink") });
+    void pollVocals();
+  });
+}
+
 /// Undo and Redo run as the `undo` and `redo` commands, through the same session as every hand edit.
 async function undoRedo(cmd: "undo" | "redo") {
   try {
@@ -298,6 +334,8 @@ const MENUS: Menu[] = [
       { label: "Show in &Explorer", run: () => quiet(run("project_show")), can: hasOpen },
       "-",
       { label: "&Import audio...", cmd: "file.import", run: importAudio, can: isProject },
+      { label: "Import vocals...", run: importVocals, show: () => wordsOn },
+      { label: "Vocals from link...", run: vocalsLinkDialog, show: () => wordsOn },
       { label: "Ex&port audio...", cmd: "file.export", run: exportAudio, can: hasOpen },
       { label: "Render and &check", cmd: "file.check", run: renderAndCheck, can: () => hasOpen() && !rendering },
       "-",
@@ -1124,6 +1162,13 @@ if (!POP) {
   listen<FreeState>("free-instruments", (e) => showFreeProgress(e.payload.groups));
 }
 listen<ProjectState>("project", (e) => setProject(e.payload));
+if (!POP) {
+  invoke<boolean>("words_available").then((on) => {
+    wordsOn = on;
+    if (on) void pollVocals(true);
+  }, () => {});
+}
+
 const projectLoaded = invoke<ProjectState>("project_state").then((s) => {
   setProject(s);
   if (!POP) return offerRecovery().catch((err) => console.error(err));

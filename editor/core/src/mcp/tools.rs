@@ -611,7 +611,7 @@ impl Inner {
             }
             "guide" => {
                 let f = self.settings.code.join("docs").join("daw_commands.md");
-                text(std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string()))
+                text(crate::word_bank::visible_guide(&self.settings, std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string())))
             }
             _ => Err(ErrorData::invalid_params(format!("no tool {name}"), None)),
         }
@@ -676,7 +676,7 @@ impl Direct {
     /// one), as one text.
     pub fn instructions(&self) -> String {
         let f = self.tools.inner.settings.code.join("docs").join("daw_commands.md");
-        let guide = std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string());
+        let guide = crate::word_bank::visible_guide(&self.tools.inner.settings, std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string()));
         format!("{INSTRUCTIONS}
 
 {guide}")

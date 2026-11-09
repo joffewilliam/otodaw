@@ -35,6 +35,7 @@ pub mod spend;
 pub mod undo;
 pub mod versions;
 pub mod wav;
+pub mod word_bank;
 pub mod worker;
 
 // The limiter, the loudness meter and the resampler live in `editor/engine` (the lowest crate

@@ -74,6 +74,7 @@ impl Audio {
     /// Construct the Rust sample builder, renderer and library on the session thread.
     pub fn rust(settings: &Settings) -> MakeAudio {
         music_model::seams::set_plugins(songrender::plugins::catalog);
+        music_model::seams::set_word_bank(songrender::words::catalog);
         let repo = settings.code.clone();
         let tools = settings.tools.clone();
         let plugins = settings.plugin_folders.clone();

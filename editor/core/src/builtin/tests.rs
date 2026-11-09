@@ -202,7 +202,7 @@ async fn a_streamed_text_turn() {
     // the system message is the server's instructions and the command guide
     let sys = b["messages"][0]["content"].as_str().unwrap();
     assert_eq!(b["messages"][0]["role"], "system");
-    let guide = std::fs::read_to_string(s.settings.code.join("docs/daw_commands.md")).unwrap();
+    let guide = crate::word_bank::visible_guide(&s.settings, std::fs::read_to_string(s.settings.code.join("docs/daw_commands.md")).unwrap());
     assert!(sys.contains("Tools for the music editor.") && sys.ends_with(guide.as_str()));
     assert_eq!(b["messages"][1]["content"], "before");
     assert_eq!(b["messages"][2], json!({"role": "user", "content": "hi"}));
