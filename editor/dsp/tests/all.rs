@@ -25,7 +25,7 @@ fn big_noise(n: usize, seed: u32) -> [Vec<f32>; 2] {
 
 #[test]
 fn the_catalog_has_every_effect() {
-    let want = ["eq", "comp", "ott", "limiter", "clip", "sat", "filter", "gate", "chorus", "flanger", "phaser", "delay", "reverb", "width", "crush", "pitch", "gain", "transient", "plate", "convolution", "vocoder", "spectrum"];
+    let want = ["eq", "comp", "ott", "limiter", "clip", "sat", "filter", "gate", "chorus", "flanger", "phaser", "delay", "reverb", "width", "crush", "pitch", "gain", "transient", "plate", "convolution", "vocoder", "spectrum", "multiband", "splitter", "pitchfix"];
     for w in want {
         assert!(names().contains(&w), "missing {w}");
     }

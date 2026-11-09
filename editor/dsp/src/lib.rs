@@ -2,10 +2,12 @@
 //! with the parameter names, units and ranges of the Python effects in `tools/music/daw/fx.py`
 //! where one exists there.
 
+pub mod bandcomp;
 pub mod biquad;
 pub mod bitcrush;
 pub mod common;
 pub mod convolution;
+pub mod crossover;
 pub mod delay;
 pub mod distortion;
 pub mod dynamics;
@@ -17,10 +19,12 @@ pub mod modfx;
 pub mod multiband;
 pub mod oversample;
 pub mod pitch;
+pub mod pitchfix;
 pub mod plate;
 pub mod reverb;
 mod reverb_gain;
 pub mod spec;
+pub mod splitter;
 pub mod stereo;
 pub mod testutil;
 pub mod spectrum;
@@ -38,7 +42,10 @@ pub use filter::FilterFx;
 pub use limiter::LimiterFx;
 pub use modfx::{ChorusFx, FlangerFx, PhaserFx};
 pub use multiband::MultibandFx;
+pub use bandcomp::BandCompFx;
 pub use pitch::PitchShiftFx;
+pub use pitchfix::PitchFixFx;
+pub use splitter::SplitterFx;
 pub use plate::PlateFx;
 pub use reverb::ReverbFx;
 pub use stereo::{UtilityFx, WidthFx};
@@ -77,6 +84,9 @@ pub fn catalog() -> Vec<(&'static str, Ctor)> {
         ("pitch", || Box::new(PitchShiftFx::new())),
         ("gain", || Box::new(UtilityFx::new())),
         ("transient", || Box::new(TransientFx::new())),
+        ("multiband", || Box::new(BandCompFx::new())),
+        ("splitter", || Box::new(SplitterFx::new())),
+        ("pitchfix", || Box::new(PitchFixFx::new())),
     ]
 }
 

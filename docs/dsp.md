@@ -9,7 +9,7 @@ same. Ranges can be wider only where the table below says so.
 
 ## Effects
 
-`dsp::catalog()` lists all 22. `dsp::make(name, &[(param, value)])` builds one by name.
+`dsp::catalog()` lists all 25. `dsp::make(name, &[(param, value)])` builds one by name.
 `dsp::spec::parse("comp threshold=-20dB ratio=4x")` builds one from an fx.py spec string.
 
 | Name | What it does | Parameters (default) | Latency |
@@ -34,6 +34,9 @@ same. Ranges can be wider only where the table below says so.
 | `plate` | Plate reverb (Dattorro tank: four input diffusers, two modulated all-pass loops with damping). Wet level is matched to the input for noise. | `decay` (0.5), `damping` (0.4), `wet` (0.25), `predelay`, `lowcut` (100 Hz), `highcut` (10 kHz), `width` | 0 |
 | `convolution` | Convolution reverb: uniform partitioned FFT (512-frame blocks, `rustfft`, MIT or Apache-2.0), the first block directly, so no added latency. Five impulse responses made in code (`room`, `chamber`, `hall`, `cathedral`, `plate`) or a song sample (`sample=<name>`, any WAV, resampled linearly, cut at 10 s, scaled to unit energy). | `ir` (hall), `sample`, `wet` (0.3), `predelay` | 0 |
 | `vocoder` | Channel vocoder. The track is the carrier; the modulator is the track named by the track's `sidechain` table (with no key the input is its own modulator). 4th-order band-pass bank, equal log widths. | `bands` (16), `low` (100 Hz), `high` (8 kHz), `attack` (3 ms), `release` (40 ms), `sibilance` (0.25), `gain` (18 dB), `mix` (1) | 0 |
+| `multiband` | Multiband compressor, 2 to 4 bands. Linkwitz-Riley 4th-order crossovers in a tree; the bands sum flat when compression is off. Feed-forward and stereo-linked per band. | `bands` (3), `cross1` (120 Hz), `cross2` (1 kHz), `cross3` (6 kHz); per band `b<n>_threshold` (-18 dB), `b<n>_ratio` (4), `b<n>_attack` (5 ms), `b<n>_release` (100 ms), `b<n>_makeup` (0 dB), `b<n>_solo`, `b<n>_bypass` (0) | 0 |
+| `splitter` | Splits into 2 or 3 bands through the same crossovers, with a level and a mute per band, and adds them back up. An insert only: bands do not feed other tracks. | `bands` (2), `cross1` (250 Hz), `cross2` (2.5 kHz), `b<n>_level` (0 dB), `b<n>_mute` (0) | 0 |
+| `pitchfix` | Monophonic pitch corrector. YIN on the mono sum, 65 Hz to 1600 Hz, pulls to the nearest allowed note, shifts with pitch-synchronous overlap-add so the formants stay about where they were. Unvoiced input passes unchanged. | `root` (C), `scale` (chromatic; major, minor, custom), `speed` (30 ms, 0 is instant), `strength` (1), `note_c` to `note_b` (1, the notes of `scale=custom`) | 38.8 ms at 48 kHz (`hmax * 2.5 + 16` frames, `hmax = sr / 65`), never changes |
 | `spectrum` | Spectrum analyser. The sound passes unchanged (bit for bit); 64 log bands from 20 Hz to 20 kHz are published through the device `tap` for the editor's display. | `floor` (-90 dB), `fall` (400 ms) | 0 |
 | `gain` | Utility. | `db`, `pan`, `mono`, `invert_l`, `invert_r`, `swap` | 0 |
 
@@ -58,7 +61,7 @@ checked against the real delay of the sound in `tests/all.rs`.
   - `delay`: `pingpong`.
   - `gain`: `pan`, `mono`, `invert_l`, `invert_r`, `swap`.
 - Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`, `plate`, `convolution`,
-  `vocoder`, `spectrum`. Song `fx` strings name
+  `vocoder`, `multiband`, `splitter`, `pitchfix`, `spectrum`. Song `fx` strings name
   them (`limiter gain=6dB ceiling=-1dB`, `flanger rate=0.5Hz feedback=-40%`, `phaser stages=6`,
   `pitch -5 formant=2 formant_comp=on formant_base=110Hz`). The model (`editor/model/src/fx.rs`)
   checks and writes them, and fx.py reads and writes them byte for byte but refuses to render
@@ -141,6 +144,8 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 | `tests/plate.rs` | 7 | Plate: decay time, damping on the tail, wet level against white noise (0 dB), width 0 is mono, pre-delay, silent-safe reset. |
 | `tests/convolution.rs` | 10 | Convolution against a direct f64 convolution (2e-5), the impulse returns the IR, no latency, block sizes 1 to 4096 identical, made IR reverb times and level, resampling, 10 s cut, reset and bad IR values. |
 | `tests/vocoder.rs` | 9 | Vocoder output sits in the modulator's band with the carrier's fine structure, follows the band envelope over time (6 dB in, 6 dB out), band counts, sibilance, `mix=0` bit exact, block sizes, bad input. |
+| `tests/bands.rs` | 9 | `multiband` and `splitter`: the bands sum flat within 0.001 dB (impulse response, 2 to 4 bands, 44.1 to 96 kHz), gain reduction lands in the set band (9.1 dB of 9.1 expected, other bands within 0.2 dB), each band's makeup, solo, bypass, splitter level and mute, band and setting changes do not click, an automation lane moves a band value, extreme settings stay finite. |
+| `tests/pitchfix.rs` | 11 | `pitchfix`: a detuned sine and a harmonic tone reach the note within 3 cents (measured under 0.1), major, minor, chromatic and custom scales, strength scales the pull, `speed` arrives late, the reported latency is the delay of the sound, level steady while shifting, stereo stays stereo, a shift keeps the formant nearer the dry place than a resample, silence and noise pass unchanged (residual under -140 dB), voiced and unvoiced changes do not click. |
 | `tests/spectrum.rs` | 6 | Analyser: sound passes bit for bit, band of a tone, level in dB, fall time, floor, reset. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
