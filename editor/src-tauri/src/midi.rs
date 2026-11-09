@@ -448,7 +448,7 @@ fn add_takes(app: &App, track: &str, takes: &[::recording::MidiTake]) -> Result<
         .map(|n| format!("{}_midi{n}", base.trim_matches('_')))
         .find(|g| !song.clips.iter().any(|c| c.track == track && &c.take_group == g))
         .unwrap();
-    let lines = midi::take_lines(track, &song.info.key, &tempo, takes, song.clips.len(), &group)?;
+    let lines = midi::take_lines(track, &song, &tempo, takes, song.clips.len(), &group)?;
     if lines.is_empty() {
         return Err("No notes were played.".into());
     }

@@ -713,14 +713,32 @@ pub fn take_notes(take: &MidiTake, tempo: &Tempo) -> Vec<BeatNote> {
         .collect()
 }
 
+/// The key a clip starting at a bar (1-based) reads its scale degrees against: one key for the
+/// whole song, or a song with keys on its sections.
+pub trait KeyAt {
+    fn key_at(&self, bar: i64) -> String;
+}
+
+impl KeyAt for str {
+    fn key_at(&self, _bar: i64) -> String {
+        self.to_string()
+    }
+}
+
+impl KeyAt for music_model::song::Song {
+    fn key_at(&self, bar: i64) -> String {
+        self.key_at_bar(bar).to_string()
+    }
+}
+
 /// The `clip` command for notes: a note clip from the bar that holds the first note, as long as
 /// the bars the notes reach, with the notes at 1/48 beat. None when there are no notes.
-pub fn clip_line(track: &str, song_key: &str, notes: &[BeatNote], mute: bool) -> Result<Option<String>, String> {
+pub fn clip_line<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], mute: bool) -> Result<Option<String>, String> {
     Ok(clip_line_at(track, song_key, notes, mute)?.map(|(l, _)| l))
 }
 
 /// `clip_line` and the beat the clip starts at.
-fn clip_line_at(track: &str, song_key: &str, notes: &[BeatNote], mute: bool) -> Result<Option<(String, f64)>, String> {
+fn clip_line_at<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], mute: bool) -> Result<Option<(String, f64)>, String> {
     let first = notes.iter().filter(|n| n.len > 0.0 && n.start >= 0.0).map(|n| n.start).fold(f64::INFINITY, f64::min);
     if !first.is_finite() {
         return Ok(None);
@@ -839,15 +857,16 @@ fn lane_line(track: &str, from: f64, index: usize, name: &str, pts: &[(f64, f64)
 }
 
 /// The same with the clip starting at beat `from` (a bar line at or before the first note).
-fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mute: bool) -> Result<String, String> {
+fn clip_line_from<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], from: f64, mute: bool) -> Result<String, String> {
     let notes: Vec<&BeatNote> = notes.iter().filter(|n| n.len > 0.0 && n.start >= from).collect();
     if notes.is_empty() {
         return Err("There are no notes.".into());
     }
+    let song_key = song_key.key_at((from / 4.0).round() as i64 + 1);
     if song_key.trim().is_empty() {
         return Err("the song has no key yet; set it first: song key=\"C minor\"".into());
     }
-    let key = Key::parse(song_key)?;
+    let key = Key::parse(&song_key)?;
     let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
     let bars = (((end - from) / 4.0 - 1e-9).ceil() as i64).max(1);
     let low = notes.iter().map(|n| n.key as i64).min().unwrap();
@@ -881,7 +900,7 @@ fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mu
 /// A take's pitch wheel moves go on its clip as the bend curve (`take_bend`), with a `roll ...
 /// bend points` line after its clip line. The song has `clips` clips before the lines run (a new
 /// clip goes at the end), so the line names its clip by index: loop passes start at one bar.
-pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake], clips: usize, group: &str) -> Result<Vec<String>, String> {
+pub fn take_lines<K: KeyAt + ?Sized>(track: &str, song_key: &K, tempo: &Tempo, takes: &[MidiTake], clips: usize, group: &str) -> Result<Vec<String>, String> {
     let mut made: Vec<(String, Vec<(f64, f64)>, f64, Vec<(String, Vec<(f64, f64)>)>)> = vec![];
     let last = takes.len().saturating_sub(1);
     for (k, t) in takes.iter().enumerate() {
@@ -1018,7 +1037,7 @@ fn read_track(b: &[u8], ppq: f64, out: &mut Vec<BeatNote>) -> Result<(), String>
 
 /// The command that adds a MIDI file's notes to `track` from bar `at_bar` (1-based). The file's
 /// beat 0 lands on that bar, so a file that starts with a rest keeps it.
-pub fn import_line(track: &str, song_key: &str, notes: &[BeatNote], at_bar: i64) -> Result<String, String> {
+pub fn import_line<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], at_bar: i64) -> Result<String, String> {
     let shift = (at_bar.max(1) - 1) as f64 * 4.0;
     let moved: Vec<BeatNote> = notes.iter().map(|n| BeatNote { start: n.start + shift, ..*n }).collect();
     if !moved.iter().any(|n| n.len > 0.0) {
@@ -1042,7 +1061,7 @@ pub fn file_line(song: &music_model::song::Song, track: &str, path: &std::path::
     note_track(song, track)?;
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let notes = read_mid(&bytes)?;
-    import_line(track, &song.info.key, &notes, at_bar)
+    import_line(track, song, &notes, at_bar)
 }
 
 #[cfg(test)]
