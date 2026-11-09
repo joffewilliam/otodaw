@@ -583,6 +583,7 @@ with Python:
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
 | `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
+| `band_fx.txt` | `multiband`, `splitter` and `pitchfix`: `fx list` for each, `add`, `set`, the range and whole-number errors, automation of their numeric values, `bypass` and `enable`. Python reads and writes the song byte for byte and refuses to render it. |
 | `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `mod_fx.txt` | `tremolo`, `autopan`, `midside`, `stepgate` and `tape`: `fx list` for each, `add`, `set` (note values, choices, the step pattern), the range, choice and pattern errors, automation of their numbers (and the refusal for `pattern`, `sync` and `shape`), `bypass`, undo. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `automation_clips.txt` | `automate clip`: every form, the errors, a clip's effect after `fx move` and `remove`, `track rename`, undo and redo, `help automate`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
@@ -728,6 +729,29 @@ editing the pattern changes every clip of it because nothing is copied.
 `pattern place` and its `placed` list stay as they are for existing songs: they still write plain
 clips. Make unique (`pattern unique`) clones the pattern under a new name and points that one clip
 at the clone.
+
+## Band and pitch effects
+
+Status: Rust only (`daw-rs`, `daw-rs-rust`, the editor). The Python twin reads and writes these
+effect strings byte for byte and refuses to render them. They live in `editor/dsp/src/bandcomp.rs`,
+`splitter.rs`, `pitchfix.rs` and the shared `crossover.rs`.
+
+`multiband` and `splitter` use Linkwitz-Riley 4th-order crossovers in a tree. The bands sum to the
+input through allpasses, so the magnitude is flat within 0.001 dB when compression is off. Crossover
+frequencies are kept rising and glide over 15 ms when they change. A crossover that is out of use
+parks at the top of the audio range, so changing the band count does not click. Solo, bypass,
+makeup, level and mute go through a 2 to 3 ms gain ramp.
+
+`splitter` is an insert. Sending a band to another track would need effect outputs the song can
+name; `output_of` only names a plugin's key, so a built-in effect has no address to send from.
+
+`pitchfix` runs YIN on the mono sum, decimated to about 12 kHz and refined at the full rate, every
+5 ms. The shifter is pitch-synchronous overlap-add on Hann grains of two periods. Grain analysis
+positions stay one period apart, which keeps the spectral envelope where the input had it.
+`latency()` reports `sr / 65 * 2.5 + 16` frames, the same at every setting.
+
+Solo, bypass, mute and the twelve `note_*` switches of `pitchfix` are numbers, 0 or 1, so they
+take whole values only and can be automated; `bands` likewise.
 
 ## Mixer routing, polarity, keyed dynamics and plugin outputs
 

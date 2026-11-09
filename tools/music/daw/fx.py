@@ -311,7 +311,7 @@ class Effect:
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)} is outside {fmt_value(p.lo, p)} .. {fmt_value(p.hi, p)}")
             if k == "lookahead" and val != int(val):
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use whole milliseconds, 0 to 10")
-            if k in ("stages", "bands") and val != int(val):
+            if (k in ("stages", "bands") or k.endswith(("_solo", "_bypass", "_mute")) or k.startswith("note_")) and val != int(val):
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use a whole number, {_g(p.lo)} to {_g(p.hi)}")
             val = float(val)
         self.v[k] = val
@@ -821,6 +821,40 @@ class Vocoder(RustOnly):
     TIME_FX = True
 
 
+class Multiband(RustOnly):
+    NAME = "multiband"
+    PARAMS = [P("bands", 3.0, 2, 4, "", auto=True), P("cross1", 120.0, 20, 20000, "Hz", auto=True),
+              P("cross2", 1000.0, 20, 20000, "Hz", auto=True), P("cross3", 6000.0, 20, 20000, "Hz", auto=True)]
+    for _b in range(1, 5):
+        PARAMS += [P(f"b{_b}_threshold", -18.0, -60, 0, "dB", auto=True), P(f"b{_b}_ratio", 4.0, 1, 20, "x", auto=True),
+                   P(f"b{_b}_attack", 5.0, 0.1, 200, "ms", auto=True), P(f"b{_b}_release", 100.0, 5, 2000, "ms", auto=True),
+                   P(f"b{_b}_makeup", 0.0, -24, 24, "dB", auto=True), P(f"b{_b}_solo", 0.0, 0, 1, "", auto=True),
+                   P(f"b{_b}_bypass", 0.0, 0, 1, "", auto=True)]
+    del _b
+    TIME_FX = True
+
+
+class Splitter(RustOnly):
+    NAME = "splitter"
+    PARAMS = [P("bands", 2.0, 2, 3, "", auto=True), P("cross1", 250.0, 20, 20000, "Hz", auto=True),
+              P("cross2", 2500.0, 20, 20000, "Hz", auto=True),
+              P("b1_level", 0.0, -60, 12, "dB", auto=True), P("b2_level", 0.0, -60, 12, "dB", auto=True),
+              P("b3_level", 0.0, -60, 12, "dB", auto=True), P("b1_mute", 0.0, 0, 1, "", auto=True),
+              P("b2_mute", 0.0, 0, 1, "", auto=True), P("b3_mute", 0.0, 0, 1, "", auto=True)]
+    TIME_FX = True
+
+
+class PitchFix(RustOnly):
+    NAME = "pitchfix"
+    PARAMS = [P("root", "C", unit="choice", choices=("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")),
+              P("scale", "chromatic", unit="choice", choices=("major", "minor", "chromatic", "custom")),
+              P("speed", 30.0, 0, 500, "ms", auto=True), P("strength", 1.0, 0, 1, "frac", auto=True)]
+    for _n in ("c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"):
+        PARAMS.append(P(f"note_{_n}", 1.0, 0, 1, "", auto=True))
+    del _n
+    TIME_FX = True
+
+
 class Spectrum(RustOnly):
     NAME = "spectrum"
     PARAMS = [P("floor", -90.0, -120, -30, "dB", auto=True), P("fall", 400.0, 50, 3000, "ms", auto=True)]
@@ -910,7 +944,7 @@ class PluginFx(Effect):
 
 EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
                                 Transient, Gain, Limiter, Flanger, Phaser, Pitch, Plate, Convolution, Vocoder,
-                                Tremolo, Autopan, MidSide, StepGate, Tape, Spectrum)}
+                                Tremolo, Autopan, MidSide, StepGate, Tape, Multiband, Splitter, PitchFix, Spectrum)}
 
 
 # ---------------------------------------------------------------- parse

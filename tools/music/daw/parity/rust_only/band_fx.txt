@@ -1,0 +1,40 @@
+# multiband, splitter and pitchfix in song fx strings (add, set, list, bypass, automation, range
+# errors); the Python renderer refuses the song
+#song bandfx
+#pyrender 1-2 refused
+new key="A minor" bpm=120 bars=4 genre=lofi_hip_hop
+sample kick kick_56
+sample sub sparky_808_eb
+track add kick
+track add sub
+clip kick 1-4 kick loop
+clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+fx list multiband
+fx list splitter
+fx list pitchfix
+fx sub add multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1
+fx sub add splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1
+fx sub add pitchfix root=A scale=minor speed=20ms strength=80%
+fx sub
+fx sub set multiband b4_bypass=1 b2_makeup=3dB bands=3
+fx sub set splitter bands=2 b1_level=3dB
+fx sub set pitchfix scale=custom note_cs=0 note_ds=0
+fx sub
+fx sub set multiband bands=5
+fx sub set multiband b1_solo=0.5
+fx sub set multiband b2_ratio=25
+fx sub set splitter bands=4
+fx sub set pitchfix root=H
+fx sub set pitchfix note_c=2
+automate sub b2_threshold 1:-40dB 4:-20dB fx=1
+automate sub b3_solo 1:0 2:1 fx=1
+automate sub cross1 1:80 4:400 fx=1
+automate sub b2_level 1:0dB 4:-12dB fx=2
+automate sub speed 1:0ms 4:200ms fx=3
+automate sub note_g 1:1 2:0 fx=3
+automate sub root 1:0 4:4 fx=3
+fx sub bypass multiband
+fx sub
+fx sub enable multiband
+fx kick add pitchfix
+show tracks

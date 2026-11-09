@@ -93,6 +93,15 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "tape", device: "tape", positional: &[], preset: &[], choices: &[] },
     Entry { name: "limiter", device: "limiter", positional: &[], preset: &[], choices: &[] },
     Entry { name: "pitch", device: "pitch", positional: &["semitones"], preset: &[], choices: &[("formant_comp", &["off", "on"])] },
+    Entry { name: "multiband", device: "multiband", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "splitter", device: "splitter", positional: &[], preset: &[], choices: &[] },
+    Entry {
+        name: "pitchfix",
+        device: "pitchfix",
+        positional: &[],
+        preset: &[],
+        choices: &[("root", &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]), ("scale", &["major", "minor", "chromatic", "custom"])],
+    },
 ];
 
 fn parse_value(text: &str, p: &ParamInfo, choices: Option<&[&str]>, effect: &str) -> Result<f64, String> {

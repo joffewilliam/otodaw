@@ -1,0 +1,264 @@
+=== output
+[batch --who claude bandfx from line 1, exit 1]
+1: new song bandfx: lofi_hip_hop, 120 BPM, A minor, 4 bars (8.0 s) -> <ROOT>\songs\bandfx.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.00 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb
+3: sub: 2.12 s (4.24 beats), root D#1 -15c (not in A minor: pitch -0.85 puts it on D), peak +0.0 dBFS
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+6:   kick: 0.50 s (1.00 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 1, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.24 beats), root D#1 -15c (not in A minor: pitch -0.85 puts it on D), peak +0.0 dBFS
+8: multiband: bands 2..4 (3) auto, cross1 20Hz..20kHz (120Hz) auto, cross2 20Hz..20kHz (1kHz) auto, cross3 20Hz..20kHz (6kHz) auto, b1_threshold -60dB..0dB (-18dB) auto, b1_ratio 1..20 (4) auto, b1_attack 0.1ms..200ms (5ms) auto, b1_release 5ms..2000ms (100ms) auto, b1_makeup -24dB..24dB (0dB) auto, b1_solo 0..1 (0) auto, b1_bypass 0..1 (0) auto, b2_threshold -60dB..0dB (-18dB) auto, b2_ratio 1..20 (4) auto, b2_attack 0.1ms..200ms (5ms) auto, b2_release 5ms..2000ms (100ms) auto, b2_makeup -24dB..24dB (0dB) auto, b2_solo 0..1 (0) auto, b2_bypass 0..1 (0) auto, b3_threshold -60dB..0dB (-18dB) auto, b3_ratio 1..20 (4) auto, b3_attack 0.1ms..200ms (5ms) auto, b3_release 5ms..2000ms (100ms) auto, b3_makeup -24dB..24dB (0dB) auto, b3_solo 0..1 (0) auto, b3_bypass 0..1 (0) auto, b4_threshold -60dB..0dB (-18dB) auto, b4_ratio 1..20 (4) auto, b4_attack 0.1ms..200ms (5ms) auto, b4_release 5ms..2000ms (100ms) auto, b4_makeup -24dB..24dB (0dB) auto, b4_solo 0..1 (0) auto, b4_bypass 0..1 (0) auto
+9: splitter: bands 2..3 (2) auto, cross1 20Hz..20kHz (250Hz) auto, cross2 20Hz..20kHz (2.5kHz) auto, b1_level -60dB..12dB (0dB) auto, b2_level -60dB..12dB (0dB) auto, b3_level -60dB..12dB (0dB) auto, b1_mute 0..1 (0) auto, b2_mute 0..1 (0) auto, b3_mute 0..1 (0) auto
+10: pitchfix: root C|C#|D|D#|E|F|F#|G|G#|A|A#|B (C), scale major|minor|chromatic|custom (chromatic), speed 0ms..500ms (30ms) auto, strength 0%..100% (100%) auto, note_c 0..1 (1) auto, note_cs 0..1 (1) auto, note_d 0..1 (1) auto, note_ds 0..1 (1) auto, note_e 0..1 (1) auto, note_f 0..1 (1) auto, note_fs 0..1 (1) auto, note_g 0..1 (1) auto, note_gs 0..1 (1) auto, note_a 0..1 (1) auto, note_as 0..1 (1) auto, note_b 0..1 (1) auto
+11: sub fx: 1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1
+12: sub fx: 1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1 | 2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1
+13: sub fx: 1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1 | 2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=minor speed=20ms strength=80%
+14: sub fx: 1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1 | 2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=minor speed=20ms strength=80%
+15: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | 2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=minor speed=20ms strength=80%
+16: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=minor speed=20ms strength=80%
+17: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0
+18: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0
+line 19 failed: fx sub set multiband bands=5
+  error: multiband bands 5 is outside 2 .. 4
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 18 commands before line 19 are saved; line 19 and after were not run (the song is as it was before line 19)
+(<T> s)
+[batch --who claude bandfx from line 20, exit 1]
+line 1 failed: fx sub set multiband b1_solo=0.5
+  error: multiband b1_solo 0.5: use a whole number, 0 to 1
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bandfx from line 21, exit 1]
+line 1 failed: fx sub set multiband b2_ratio=25
+  error: multiband b2_ratio 25 is outside 1 .. 20
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bandfx from line 22, exit 1]
+line 1 failed: fx sub set splitter bands=4
+  error: splitter bands 4 is outside 2 .. 3
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bandfx from line 23, exit 1]
+line 1 failed: fx sub set pitchfix root=H
+  error: root 'H': use one of C, C#, D, D#, E, F, F#, G, G#, A, A#, B
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bandfx from line 24, exit 1]
+line 1 failed: fx sub set pitchfix note_c=2
+  error: pitchfix note_c 2 is outside 0 .. 1
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bandfx from line 25, exit 1]
+1: automated sub b2_threshold (effect 1: multiband): 1:-40dB, 4:-20dB
+2: automated sub b3_solo (effect 1: multiband): 1:0, 2:1
+3: automated sub cross1 (effect 1: multiband): 1:80Hz, 4:400Hz
+4: automated sub b2_level (effect 2: splitter): 1:0dB, 4:-12dB
+5: automated sub speed (effect 3: pitchfix): 1:0ms, 4:200ms
+6: automated sub note_g (effect 3: pitchfix): 1:1, 2:0
+line 7 failed: automate sub root 1:0 4:4 fx=3
+  error: root '0': use one of C, C#, D, D#, E, F, F#, G, G#, A, A#, B
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 6 commands before line 7 are saved; line 7 and after were not run (the song is as it was before line 7)
+(<T> s)
+[batch --who claude bandfx from line 32, exit 0]
+1: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0
+2: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0
+3: sub fx: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | 2. splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | 3. pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0
+4: kick fx: 1. pitchfix
+5: kick: vol +0 dB, -> master, fx: pitchfix, 1 clip
+5: sub: vol +0 dB, -> master, fx: multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 | splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1 | pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0, 1 clip
+ok: 5 commands
+(<T> s)
+=== file reports/bandfx/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"A minor\" bpm=120 bars=4 genre=lofi_hip_hop", "changed": [{"subject": "song", "detail": "started", "text": "new song: 120 BPM, A minor, 4 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 1-4 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "fx sub add multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1", "changed": [{"subject": "sub effects", "detail": "added multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1", "text": "sub effects: added multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "fx sub add splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1", "changed": [{"subject": "sub effects", "detail": "added splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1", "text": "sub effects: added splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx sub add pitchfix root=A scale=minor speed=20ms strength=80%", "changed": [{"subject": "sub effects", "detail": "added pitchfix root=A scale=minor speed=20ms strength=80%", "text": "sub effects: added pitchfix root=A scale=minor speed=20ms strength=80%", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx sub set multiband b4_bypass=1 b2_makeup=3dB bands=3", "changed": [{"subject": "sub effects", "detail": "1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1 -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1", "text": "sub effects: 1. multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1 -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx sub set splitter bands=2 b1_level=3dB", "changed": [{"subject": "sub effects", "detail": "2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1 -> splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1", "text": "sub effects: 2. splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1 -> splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx sub set pitchfix scale=custom note_cs=0 note_ds=0", "changed": [{"subject": "sub effects", "detail": "3. pitchfix root=A scale=minor speed=20ms strength=80% -> pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0", "text": "sub effects: 3. pitchfix root=A scale=minor speed=20ms strength=80% -> pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "automate sub b2_threshold 1:-40dB 4:-20dB fx=1", "changed": [{"subject": "sub b2_threshold automation", "detail": "added", "text": "sub b2_threshold automation added", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "automate sub b3_solo 1:0 2:1 fx=1", "changed": [{"subject": "sub b3_solo automation", "detail": "added", "text": "sub b3_solo automation added", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "automate sub cross1 1:80 4:400 fx=1", "changed": [{"subject": "sub cross1 automation", "detail": "added", "text": "sub cross1 automation added", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "automate sub b2_level 1:0dB 4:-12dB fx=2", "changed": [{"subject": "sub b2_level automation", "detail": "added", "text": "sub b2_level automation added", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "automate sub speed 1:0ms 4:200ms fx=3", "changed": [{"subject": "sub speed automation", "detail": "added", "text": "sub speed automation added", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "automate sub note_g 1:1 2:0 fx=3", "changed": [{"subject": "sub note_g automation", "detail": "added", "text": "sub note_g automation added", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "fx sub bypass multiband", "changed": [{"subject": "sub effects", "detail": "1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass", "text": "sub effects: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "fx sub enable multiband", "changed": [{"subject": "sub effects", "detail": "1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1", "text": "sub effects: 1. multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1 bypass -> multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "fx kick add pitchfix", "changed": [{"subject": "kick effects", "detail": "added pitchfix", "text": "kick effects: added pitchfix", "touched": ["track:kick"]}]}
+=== file reports/bandfx/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="A minor" bpm=120 bars=4 genre=lofi_hip_hop
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	fx list multiband
+<TIME>	claude	ok	fx list splitter
+<TIME>	claude	ok	fx list pitchfix
+<TIME>	claude	ok	fx sub add multiband bands=4 cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b3_solo=1
+<TIME>	claude	ok	fx sub add splitter bands=3 cross1=100Hz b2_level=-6dB b3_mute=1
+<TIME>	claude	ok	fx sub add pitchfix root=A scale=minor speed=20ms strength=80%
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub set multiband b4_bypass=1 b2_makeup=3dB bands=3
+<TIME>	claude	ok	fx sub set splitter bands=2 b1_level=3dB
+<TIME>	claude	ok	fx sub set pitchfix scale=custom note_cs=0 note_ds=0
+<TIME>	claude	ok	fx sub
+<TIME>	claude	error: multiband bands 5 is outside 2 .. 4	fx sub set multiband bands=5
+<TIME>	claude	error: multiband b1_solo 0.5: use a whole number, 0 to 1	fx sub set multiband b1_solo=0.5
+<TIME>	claude	error: multiband b2_ratio 25 is outside 1 .. 20	fx sub set multiband b2_ratio=25
+<TIME>	claude	error: splitter bands 4 is outside 2 .. 3	fx sub set splitter bands=4
+<TIME>	claude	error: root 'H': use one of C, C#, D, D#, E, F, F#, G, G#, A, A#, B	fx sub set pitchfix root=H
+<TIME>	claude	error: pitchfix note_c 2 is outside 0 .. 1	fx sub set pitchfix note_c=2
+<TIME>	claude	ok	automate sub b2_threshold 1:-40dB 4:-20dB fx=1
+<TIME>	claude	ok	automate sub b3_solo 1:0 2:1 fx=1
+<TIME>	claude	ok	automate sub cross1 1:80 4:400 fx=1
+<TIME>	claude	ok	automate sub b2_level 1:0dB 4:-12dB fx=2
+<TIME>	claude	ok	automate sub speed 1:0ms 4:200ms fx=3
+<TIME>	claude	ok	automate sub note_g 1:1 2:0 fx=3
+<TIME>	claude	error: root '0': use one of C, C#, D, D#, E, F, F#, G, G#, A, A#, B	automate sub root 1:0 4:4 fx=3
+<TIME>	claude	ok	fx sub bypass multiband
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub enable multiband
+<TIME>	claude	ok	fx kick add pitchfix
+<TIME>	claude	ok	show tracks
+=== file songs/.history/bandfx/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/bandfx/000002.toml
+sha256 31c42bbc13c0ee160325ef4e48d5ede5ed1285f35492b4e5392b3f4497e3366f
+=== file songs/.history/bandfx/000003.toml
+sha256 66ac4e14de84cafdafcd6eded1b2d17907d50ae8d6f9ba652bb22fd23d416fa1
+=== file songs/.history/bandfx/000004.toml
+sha256 b93300c8aa9c00ac880ed8fada0c429a313b8e1f2bef9d4f5da0f4ab4d77f1ac
+=== file songs/.history/bandfx/000005.toml
+sha256 a48bbef3c5e4947afaf24d710313f6539a07ae214aba7ef24f6d69d59279fbcd
+=== file songs/.history/bandfx/000006.toml
+sha256 2d9bc8309163a7a6bf5401cf3590d3f591484c3364a60822a88548fb2a2a9c0b
+=== file songs/.history/bandfx/000007.toml
+sha256 67dc70d0907d10664ef80b96852b2089afe4ae1a3ea5fa113b788fa0da86eb8f
+=== file songs/.history/bandfx/000008.toml
+sha256 a03ba11ca89587c34e23c406ed6f8069f1b479fa757d91b623cdc8edcbee833a
+=== file songs/.history/bandfx/000009.toml
+sha256 02490ff7c8711a60215af47d11ed61ba495de11930fef033e302883e175a80a0
+=== file songs/.history/bandfx/000010.toml
+sha256 c7de548cea17744d947c7a1d4e60feb14be55f5abb6f704c5e1a04590206fa17
+=== file songs/.history/bandfx/000011.toml
+sha256 116d7d16924f0534f62a9bb155fedfedee84df93cfee78cf6a83e31bf29ceaea
+=== file songs/.history/bandfx/000012.toml
+sha256 f5ba7a4b15b35b9b6aad8e5e1c756303c701816f490e664c5dd07144b062499a
+=== file songs/.history/bandfx/000013.toml
+sha256 14474b8fa7d66ef2ef4ec24e1d6c1345a484ec6429e5ebc1cb736191cdda3a49
+=== file songs/.history/bandfx/000014.toml
+sha256 c260488a3cca39c08c7217a24c77bde71235653fb6491509569fb5d9f8a3af8b
+=== file songs/.history/bandfx/000015.toml
+sha256 a45adf3427d9638f71905fa717001b34d6cc6c73a0d0ca074ee571394d95e89d
+=== file songs/.history/bandfx/000016.toml
+sha256 58f92815b3bb6a470692e2e067b3bef86bf888e56b84798735e27939d9b4542e
+=== file songs/.history/bandfx/000017.toml
+sha256 799dedc2029118a9be49c843bac5c86c1a5613a27d50adf59133c62d0e506af9
+=== file songs/.history/bandfx/000018.toml
+sha256 473f84cd097d5da1272e0f7fd71cc7c677f74d2b220633853c86d5145e7981bc
+=== file songs/.history/bandfx/000019.toml
+sha256 0a140e51a6f5179ade846dcb4af93a8d39d67a5e84804c41918a7ffbf969c50b
+=== file songs/.history/bandfx/000020.toml
+sha256 c5928a686500420c8af436ddb1bc85a9eaa90d3299a7e77f5323897e3be1b61f
+=== file songs/.history/bandfx/000021.toml
+sha256 386d52b0c21b3b1f423a4ea40a77d6703348dee7739ee127f92b759ce8a2fcb4
+=== file songs/.history/bandfx/000022.toml
+sha256 c5928a686500420c8af436ddb1bc85a9eaa90d3299a7e77f5323897e3be1b61f
+=== file songs/bandfx.song.toml
+[song]
+name = "bandfx"
+genre = "lofi_hip_hop"
+bpm = 120.0
+key = "A minor"
+bars = 4
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = []
+
+[[tracks]]
+name = "kick"
+fx = [
+  "pitchfix",
+]
+
+[[tracks]]
+name = "sub"
+fx = [
+  "multiband cross1=80Hz cross2=800Hz cross3=5kHz b2_threshold=-30dB b2_ratio=6 b2_makeup=3dB b3_solo=1 b4_bypass=1",
+  "splitter cross1=100Hz b1_level=3dB b2_level=-6dB b3_mute=1",
+  "pitchfix root=A scale=custom speed=20ms strength=80% note_cs=0 note_ds=0",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [1, 4]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[automation]]
+track = "sub"
+param = "b2_threshold"
+fx = 1
+points = [[1.0, -40.0], [4.0, -20.0]]
+
+[[automation]]
+track = "sub"
+param = "b3_solo"
+fx = 1
+points = [[1.0, 0.0], [2.0, 1.0]]
+
+[[automation]]
+track = "sub"
+param = "cross1"
+fx = 1
+points = [[1.0, 80.0], [4.0, 400.0]]
+
+[[automation]]
+track = "sub"
+param = "b2_level"
+fx = 2
+points = [[1.0, 0.0], [4.0, -12.0]]
+
+[[automation]]
+track = "sub"
+param = "speed"
+fx = 3
+points = [[1.0, 0.0], [4.0, 200.0]]
+
+[[automation]]
+track = "sub"
+param = "note_g"
+fx = 3
+points = [[1.0, 1.0], [2.0, 0.0]]
+=== file <git log songs>
+start

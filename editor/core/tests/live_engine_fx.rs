@@ -376,3 +376,25 @@ fn stepgate_stays_in_time_after_a_seek_live() {
     assert!(n > 2 * 48000);
     assert_eq!(worst, 0.0, "the gate is out of time after the seek from frame {first:?}");
 }
+
+#[test]
+fn multiband_nulls_live_and_offline_with_automated_band_values() {
+    let lanes = lane(1, "b1_makeup", "[1.0, 0.0], [3.0, 6.0]") + &lane(1, "b2_threshold", "[1.0, -40.0], [3.0, -10.0]") + &lane(1, "cross1", "[1.0, 200.0], [3.0, 2000.0]");
+    let db = check("efx_multiband", "\"multiband bands=4 b1_threshold=-50dB b2_ratio=8\"", &lanes);
+    assert!(db > -40.0, "the multiband changed the sound by {db} dB");
+}
+
+#[test]
+fn splitter_nulls_live_and_offline_with_automated_band_values() {
+    let lanes = lane(1, "b1_level", "[1.0, 0.0], [3.0, -24.0]") + &lane(1, "cross1", "[1.0, 200.0], [3.0, 2000.0]") + &lane(1, "b2_mute", "[2.0, 0.0], [2.0, 1.0], [3.0, 1.0]");
+    let db = check("efx_splitter", "\"splitter bands=3\"", &lanes);
+    assert!(db > -40.0, "the splitter changed the sound by {db} dB");
+}
+
+#[test]
+fn pitchfix_nulls_live_and_offline_with_automated_values() {
+    let lanes = lane(1, "strength", "[1.0, 0.0], [3.0, 1.0]") + &lane(1, "speed", "[1.0, 0.0], [3.0, 200.0]");
+    // the tone is 220 Hz, an A: B major has no A, so the pull is a real semitone
+    let db = check("efx_pitchfix", "\"pitchfix root=B scale=major\"", &lanes);
+    assert!(db > -40.0, "the pitch fix changed the sound by {db} dB");
+}
