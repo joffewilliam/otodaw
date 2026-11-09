@@ -432,6 +432,32 @@ where
     Ok(Options { model: model_o, effort: effort_o })
 }
 
+/// Puts a session that is already open on `model` and `effort`: the picks changed while it lives.
+/// `model_o` and `effort_o` are the options it last reported. A model change brings the effort
+/// levels of the new model in its reply, so the effort option is read from that. No effort picked
+/// asks for the adapter's `default` level when it offers one. An effort the new model doesn't
+/// offer leaves the adapter's own.
+pub async fn change_options<F, Fut>(session: &str, model_o: Value, effort_o: Value, model: Option<&str>, effort: Option<&str>, mut send: F) -> Result<Options, String>
+where
+    F: FnMut(SetSessionConfigOptionRequest) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, String>>,
+{
+    let (mut model_o, mut effort_o) = (model_o, effort_o);
+    if let Some(set) = to_model(session, &model_o, model) {
+        let reply = send(set).await?;
+        model_o["current"] = json!(model);
+        if reply.as_array().is_some_and(|a| !a.is_empty()) {
+            effort_o = effort_option(&reply);
+        }
+    }
+    let effort = effort.unwrap_or("default");
+    if let Some(set) = to_effort(session, &effort_o, Some(effort)) {
+        send(set).await?;
+        effort_o["current"] = json!(effort);
+    }
+    Ok(Options { model: model_o, effort: effort_o })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PermOption {
     pub id: String,
@@ -613,6 +639,8 @@ pub enum Cmd {
     /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
     Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
     Cancel { session: String },
+    /// Puts an open session on another model and effort (`change_options`).
+    ChangeOptions { session: String, model_o: Value, effort_o: Value, model: Option<String>, effort: Option<String>, reply: oneshot::Sender<Result<Options, String>> },
 }
 
 
@@ -749,6 +777,13 @@ impl Conn {
     pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>, effort: Option<String>) -> Result<Options, String> {
         let (reply, rx) = oneshot::channel();
         self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, model, effort, reply });
+        rx.await.map_err(|_| self.gone())?
+    }
+
+    /// Put an open session on the picked model and effort; the reply is the options it reports now.
+    pub async fn change_options(&self, session: &str, model_o: Value, effort_o: Value, model: Option<String>, effort: Option<String>) -> Result<Options, String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Cmd::ChangeOptions { session: session.into(), model_o, effort_o, model, effort, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
@@ -947,6 +982,24 @@ async fn run(
                     Cmd::Cancel { session } => {
                         cx.send_notification(CancelNotification::new(session))?;
                     }
+                    Cmd::ChangeOptions { session, model_o, effort_o, model, effort, reply } => {
+                        let cx2 = cx.clone();
+                        cx.spawn(async move {
+                            let send = |set: SetSessionConfigOptionRequest| {
+                                let cx3 = cx2.clone();
+                                async move {
+                                    cx3.send_request(set)
+                                        .block_task()
+                                        .await
+                                        .map(|r| serde_json::to_value(&r.config_options).unwrap_or(Value::Null))
+                                        .map_err(|e| error_text(&e))
+                                }
+                            };
+                            let r = change_options(&session, model_o, effort_o, model.as_deref(), effort.as_deref(), send).await;
+                            let _ = reply.send(r);
+                            Ok(())
+                        })?;
+                    }
                 }
             }
             Ok(())
@@ -1076,6 +1129,57 @@ mod tests {
         let (o, sent) = mock_set(None, Some("low"));
         assert_eq!(sent, vec![json!({"sessionId": "s1", "configId": "effort", "value": "low"})]);
         assert_eq!(o.effort["current"], "low");
+    }
+
+    /// `change_options` against a mocked adapter that has a session on `on` (model, effort).
+    fn mock_change(on: (&str, &str), model: Option<&str>, effort: Option<&str>) -> (Options, Vec<Value>) {
+        let sent = std::sync::Mutex::new(vec![]);
+        let state = std::sync::Mutex::new((on.0.to_string(), on.1.to_string()));
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let send = |set: SetSessionConfigOptionRequest| {
+            let v = serde_json::to_value(&set).unwrap();
+            sent.lock().unwrap().push(v.clone());
+            let mut s = state.lock().unwrap();
+            if v["configId"] == "model" {
+                s.0 = v["value"].as_str().unwrap().to_string();
+                s.1 = "default".into();
+            } else {
+                s.1 = v["value"].as_str().unwrap().to_string();
+            }
+            let reply = adapter_config(&s.0, &s.1);
+            async move { Ok::<_, String>(reply) }
+        };
+        let config = adapter_config(on.0, on.1);
+        let o = rt.block_on(change_options("s1", model_option(&config), effort_option(&config), model, effort, send)).unwrap();
+        (o, sent.into_inner().unwrap())
+    }
+
+    #[test]
+    fn an_open_session_changes_model_and_effort() {
+        // a model change keeps the session (same id in every request) and shows the new model's levels
+        let (o, sent) = mock_change(("claude-opus-5-5", "high"), Some("claude-haiku-5-5"), Some("high"));
+        assert_eq!(sent, vec![json!({"sessionId": "s1", "configId": "model", "value": "claude-haiku-5-5"})]);
+        assert_eq!(o.model["current"], "claude-haiku-5-5");
+        assert_eq!(o.effort, Value::Null, "Haiku offers no levels");
+        // and back: the levels return, the picked one is set from the reply's list
+        let (o, sent) = mock_change(("claude-haiku-5-5", "default"), Some("claude-opus-5-5"), Some("low"));
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1], json!({"sessionId": "s1", "configId": "effort", "value": "low"}));
+        assert_eq!((o.model["current"].as_str(), o.effort["current"].as_str()), (Some("claude-opus-5-5"), Some("low")));
+        // an effort alone
+        let (o, sent) = mock_change(("claude-opus-5-5", "default"), Some("claude-opus-5-5"), Some("medium"));
+        assert_eq!(sent, vec![json!({"sessionId": "s1", "configId": "effort", "value": "medium"})]);
+        assert_eq!(o.effort["current"], "medium");
+        // no effort picked returns to the adapter's own level
+        let (o, sent) = mock_change(("claude-opus-5-5", "high"), Some("claude-opus-5-5"), None);
+        assert_eq!(sent, vec![json!({"sessionId": "s1", "configId": "effort", "value": "default"})]);
+        assert_eq!(o.effort["current"], "default");
+        // a level the new model doesn't offer is not sent
+        let (_, sent) = mock_change(("claude-opus-5-5", "default"), Some("claude-opus-5-5"), Some("xhigh"));
+        assert!(sent.is_empty());
+        // nothing changed: nothing sent
+        let (_, sent) = mock_change(("claude-opus-5-5", "high"), Some("claude-opus-5-5"), Some("high"));
+        assert!(sent.is_empty());
     }
 
     #[test]

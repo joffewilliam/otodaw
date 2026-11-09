@@ -367,7 +367,7 @@ fn main() {
             recovery::recovery_offer, recovery::recovery_clear,
             updates::update_check, updates::update_install,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
-            acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_signin,
+            acp_chat::chat_send, acp_chat::chat_apply, acp_chat::chat_stop, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
             layout::layout_load, layout::layout_save,
             appsettings::settings_get, appsettings::settings_set, appsettings::audio_state, appsettings::audio_test,
