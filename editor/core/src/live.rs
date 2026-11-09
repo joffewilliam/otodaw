@@ -474,7 +474,8 @@ pub fn diff(old: Option<&SongDoc>, new: &SongDoc) -> Touch {
         || old.info.keys().chain(new.info.keys()).any(|k| !INFO_QUIET.contains(&k.as_str()) && old.info.get(k) != new.info.get(k));
     for (i, (_, c)) in new.clips.iter().enumerate() {
         let tr = s(c, "track");
-        if all || feeding.contains(tr) || samples.contains(s(c, "sample")) {
+        let rekeyed = c.contains_key("notes") && note_key(old, c) != note_key(new, c);
+        if all || feeding.contains(tr) || samples.contains(s(c, "sample")) || rekeyed {
             audio.insert(i);
             if !all {
                 t.tracks.insert(tr.to_string());
@@ -497,6 +498,21 @@ pub fn diff(old: Option<&SongDoc>, new: &SongDoc) -> Touch {
         }
     }
     t
+}
+
+/// The key a note clip's scale degrees read against: its own, else the section it starts in, else the song's.
+fn note_key(d: &SongDoc, c: &toml::Table) -> String {
+    if !s(c, "key").is_empty() {
+        return s(c, "key").to_string();
+    }
+    let bar = c.get("bars").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_integer()).unwrap_or(0);
+    let bars = |x: &toml::Table| -> Option<(i64, i64)> {
+        let a = x.get("bars")?.as_array()?;
+        Some((a.first()?.as_integer()?, a.get(1)?.as_integer()?))
+    };
+    let sections = d.info.get("sections").and_then(|v| v.as_array());
+    let found = sections.into_iter().flatten().filter_map(|x| x.as_table()).find(|x| !s(x, "key").is_empty() && bars(x).is_some_and(|(a, b)| a <= bar && bar <= b));
+    found.map_or_else(|| s(&d.info, "key").to_string(), |x| s(x, "key").to_string())
 }
 
 // ------------------------------------------------------------------ one command at a time
@@ -800,6 +816,18 @@ sample = "bass"
         let t = d(&edit("{ name = \"b\", bars = [5, 8] }", "{ name = \"b\", bars = [5, 7] }"));
         assert_eq!(t.sections, set(["b"]));
         assert!(t.audio.is_empty() && t.tracks.is_empty());
+    }
+
+    #[test]
+    fn a_section_key_changes_the_note_clips_that_read_it() {
+        let note = "\n[[clips]]\ntrack = \"lead\"\nbars = [5, 5]\nsample = \"\"\nnotes = \"1 3\"\n";
+        let with = format!("{SONG}{note}");
+        let after = with.replace("{ name = \"b\", bars = [5, 8] }", "{ name = \"b\", bars = [5, 8], key = \"E major\" }");
+        assert_ne!(with, after);
+        let t = diff(Some(&doc(&with)), &doc(&after));
+        assert_eq!(t.audio, vec![5]);
+        assert!(t.tracks.contains("lead"));
+        assert_eq!(t.sections, set(["b"]));
     }
 
     #[test]

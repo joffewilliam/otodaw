@@ -265,10 +265,9 @@ fn engine_notes(notes: Vec<ClipNote>, channel: impl Fn(&ClipNote) -> u8) -> (Vec
 /// repeated over the clip, each note cut at the clip end, muted notes left out. A slide note
 /// joins the note before it in its voice (play_notes holds the sound across a gap).
 pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNote>, String> {
-    let key = roll::Key::parse(&song.info.key)?;
-    let text = c.notes.as_deref().unwrap_or("");
-    let whole = roll::parse(text)?;
-    let voices = if text.contains(';') { text.split(';').map(roll::parse).collect::<Result<Vec<_>, _>>()? } else { vec![whole.clone()] };
+    let key = roll::Key::parse(song.clip_key(c))?;
+    let feel = song.clip_feel(c);
+    let voices = roll::voices(c.notes.as_deref().unwrap_or(""))?;
     let beat_s = song.beat_s();
     let timing = song.timing();
     let (t0, _, cb) = clip_beats_on(&timing, c);
@@ -276,7 +275,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
     let steady = timing.steady();
     let sec = |b: f64| if steady { b * beat_s } else { timing.beat_time(cb + b) - t0 };
     let clip_beats = if steady { len as f64 / sr / beat_s } else { timing.time_beat(t0 + len as f64 / sr) - cb };
-    let pat = whole.bars as f64 * 4.0;
+    let pat = voices[0].cells.len() as f64 * 4.0;
     let tpb = roll::TICKS_PER_BEAT as f64;
     let vel_c = c.velocity as f64 / 127.0;
     let mut out = vec![];
@@ -292,12 +291,16 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                 if e.mute {
                     continue;
                 }
-                let d = (e.len as f64 / tpb).min(clip_beats - b0);
+                let (b1, d) = feel.place(&r.cells, e, b0, clip_beats);
+                if b1 >= clip_beats - 1e-9 {
+                    // swing moved the note past the clip end
+                    break;
+                }
                 let pitch = key.midi(&e.pitch, c.octave);
                 if !(0..=127).contains(&pitch) {
                     return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
                 }
-                let s = sec(b0);
+                let s = sec(b1);
                 let a = (s * sr).round() as u64;
                 if a >= len {
                     // render.py differs here on purpose: its clip length is rounded to frames, so a
@@ -305,7 +308,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                     // end, and play_notes then glides or restarts the sample in the release tail.
                     break;
                 }
-                let off = if steady { ((s + d * beat_s) * sr).round() as u64 } else { (sec(b0 + d) * sr).round() as u64 };
+                let off = if steady { ((s + d * beat_s) * sr).round() as u64 } else { (sec(b1 + d) * sr).round() as u64 };
                 let slide = e.slide && !line.is_empty();
                 if slide {
                     let p = line.last_mut().unwrap();
@@ -313,7 +316,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                         p.len = a - p.start;
                     }
                 }
-                let vel = (vel_c * e.vel as f64 / 127.0).clamp(0.0, 1.0) as f32;
+                let vel = (vel_c * feel.velocity(&r.cells, e) as f64 / 127.0).clamp(0.0, 1.0) as f32;
                 let (pan, tune) = (e.pan as f32 / 100.0, e.fine as f32 / 100.0);
                 line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide, pan, tune, release: e.rel as f32 / 127.0 });
             }
@@ -469,7 +472,7 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
             chans[ch].1 = sound_end;
             vch.push(ch as u8);
         }
-        key.push_str(&format!("{pk}@{c0}+{len}:{};", c.notes.as_deref().unwrap_or("")));
+        key.push_str(&format!("{pk}@{c0}+{len}:{}{};", c.notes.as_deref().unwrap_or(""), song.clip_note_stamp(c)));
         let mut controls = vec![];
         for n in notes.iter().filter(|n| n.slide) {
             let channel = vch[n.voice];

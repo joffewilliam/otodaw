@@ -7,7 +7,7 @@
 use crate::autoclip::AutoClip;
 use crate::py::{self, PyVal};
 use crate::timing::{SigMark, TempoMark, Timing, SIG_DENS};
-use crate::{edit, fx, theory};
+use crate::{edit, fx, roll, theory};
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -39,15 +39,19 @@ pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 pub const WARP_BPM_RANGE: (f64, f64) = (20.0, 999.0);
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
 pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
-pub const NOTE_CLIP_KEYS: [&str; 18] = [
+pub const NOTE_CLIP_KEYS: [&str; 21] = [
     "track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute", "bend",
-    "bend_range", "bend_loop", "controllers", "take_group", "take",
+    "bend_range", "bend_loop", "controllers", "take_group", "take", "swing", "accent", "key",
 ];
 /// A note clip's pitch bend range when the clip doesn't give one: semitones at full bend.
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-pub const TRACK_KEYS: [&str; 17] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx", "polarity", "stereo_sep", "output_of"];
+pub const TRACK_KEYS: [&str; 19] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx", "polarity", "stereo_sep", "output_of", "swing", "accent"];
+/// The largest velocity scale in an `accent` list, and the most scales a list can have (a bar has
+/// at most 192 steps).
+pub const ACCENT_MAX: f64 = 2.0;
+pub const ACCENT_LEN_MAX: usize = 192;
 const PLUGIN_KEYS: [&str; 11] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params", "key_from", "multi_out"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
 /// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
@@ -171,6 +175,9 @@ fn list_lines(k: &str, items: &[String]) -> String {
 pub struct Section {
     pub name: String,
     pub bars: [i64; 2],
+    /// The key the scale degrees of the note clips that start in this section read against;
+    /// empty: the song key. A clip's own `key` comes first.
+    pub key: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -297,6 +304,11 @@ pub struct Track {
     pub stereo_sep: Num,
     /// `{ plugin = <key>, bus = <n> }`: the strip plays extra output n of that plugin; empty = no.
     pub output_of: IndexMap<String, PyVal>,
+    /// The swing of this track's note clips, 50 to 80; a clip's own swing comes first. None: straight.
+    pub swing: Option<Num>,
+    /// The velocity scales of this track's note clips, one a step, repeating in each bar; a
+    /// clip's own list comes first. Empty: none.
+    pub accent: Vec<Num>,
 }
 
 /// One parameter value a command set on a plugin (`fx set`, or an edit in the plugin's window),
@@ -417,6 +429,8 @@ impl Track {
             frozen: String::new(),
             polarity: false,
             stereo_sep: Num::i(0),
+            swing: None,
+            accent: Vec::new(),
             output_of: IndexMap::new(),
         }
     }
@@ -513,6 +527,13 @@ pub struct Clip {
     pub pattern: String,
     /// The beat of the pattern this clip starts at (its left edge).
     pub pattern_start: Num,
+    /// A note clip's swing, 50 to 80 (`Feel`), used instead of its track's. None: the track's.
+    pub swing: Option<Num>,
+    /// A note clip's velocity scales, used instead of its track's. Empty: the track's.
+    pub accent: Vec<Num>,
+    /// The key this note clip's scale degrees read against. Empty: the key of the section it
+    /// starts in, else the song key (`Song::clip_key`).
+    pub key: String,
 }
 
 /// A warp marker: `sample` seconds into the sample play on `beat` beats after the sample's first
@@ -759,6 +780,9 @@ impl Clip {
             controllers: Vec::new(),
             pattern: String::new(),
             pattern_start: Num::f(0.0),
+            swing: None,
+            accent: Vec::new(),
+            key: String::new(),
         }
     }
     pub fn is_note(&self) -> bool {
@@ -823,6 +847,9 @@ impl Clip {
             "controllers" => PyVal::List(self.controllers.iter().map(|l| l.pyval()).collect()),
             "pattern" => PyVal::Str(self.pattern.clone()),
             "pattern_start" => self.pattern_start.pyval(),
+            "swing" => self.swing.map(|s| s.pyval()).unwrap_or(PyVal::None),
+            "accent" => PyVal::List(self.accent.iter().map(|a| a.pyval()).collect()),
+            "key" => PyVal::Str(self.key.clone()),
             _ => PyVal::None,
         }
     }
@@ -1425,6 +1452,26 @@ fn bars_chk(v: [i64; 2], where_: &str, nbars: Option<i64>) -> R<()> {
     Ok(())
 }
 
+/// An `accent` list in the file.
+fn accent_of(v: &PyVal, where_: &str) -> R<Vec<Num>> {
+    let PyVal::List(l) = v else { return fail(where_, &format!("must be a list of velocity scales, got {}", v.repr())) };
+    l.iter().map(|x| num_of(x, where_, false)).collect()
+}
+
+/// Check a swing and an accent list, a clip's or a track's.
+fn feel_chk(swing: Option<Num>, accent: &[Num], w: &str) -> R<()> {
+    if let Some(s) = swing {
+        num_chk(s, &format!("{w} swing"), bi(50), bf(crate::pattern::SWING_MAX))?;
+    }
+    if accent.len() > ACCENT_LEN_MAX {
+        return fail(w, &format!("accent has {} scales; the most is {ACCENT_LEN_MAX}", accent.len()));
+    }
+    for a in accent {
+        num_chk(*a, &format!("{w} accent"), bi(0), bf(ACCENT_MAX))?;
+    }
+    Ok(())
+}
+
 /// song.key_root_mode.
 pub fn key_root_mode(text: &str) -> R<(String, String)> {
     theory::parse_key(text).map_err(|e| format!("song.key: {e}"))
@@ -1720,6 +1767,42 @@ impl Song {
         s.sigs.clear();
         s
     }
+    /// The key of bar `bar`: the key of a section there that has one, else the song key.
+    pub fn key_at_bar(&self, bar: i64) -> &str {
+        self.info.sections.iter().find(|s| !s.key.is_empty() && s.bars[0] <= bar && bar <= s.bars[1]).map_or(self.info.key.as_str(), |s| s.key.as_str())
+    }
+
+    /// The key a note clip's scale degrees read against: the clip's own, else the key of the
+    /// section it starts in, else the song key. Every reader of scale degrees goes through this.
+    pub fn clip_key<'a>(&'a self, c: &'a Clip) -> &'a str {
+        if c.key.is_empty() {
+            self.key_at_bar(c.bars[0])
+        } else {
+            &c.key
+        }
+    }
+
+    /// How a note clip plays its steps: its swing and accents, else its track's.
+    pub fn clip_feel(&self, c: &Clip) -> roll::Feel {
+        let t = self.tracks.iter().find(|t| t.name == c.track);
+        let swing = c.swing.or(t.and_then(|t| t.swing)).map_or(50.0, |s| s.v);
+        let accent = if c.accent.is_empty() { t.map_or(&c.accent, |t| &t.accent) } else { &c.accent };
+        roll::Feel { swing, accent: accent.iter().map(|a| a.v).collect() }
+    }
+
+    /// What a note clip's notes depend on outside the clip, for cache keys. Empty when it plays
+    /// straight in the song key, so the keys of songs that use neither stay as they were.
+    pub fn clip_note_stamp(&self, c: &Clip) -> String {
+        if !c.is_note() {
+            return String::new();
+        }
+        let (key, feel) = (self.clip_key(c), self.clip_feel(c));
+        if key == self.info.key && feel.is_plain() {
+            return String::new();
+        }
+        format!("key {key} swing {} accent {:?}", feel.swing, feel.accent)
+    }
+
     pub fn section(&self, name: &str) -> R<&Section> {
         self.info.sections.iter().find(|s| s.name == name).ok_or_else(|| {
             let names: Vec<&str> = self.info.sections.iter().map(|s| s.name.as_str()).collect();
@@ -1821,6 +1904,10 @@ impl Song {
         for t in &self.tracks {
             let w = format!("track {}", t.name);
             num_chk(t.stereo_sep, &format!("{w} stereo_sep"), bi(-100), bi(100))?;
+            if t.kind != "track" && (t.swing.is_some() || !t.accent.is_empty()) {
+                return fail(&w, &format!("swing and accent are for plain tracks; a {} track has no note clips", t.kind));
+            }
+            feel_chk(t.swing, &t.accent, &w)?;
             used |= t.sends.keys().any(|r| kind_of(r) == Some("track")) || (t.kind == "return" && !t.sends.is_empty()) || !t.output_of.is_empty();
             for f in &t.fx {
                 let Some(k) = fx::key_of(f) else { continue };
@@ -1945,9 +2032,21 @@ impl Song {
         if let Some(s) = self.info.sections.iter_mut().find(|s| s.name == name) {
             s.bars = bars;
         } else {
-            self.info.sections.push(Section { name: name.into(), bars });
+            self.info.sections.push(Section { name: name.into(), bars, key: String::new() });
         }
         self.info.sections.sort_by_key(|s| s.bars[0]);
+        Ok(())
+    }
+
+    /// Set a section's key; an empty key clears it, so its clips read against the song key.
+    pub fn set_section_key(&mut self, name: &str, key: &str) -> R<()> {
+        if !key.is_empty() {
+            key_root_mode(key)?;
+        }
+        self.section(name)?;
+        if let Some(s) = self.info.sections.iter_mut().find(|s| s.name == name) {
+            s.key = key.to_string();
+        }
         Ok(())
     }
 
@@ -2458,10 +2557,14 @@ impl Song {
         let mut secs = Vec::new();
         for (i, s) in list(sd.get("sections")).iter().enumerate() {
             let w = format!("song.sections[{i}]");
-            keys(s, &["name", "bars"], &w)?;
+            keys(s, &["name", "bars", "key"], &w)?;
             let (Some(n), Some(b)) = (s.get("name"), s.get("bars")) else { return fail(&w, "needs name and bars") };
             let name = str_of(n, "section name")?;
-            secs.push(Section { bars: bars_of(b, &format!("section {name}"))?, name });
+            let key = match s.get("key") {
+                None => String::new(),
+                Some(k) => str_of(k, &format!("section {name} key"))?,
+            };
+            secs.push(Section { bars: bars_of(b, &format!("section {name}"))?, name, key });
         }
         let info = SongInfo {
             name: str_of(sd.get("name").unwrap(), "song.name")?,
@@ -2702,6 +2805,12 @@ impl Song {
             if let Some(v) = t.get("stereo_sep") {
                 tr.stereo_sep = num_of(v, &format!("{w} stereo_sep"), false)?;
             }
+            if let Some(v) = t.get("swing") {
+                tr.swing = Some(num_of(v, &format!("{w} swing"), false)?);
+            }
+            if let Some(v) = t.get("accent") {
+                tr.accent = accent_of(v, &format!("{w} accent"))?;
+            }
             if let Some(v) = t.get("output_of") {
                 let PyVal::Dict(d) = v else { return fail(&format!("{w} output_of"), "must be a table { plugin = <key>, bus = <n> }") };
                 tr.output_of = d.clone();
@@ -2885,6 +2994,15 @@ impl Song {
                     _ => return fail(&w, "notes: note text is empty"),
                 });
             }
+            if let Some(v) = n("swing", false)? {
+                cl.swing = Some(v);
+            }
+            if let Some(v) = c.get("accent") {
+                cl.accent = accent_of(v, &format!("{w} accent"))?;
+            }
+            if let Some(v) = c.get("key") {
+                cl.key = str_of(v, &format!("{w} key"))?;
+            }
             if let Some(v) = n("bend_range", true)? {
                 cl.bend_range = v.v as i64;
             }
@@ -3065,7 +3183,7 @@ impl Song {
         num_chk(Num::i(i.bars), "song.bars", bi(1), bi(2000))?;
         if !i.key.is_empty() {
             key_root_mode(&i.key)?;
-        } else if self.clips.iter().any(|c| c.is_note()) {
+        } else if self.clips.iter().any(|c| c.is_note() && self.clip_key(c).is_empty()) {
             return fail("song.key", "note clips need the song key; set it first: song key=\"F minor\"");
         }
         let mut seen = std::collections::HashSet::new();
@@ -3075,6 +3193,9 @@ impl Song {
                 return fail(&format!("section {}", s.name), "appears twice");
             }
             bars_chk(s.bars, &format!("section {}", s.name), Some(i.bars))?;
+            if !s.key.is_empty() {
+                key_root_mode(&s.key)?;
+            }
         }
         self.check_tempo_marks()?;
         for (name, sd) in &self.samples {
@@ -3261,6 +3382,10 @@ impl Song {
                     return fail(&w, &format!("notes: {e}"));
                 }
                 num_chk(Num::i(c.octave), &format!("{w} octave"), bi(-1), bi(8))?;
+                feel_chk(c.swing, &c.accent, &w)?;
+                if !c.key.is_empty() {
+                    key_root_mode(&c.key)?;
+                }
                 num_chk(c.glide_ms, &format!("{w} glide_ms"), bi(0), bi(2000))?;
                 num_chk(Num::i(c.velocity), &format!("{w} velocity"), bi(1), bi(127))?;
                 num_chk(c.release_ms, &format!("{w} release_ms"), bi(1), bi(5000))?;
@@ -3474,7 +3599,8 @@ impl Song {
         if !i.sections.is_empty() {
             out.push("sections = [".into());
             for s in &i.sections {
-                out.push(format!("  {{ name = {}, bars = [{}, {}] }},", py::json_str(&s.name, false), s.bars[0], s.bars[1]));
+                let key = if s.key.is_empty() { String::new() } else { format!(", key = {}", py::json_str(&s.key, false)) };
+                out.push(format!("  {{ name = {}, bars = [{}, {}]{key} }},", py::json_str(&s.name, false), s.bars[0], s.bars[1]));
             }
             out.push("]".into());
         }
@@ -3575,6 +3701,12 @@ impl Song {
             }
             if t.stereo_sep.v != 0.0 {
                 out.push(format!("stereo_sep = {}", val(&t.stereo_sep.pyval())));
+            }
+            if let Some(s) = t.swing {
+                out.push(format!("swing = {}", val(&s.pyval())));
+            }
+            if !t.accent.is_empty() {
+                out.push(format!("accent = {}", val(&PyVal::List(t.accent.iter().map(|a| a.pyval()).collect()))));
             }
             if !t.output_of.is_empty() {
                 out.push(format!("output_of = {}", val(&PyVal::Dict(t.output_of.clone()))));

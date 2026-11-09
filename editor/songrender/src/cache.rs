@@ -329,12 +329,14 @@ fn key_of(
             h.update(format!("layered by {} {:?}\n", l.name, l.layer).as_bytes());
             for c in song.clips.iter().filter(|c| c.track == l.name) {
                 h.update(format!("layer clip {c:?}\n").as_bytes());
+                h.update(song.clip_note_stamp(c).as_bytes());
             }
         }
     }
     if t.kind == "track" {
         for c in song.clips.iter().filter(|c| c.track == t.name) {
             h.update(format!("clip {c:?}\n").as_bytes());
+            h.update(song.clip_note_stamp(c).as_bytes());
             if !c.mute {
                 let ck = match contents.get(&c.sample) {
                     Some(k) => k.clone(),

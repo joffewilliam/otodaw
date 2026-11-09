@@ -162,7 +162,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let (a, b) = (&gone[0], &came[0]);
             let mut bits = vec![];
             for k in [
-                "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
+                "swing", "accent", "key", "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
                 "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "take_group", "take", "pattern", "pattern_start", "name", "color",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
@@ -185,7 +185,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
                         "pattern_start" => "pattern start",
                         o => o,
                     };
-                    let s = |v: &PyVal| if matches!(v, PyVal::None) { "to bar end".to_string() } else { gv(v) };
+                    let s = |v: &PyVal| if !matches!(v, PyVal::None) { gv(v) } else if k == "beats" { "to bar end".to_string() } else { "none".to_string() };
                     bits.push(format!("{} {} -> {}", name, s(&va), s(&vb)));
                 }
             }
@@ -269,6 +269,13 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             out.push(ch(format!("song {k}"), format!("{ta} -> {tb}"), format!("song {k} {ta} -> {tb}"), song.clone()));
         }
     }
+    for n in new.info.sections.iter() {
+        if let Some(o) = old.info.sections.iter().find(|o| o.name == n.name).filter(|o| o.key != n.key) {
+            let text = |k: &str| if k.is_empty() { "song key".to_string() } else { k.to_string() };
+            let d = format!("key {} -> {}", text(&o.key), text(&n.key));
+            out.push(ch(format!("section {}", n.name), d.clone(), format!("section {} {d}", n.name), vec![format!("section:{}", n.name)]));
+        }
+    }
     let osec: IndexMap<&str, [i64; 2]> = old.info.sections.iter().map(|s| (s.name.as_str(), s.bars)).collect();
     let nsec: IndexMap<&str, [i64; 2]> = new.info.sections.iter().map(|s| (s.name.as_str(), s.bars)).collect();
     for (n, b) in &nsec {
@@ -349,6 +356,16 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         if o.mute != t.mute {
             let d = if t.mute { "muted" } else { "unmuted" };
             out.push(ch(n.clone(), d, format!("{n} {d}"), tt.clone()));
+        }
+        if o.swing != t.swing {
+            let text = |s: Option<Num>| s.map_or("none".to_string(), |x| py::g(x.v));
+            let d = format!("{} -> {}", text(o.swing), text(t.swing));
+            out.push(ch(format!("{n} swing"), d.clone(), format!("{n} swing {d}"), tt.clone()));
+        }
+        if o.accent != t.accent {
+            let text = |a: &[Num]| if a.is_empty() { "none".to_string() } else { a.iter().map(|x| py::g(x.v)).collect::<Vec<_>>().join(" ") };
+            let d = format!("{} -> {}", text(&o.accent), text(&t.accent));
+            out.push(ch(format!("{n} accent"), d.clone(), format!("{n} accent {d}"), tt.clone()));
         }
         if o.color != t.color {
             let c = |x: &str| if x.is_empty() { "default".to_string() } else { x.to_string() };

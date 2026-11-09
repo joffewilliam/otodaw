@@ -30,6 +30,12 @@ export const SCALES: Record<string, number[]> = {
 };
 
 /** "D# minor" -> the root pitch class and the scale. null for no key or one this doesn't know. */
+/** The key a note clip's scale degrees read against: its own, else the section it starts in, else the song's. */
+export function clipKey(song: { song: { key: string; sections: { bars: [number, number]; key?: string }[] } }, c: { bars: [number, number]; key?: string }): string {
+  if (c.key) return c.key;
+  return song.song.sections.find((s) => s.key && s.bars[0] <= c.bars[0] && c.bars[0] <= s.bars[1])?.key ?? song.song.key;
+}
+
 export function parseKey(text: string): Key | null {
   const m = /^\s*([A-G])([#b]?)\s+([a-z_ ]+?)\s*$/.exec(text || "");
   if (!m) return null;

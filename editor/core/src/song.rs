@@ -15,6 +15,8 @@ pub const DEFAULT_BPM: f64 = 120.0;
 pub struct Section {
     pub name: String,
     pub bars: [u32; 2],
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -97,6 +99,12 @@ fn declick() -> f64 {
 pub struct Clip {
     pub track: String,
     pub bars: [u32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accent: Vec<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     #[serde(default)]
     pub sample: String,
     #[serde(default = "one")]

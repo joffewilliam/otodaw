@@ -278,10 +278,14 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         Some((pi, ni)) => stand_in(&song.patterns[pi], ni),
         None => song.clips[idx].clone(),
     };
-    if song.info.key.is_empty() {
+    // a pattern's notes read against the song key; a clip's against its own key or section's
+    let key_text = if part.is_some() { song.info.key.clone() } else { song.clip_key(&c).to_string() };
+    if key_text.is_empty() {
         return bad("note clips need the song key: song key=\"F minor\"");
     }
-    let key = Key::parse(&song.info.key).map_err(CmdError::Bad)?;
+    let key = Key::parse(&key_text).map_err(CmdError::Bad)?;
+    // swing and accents count the steps of each bar, so an edit keeps them
+    let floors = if part.is_none() && !song.clip_feel(&c).is_plain() { c.notes.as_deref().map(roll::bar_floors).unwrap_or_default() } else { vec![] };
     let oct = c.octave;
     let text = c.notes.clone().unwrap_or_default();
     let r = roll::parse(&text).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
@@ -327,7 +331,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             r.bars,
             if r.bars == 1 { "" } else { "s" },
             beats_text(limit),
-            song.info.key
+            key_text
         )];
         for (i, n) in list.iter().enumerate() {
             let mut bits = vec![
@@ -668,7 +672,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         bars = grown;
     }
     let sorted = roll::sorted(&notes, &key, oct);
-    let new_text = roll::write(bars, &sorted);
+    let new_text = roll::write_on(bars, &sorted, &floors);
     let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
     if new_text != text {
         match part {

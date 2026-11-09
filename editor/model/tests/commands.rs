@@ -4102,3 +4102,254 @@ fn clip_remove_cut_splits_at_the_edges() {
     assert_eq!(e.clips("kick").iter().map(|c| c.bars).collect::<Vec<_>>(), [[4, 8]]);
     e.fails("clip remove kick 4-5 cut clip=0", "can't go with cut");
 }
+
+// ------------------------------------------------------------------ swing and accents on note clips
+
+const EIGHT: &str = "1 3 5 1' 1 3 5 1'";
+
+#[test]
+fn clip_swing_and_accent_commands() {
+    let mut e = T::new("clip_feel").basic(8);
+    e.run(&format!("clip pad 1-2 bass notes \"{EIGHT}\" swing=58 accent=\"1 .6 .8 .6\""));
+    let c = e.clips("pad")[0].clone();
+    assert_eq!(c.swing.map(|s| s.v), Some(58.0));
+    assert_eq!(c.accent.iter().map(|a| a.v).collect::<Vec<_>>(), vec![1.0, 0.6, 0.8, 0.6]);
+    let line = e.run("clip pad").join("\n");
+    assert!(line.contains("swing 58"), "{line}");
+    assert!(line.contains("accent 1 0.6 0.8 0.6"), "{line}");
+
+    e.run("clip set pad 1 swing=66.7 accent=\"1, .5\"");
+    let c = e.clips("pad")[0].clone();
+    assert_eq!(c.swing.map(|s| s.v), Some(66.7));
+    assert_eq!(c.accent.len(), 2);
+
+    e.run("clip set pad 1 swing=none accent=none");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.swing.is_none() && c.accent.is_empty());
+    let line = e.run("clip pad").join("\n");
+    assert!(!line.contains("swing") && !line.contains("accent"), "{line}");
+
+    e.fails("clip set pad 1 swing=49", "swing= is a percent from 50");
+    e.fails("clip set pad 1 swing=81", "swing= is a percent from 50");
+    e.fails("clip set pad 1 accent=\"1 x\"", "accent= is a list");
+    e.fails("clip set pad 1 accent=\"1 3\"", "accent= is a list");
+    e.fails("clip set pad 1 accent=\"\"", "accent= is a list");
+    e.fails("clip kick 3-4 hit swing=60", "swing is for note clips");
+    e.fails("clip kick 3-4 hit accent=\"1 .5\"", "accent is for note clips");
+    e.fails("clip kick 3-4 hit key=\"E major\"", "key is for note clips");
+}
+
+#[test]
+fn track_swing_and_accent_commands() {
+    let mut e = T::new("track_feel").basic(8);
+    e.run("track set pad swing=62 accent=\"1 .7\"");
+    let t = e.song().track("pad").unwrap().clone();
+    assert_eq!(t.swing.map(|s| s.v), Some(62.0));
+    assert_eq!(t.accent.len(), 2);
+    let line = e.run("track").join("\n");
+    assert!(line.contains("swing 62") && line.contains("accent 1 0.7"), "{line}");
+    e.fails("track set pad swing=90", "swing= is a percent from 50");
+    e.run("track set pad swing=none accent=none");
+    let t = e.song().track("pad").unwrap().clone();
+    assert!(t.swing.is_none() && t.accent.is_empty());
+    assert!(!e.run("track").join("\n").contains("swing"));
+}
+
+#[test]
+fn a_clip_beats_its_track() {
+    let mut e = T::new("clip_over_track").basic(8);
+    e.run("track set pad swing=62 accent=\"1 .5\"");
+    e.run(&format!("clip pad 1-2 bass notes \"{EIGHT}\""));
+    let s = e.song();
+    let feel = s.clip_feel(&s.clips_on("pad")[0].1.clone());
+    assert_eq!((feel.swing, feel.accent), (62.0, vec![1.0, 0.5]));
+
+    e.run("clip set pad 1 swing=50 accent=\"1\"");
+    let s = e.song();
+    let feel = s.clip_feel(&s.clips_on("pad")[0].1.clone());
+    assert_eq!((feel.swing, feel.accent.clone()), (50.0, vec![1.0]));
+    assert!(feel.is_plain());
+}
+
+#[test]
+fn feel_and_key_round_trip_through_the_song_file() {
+    let mut e = T::new("feel_file").basic(8);
+    e.run("track set pad swing=62 accent=\"1 .7\"");
+    e.run("section a 1-4 key=\"E major\" b 5-8");
+    e.run(&format!("clip pad 1-2 bass notes \"{EIGHT}\" swing=66.7 accent=\"1 .5\" key=\"A minor\""));
+    let s = e.song();
+    let text = s.dumps();
+    let back = Song::loads(&text, None).unwrap();
+    assert_eq!(back.dumps(), text);
+    let c = back.clips_on("pad")[0].1.clone();
+    assert_eq!(c.swing.map(|x| x.v), Some(66.7));
+    assert_eq!(c.accent.len(), 2);
+    assert_eq!(c.key, "A minor");
+    let t = back.track("pad").unwrap();
+    assert_eq!(t.swing.map(|x| x.v), Some(62.0));
+    assert_eq!(t.accent.len(), 2);
+    assert_eq!(back.info.sections[0].key, "E major");
+    assert_eq!(back.info.sections[1].key, "");
+}
+
+#[test]
+fn songs_without_feel_or_keys_stay_as_they_were() {
+    let mut e = T::new("feel_old").basic(8);
+    e.run("section a 1-4");
+    e.run(&format!("clip pad 1-2 bass notes \"{EIGHT}\""));
+    let text = e.song().dumps();
+    assert!(!text.contains("swing") && !text.contains("accent"), "{text}");
+    assert_eq!(text.matches("key = ").count(), 1, "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    let s = e.song();
+    assert_eq!(s.clip_note_stamp(&s.clips_on("pad")[0].1.clone()), "");
+}
+
+#[test]
+fn bad_values_in_a_song_file_are_refused() {
+    let mut e = T::new("feel_bad").basic(8);
+    e.run(&format!("clip pad 1-2 bass notes \"{EIGHT}\" swing=60"));
+    let text = e.song().dumps();
+    assert!(Song::loads(&text.replace("swing = 60", "swing = 95"), None).is_err());
+    assert!(Song::loads(&text.replace("swing = 60", "swing = 60\nkey = \"H minor\""), None).is_err());
+}
+
+#[test]
+fn a_roll_edit_keeps_the_steps_swing_counts() {
+    let mut e = T::new("feel_roll").basic(8);
+    // every note is on an 8th, in a bar of 16 cells: swing counts 16ths here
+    e.run("clip pad 1-1 bass notes \"1 . 3 . 5 . 1' . 1 . 3 . 5 . 1' .\" swing=60");
+    e.run("roll pad 1 remove 1");
+    let text = e.clips("pad")[0].notes.clone().unwrap();
+    assert_eq!(text.split_whitespace().count(), 16, "{text}");
+    // without swing or accents the text is written as short as it goes, as before
+    e.run("clip pad 3-3 bass notes \"1 . 3 . 5 . 1' . 1 . 3 . 5 . 1' .\"");
+    e.run("roll pad 3 remove 1");
+    let text = e.clips("pad")[1].notes.clone().unwrap();
+    assert_eq!(text.split_whitespace().count(), 8, "{text}");
+}
+
+#[test]
+fn a_split_keeps_the_steps_swing_counts() {
+    let mut e = T::new("feel_split").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 - 3 - 5 - 1' - 1 - 3 - 5 - 1' - | 1 - 3 - 5 - 1' - 1 - 3 - 5 - 1' -\" swing=60");
+    e.run("clip split pad 2");
+    let pads = e.clips("pad");
+    assert_eq!(pads.len(), 2);
+    let text = pads[1].notes.clone().unwrap();
+    assert_eq!(text.split_whitespace().count(), 16, "{text}");
+    assert_eq!(pads[1].swing.map(|s| s.v), Some(60.0));
+}
+
+#[test]
+fn one_shot_pattern_takes_swing() {
+    let mut e = T::new("pattern_swing").basic(8);
+    e.run("pattern kick 1-1 hit \"x x x x\" swing=60");
+    let beats: Vec<f64> = e.clips("kick").iter().map(|c| c.beat.v).collect();
+    let want = [1.0, 2.2, 3.0, 4.2];
+    assert_eq!(beats.len(), 4, "{beats:?}");
+    for (b, w) in beats.iter().zip(want) {
+        assert!((b - w).abs() < 1e-6, "{beats:?}");
+    }
+    // sixteen cells swing sixteenths: the same percent moves them half as far
+    e.run("pattern kick 2-2 hit \"x x x x x x x x x x x x x x x x\" swing=60");
+    let beats: Vec<f64> = e.clips("kick").iter().filter(|c| c.bars[0] == 2).map(|c| c.beat.v).collect();
+    assert!((beats[1] - 1.3).abs() < 1e-6 && (beats[2] - 1.5).abs() < 1e-6, "{beats:?}");
+    // 50 is what no swing= gives
+    e.run("pattern kick 3-3 hit \"x x x x\" swing=50");
+    e.run("pattern kick 4-4 hit \"x x x x\"");
+    let at = |bar: i64| e.clips("kick").iter().filter(|c| c.bars[0] == bar).map(|c| (c.beat.v, c.beats.map(|b| b.v))).collect::<Vec<_>>();
+    assert_eq!(at(3), at(4));
+    e.fails("pattern kick 5-5 hit \"x x x x\" swing=49", "swing= is a percent from 50");
+}
+
+// ------------------------------------------------------------------ a key on a section or clip
+
+#[test]
+fn section_key_commands() {
+    let mut e = T::new("section_key").basic(8);
+    let out = e.run("section a 1-4 key=\"E major\" b 5-8").join("\n");
+    assert!(out.contains("a 1-4 key E major"), "{out}");
+    assert_eq!(e.song().info.sections[0].key, "E major");
+    assert_eq!(e.song().info.sections[1].key, "");
+
+    e.run("section b key=\"A minor\"");
+    assert_eq!(e.song().info.sections[1].key, "A minor");
+    // moving a section keeps its key
+    e.run("section a 1-3");
+    assert_eq!(e.song().info.sections[0].key, "E major");
+    e.run("section a key=none");
+    assert_eq!(e.song().info.sections[0].key, "");
+
+    e.fails("section nope key=\"E major\"", "no section");
+    e.fails("section a key=\"H minor\"", "write a root and a mode");
+    e.fails("section a", "give pairs of <name> <bars>");
+}
+
+#[test]
+fn key_precedence_clip_then_section_then_song() {
+    let mut e = T::new("key_order").basic(8);
+    e.run("section a 1-4 key=\"E major\" b 5-8");
+    e.run(&format!("clip pad 1-1 bass notes \"{EIGHT}\""));
+    e.run(&format!("clip pad 2-2 bass notes \"{EIGHT}\" key=\"A minor\""));
+    e.run(&format!("clip pad 5-5 bass notes \"{EIGHT}\""));
+    let s = e.song();
+    let keys: Vec<String> = s.clips_on("pad").iter().map(|(_, c)| s.clip_key(c).to_string()).collect();
+    assert_eq!(keys, vec!["E major", "A minor", "C minor"]);
+    let line = e.run("clip pad").join("\n");
+    assert!(line.contains("key A minor"), "{line}");
+    let line = e.run("roll pad 1").join("\n");
+    assert!(line.contains("E major"), "{line}");
+
+    e.run("clip set pad 2 key=none");
+    let s = e.song();
+    assert_eq!(s.clip_key(&s.clips_on("pad")[1].1.clone()), "E major");
+    e.fails("clip set pad 2 key=\"H minor\"", "write a root and a mode");
+}
+
+#[test]
+fn changing_a_section_key_reads_its_clips_again() {
+    let mut e = T::new("key_again").basic(8);
+    e.run("section a 1-4");
+    e.run(&format!("clip pad 1-1 bass notes \"{EIGHT}\""));
+    let before = e.clips("pad")[0].notes.clone();
+    let s = e.song();
+    assert_eq!(s.clip_key(&s.clips_on("pad")[0].1.clone()), "C minor");
+    e.run("section a key=\"E major\"");
+    let s = e.song();
+    assert_eq!(s.clip_key(&s.clips_on("pad")[0].1.clone()), "E major");
+    assert_ne!(s.clip_note_stamp(&s.clips_on("pad")[0].1.clone()), "");
+    assert_eq!(e.clips("pad")[0].notes, before);
+    e.run("section a key=none");
+    let s = e.song();
+    assert_eq!(s.clip_key(&s.clips_on("pad")[0].1.clone()), "C minor");
+    assert_eq!(s.clip_note_stamp(&s.clips_on("pad")[0].1.clone()), "");
+}
+
+#[test]
+fn a_split_across_sections_keeps_the_key_it_played_in() {
+    let mut e = T::new("key_split").basic(8);
+    e.run("section a 1-2 key=\"E major\" b 3-8");
+    e.run("clip pad 1-4 bass notes \"1 . . . | 3 . . . | 5 . . . | 1 . . .\"");
+    e.run("clip split pad 3");
+    let s = e.song();
+    let keys: Vec<String> = s.clips_on("pad").iter().map(|(_, c)| s.clip_key(c).to_string()).collect();
+    assert_eq!(keys, vec!["E major", "E major"]);
+    // the first part still follows its section: only the part that left it is pinned
+    assert_eq!(s.clips_on("pad")[0].1.key, "");
+    assert_eq!(s.clips_on("pad")[1].1.key, "E major");
+}
+
+#[test]
+fn a_frozen_track_refuses_new_swing_and_a_new_section_key() {
+    let mut e = T::new("freeze_feel").basic(4);
+    e.run("section a 1-4");
+    e.run("clip pad 1-1 bass notes \"1 3 5 1'\"");
+    e.run("track freeze pad");
+    e.fails("track set pad swing=60", "pad is frozen");
+    e.fails("track set pad accent=\"1 .5\"", "pad is frozen");
+    e.fails("section a key=\"E major\"", "pad is frozen");
+    e.run("track unfreeze pad");
+    e.run("section a key=\"E major\"");
+    e.run("track set pad swing=60");
+}
