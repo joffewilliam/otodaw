@@ -351,6 +351,64 @@ pub fn make_plugins() -> Box<dyn Plugins> {
     }
 }
 
+/// One word cut from a vocal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordTake {
+    pub id: String,
+    pub source: String,
+    /// As transcribed.
+    pub text: String,
+    /// Where the cut starts in the source, in seconds.
+    pub time: f64,
+    pub length: f64,
+    pub confidence: f64,
+    /// The measured pitch as a MIDI number with cents, or None when it has no clear pitch.
+    pub pitch: Option<f64>,
+    /// Both edges fall in quiet audio.
+    pub clean: bool,
+}
+
+/// One source in the word bank.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordSource {
+    pub name: String,
+    /// queued, downloading, separating, transcribing, cutting, ready or failed.
+    pub status: String,
+    pub words: usize,
+    /// Why it failed, in a few words.
+    pub error: String,
+}
+
+/// The word bank's audio and Python side (`editor/songrender/src/words`), for the `words` command.
+pub trait WordBank {
+    /// Queue a file, a folder or a YouTube link for background work; never waits for it. `raw`
+    /// skips separating the vocals. One line per source.
+    fn add(&mut self, target: &str, raw: bool) -> SR<Vec<String>>;
+    fn remove(&mut self, source: &str) -> SR<()>;
+    fn sources(&mut self) -> SR<Vec<WordSource>>;
+    /// Every word of the ready sources (one source's, when named).
+    fn takes(&mut self, source: Option<&str>) -> SR<Vec<WordTake>>;
+    /// The take's audio file.
+    fn wav(&mut self, take: &WordTake) -> SR<std::path::PathBuf>;
+}
+
+type MakeWordBank = fn(&Path) -> Box<dyn WordBank>;
+static WORD_BANK: std::sync::OnceLock<MakeWordBank> = std::sync::OnceLock::new();
+
+/// Set once at start by a program with the audio side. `make` gets the tools folder.
+pub fn set_word_bank(make: MakeWordBank) {
+    let _ = WORD_BANK.set(make);
+}
+
+/// The word bank exists only where its Python folder does, in a program that can run it.
+pub fn word_bank_on(tools: &Path) -> bool {
+    WORD_BANK.get().is_some() && tools.join("word_bank_venv").is_dir()
+}
+
+pub fn make_word_bank(tools: &Path) -> Option<Box<dyn WordBank>> {
+    WORD_BANK.get().map(|f| f(tools))
+}
+
 impl Backends {
     pub fn none() -> Backends {
         Backends { samples: Box::new(NoAudio), render: Box::new(NoAudio), library: Box::new(NoAudio) }

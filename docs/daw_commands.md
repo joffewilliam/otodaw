@@ -703,6 +703,35 @@ The table above has the syntax. Use these when the song calls for them.
   `p` for stereo hat patterns and `t` for tuned drum fills. A hit with no `t` plays the sample at its
   own pitch.
 
+<!-- word-bank -->
+## Word bank
+
+`words` is there only on machines set up for it. It cuts vocals into one playable file per word,
+so you can write new lines from those words and place them in a song.
+
+1. `words add "<file, folder or YouTube link>"` queues sources. Add `raw` to skip separating the
+   vocals. The work runs in the background, one source at a time.
+2. `words` lists each source and its status: queued, downloading, separating, transcribing,
+   cutting, ready or failed. Only ready sources have words.
+3. `words vocab` lists every word and its number of takes. `words vocab b` lists the words that
+   start with b. Add `source=<s>` for one source.
+4. Write lines using only listed words.
+5. `words place <track> <bar[:beat]> "<line>" [step=1/8] [source=<s>] [tune] [seed=<n>]` puts one
+   word per step on a track as ordinary audio clips, in one undo step.
+
+In a line, `-` is a rest and `word#3` picks take 3. Repeats of a word use different takes, the
+same way every time; `seed=` picks another order. If a word doesn't exist, nothing changes and the
+error names it with close matches.
+
+`tune` moves each word with a clear pitch to the nearest note in the song's key and leaves the
+rest alone. A line longer than the song runs on, makes the song longer, and reports where it
+ended.
+
+`words find <word>` lists a word's takes, best first, with id, source, time, length, pitch and
+confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
+`words remove <source>` deletes a source.
+<!-- /word-bank -->
+
 ## Working with the user in the editor
 
 The user edits the same song in the editor while you work (docs/editor.md, part 4).

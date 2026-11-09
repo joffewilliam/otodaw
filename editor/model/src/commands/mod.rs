@@ -26,6 +26,7 @@ mod repeats;
 mod copychange;
 mod warp;
 mod steps;
+mod words;
 pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
@@ -817,7 +818,7 @@ impl Session {
         if toks.is_empty() {
             return Ok(vec![]);
         }
-        let cmd = lookup(&toks[0]);
+        let cmd = lookup(&toks[0]).or_else(|| words::command(&self.env, toks));
         let mut locked = false;
         let res: Result<Vec<String>, String> = (|| {
             if !self.dry {
@@ -913,7 +914,7 @@ impl Session {
     ///
     /// An agent's batch often names one of its other tools by mistake, so that error says so.
     pub fn run_inner(&mut self, toks: &[String]) -> Result<Vec<String>, String> {
-        let Some(cmd) = lookup(&toks[0]) else {
+        let Some(cmd) = lookup(&toks[0]).or_else(|| words::command(&self.env, toks)) else {
             let name = py::lower(&toks[0]);
             if AGENT_TOOLS.contains(&name.as_str()) {
                 return Err(format!("{name} is its own tool, not a command for a batch. Call it by itself."));
