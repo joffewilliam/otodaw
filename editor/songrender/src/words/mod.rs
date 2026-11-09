@@ -207,6 +207,31 @@ fn name_of(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
+/// Stop this program's standard handles passing to programs it starts. Windows gives a child every
+/// inheritable handle, even with its own output sent elsewhere, so whoever reads this program's
+/// output through a pipe would otherwise wait for the whole queue to finish. Programs that are
+/// meant to share them still can: Rust makes its own inheritable copy for those.
+#[cfg(windows)]
+fn keep_standard_handles() {
+    use std::ffi::c_void;
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    // STD_INPUT_HANDLE, STD_OUTPUT_HANDLE and STD_ERROR_HANDLE
+    for which in [-10i32, -11, -12] {
+        // SAFETY: both calls only read or set a flag on a handle this process owns; a missing
+        // standard handle comes back null or invalid and is skipped.
+        unsafe {
+            let handle = GetStdHandle(which as u32);
+            if !handle.is_null() && handle as isize != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
 /// Start `<this program> --word-bank-worker <bank> <tools>`: no window, below normal
 /// priority, and no pipe shared with whoever ran this command.
 fn spawn_worker(bank: &Path, tools: &Path) -> Result<(), String> {
@@ -218,6 +243,7 @@ fn spawn_worker(bank: &Path, tools: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        keep_standard_handles();
         c.creation_flags(CREATE_NO_WINDOW_BELOW_NORMAL);
     }
     c.spawn().map(|_| ()).map_err(|e| e.to_string())

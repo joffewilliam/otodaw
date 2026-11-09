@@ -563,7 +563,7 @@ mod tests {
 
     #[test]
     fn words_tune_moves_to_the_nearest_note_in_the_key() {
-        // C major: C# (61) is out of the key; 60.8 is nearest D? no: 60 is 0.8 away, 62 is 1.2
+        // C major has no C#: 60.8 is nearer C, 61.4 is nearer D
         assert_eq!(tune_shift(60.8, "C major").unwrap(), -0.8);
         assert_eq!(tune_shift(61.4, "C major").unwrap(), 0.6);
         // already on a note

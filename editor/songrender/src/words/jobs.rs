@@ -94,10 +94,14 @@ fn done(st: &Value, stage: &str) -> bool {
 
 fn set_state(dir: &Path, st: &mut Value, state: &str) -> Result<(), String> {
     st["state"] = json!(state);
+    st["started"] = json!(super::now_ms());
     write_status(dir, st)
 }
 
 fn finish_stage(dir: &Path, st: &mut Value, stage: &str) -> Result<(), String> {
+    if let Some(t) = st["started"].as_u64() {
+        st["seconds"][stage] = json!((super::now_ms().saturating_sub(t) as f64 / 100.0).round() / 10.0);
+    }
     match st["done"].as_array_mut() {
         Some(a) => a.push(json!(stage)),
         None => st["done"] = json!([stage]),
@@ -327,6 +331,8 @@ mod tests {
         assert_eq!((s.status.as_str(), s.words), ("ready", 2));
         let d = bank.root.join("song_one");
         assert!(d.join("words").join("w00001.wav").is_file() && d.join("vocals.wav").is_file());
+        let st = read_status(&d);
+        assert!(st["seconds"]["separating"].is_f64() && st["seconds"]["cutting"].is_f64(), "{st}");
         assert!(!d.join("no_vocals.wav").exists(), "only the vocal stem is kept");
     }
 
