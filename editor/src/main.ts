@@ -16,6 +16,7 @@ import * as tl from "./playlist/timeline";
 import { quote, type Song } from "./playlist/model";
 import { samplesText } from "./status_model";
 import "./mixer/mixer";
+import "./history/panel";
 import "./rack/rack";
 import "./recording/record";
 import "./options/panel";

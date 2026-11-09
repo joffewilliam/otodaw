@@ -3699,6 +3699,10 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in take.iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.numbered(&s.redo_dir(), cur.as_deref(), HISTORY_KEEP)?;
+        // the change keeps its name while it waits in the redo list
+        if let Some(r) = s.redo_list().last() {
+            move_label(f, r);
+        }
         // a pick's step: the offer opens again, and redo picks it again
         let side = pick_side(f);
         if side.exists() {
@@ -3746,6 +3750,9 @@ fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in red[red.len() - n..].iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.snapshot(cur.as_deref())?;
+        if let Some(h) = s.history().last() {
+            move_label(f, h);
+        }
         let side = pick_side(f);
         if side.exists() {
             swap_options(s, &side, &s.history_dir())?;

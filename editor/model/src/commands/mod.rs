@@ -20,10 +20,13 @@ mod autoclip;
 mod apply;
 mod consolidate;
 mod warp;
+mod steps;
 pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};
+pub use steps::{undo_list, StepLabel, UndoList, UndoStep};
+use steps::{move_label, prune_labels, read_label, write_label};
 
 use crate::changes::{self, ChangesLog};
 use crate::layout::{self, Layout};
@@ -683,6 +686,7 @@ impl Session {
             for old in &all[..all.len() - keep] {
                 let _ = std::fs::remove_file(old);
             }
+            prune_labels(d);
         }
         Ok(())
     }
@@ -714,6 +718,14 @@ impl Session {
         for f in newer.iter().skip(1) {
             std::fs::remove_file(f).map_err(|e| CmdError::Bad(e.to_string()))?;
         }
+        // the step is named after the group's first change, and says how many more it holds
+        if newer.len() > 1 {
+            if let Some(mut l) = read_label(&newer[0]) {
+                l.what = format!("{} and {} more", l.what, newer.len() - 1);
+                write_label(&newer[0], &l);
+            }
+            prune_labels(&self.history_dir());
+        }
         Ok(newer.len())
     }
     pub fn redo_dir(&self) -> PathBuf {
@@ -727,6 +739,7 @@ impl Session {
             let _ = std::fs::remove_file(f);
         }
         let _ = std::fs::remove_dir_all(picks_dir(&self.redo_dir()));
+        let _ = std::fs::remove_dir_all(steps::labels_dir(&self.redo_dir()));
     }
     /// Make the song file `text` (None: no file) and read it.
     pub(crate) fn restore(&mut self, text: Option<String>) -> CR<()> {
@@ -771,7 +784,7 @@ impl Session {
             self.restore(Some(text.to_string())).map_err(msg)?;
             self.stamp = file_stamp(&self.path);
             self.last_dump = None;
-            self.snapshot(before.as_deref()).map_err(msg)?;
+            self.snapshot_as(before.as_deref(), &join_tokens(what)).map_err(msg)?;
             self.clear_redo();
             let _ = self.record(what, old_song.as_ref());
             Ok(true)
@@ -961,7 +974,7 @@ impl Session {
                         return Err(usage(&e, false));
                     }
                 }
-                self.snapshot(before_text.as_deref()).map_err(|e| match e {
+                self.snapshot_as(before_text.as_deref(), &join_tokens(toks)).map_err(|e| match e {
                     CmdError::Bad(m) | CmdError::Internal(m) => m,
                 })?;
                 self.clear_redo();
@@ -976,7 +989,7 @@ impl Session {
                         // that is the current song, or none); the step keeps the options file
                         if !snapped {
                             let cur = self.text.clone();
-                            self.snapshot(cur.as_deref()).map_err(|e| match e {
+                            self.snapshot_as(cur.as_deref(), &join_tokens(toks)).map_err(|e| match e {
                                 CmdError::Bad(m) | CmdError::Internal(m) => m,
                             })?;
                             self.clear_redo();

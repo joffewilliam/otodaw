@@ -338,6 +338,7 @@ const MENUS: Menu[] = [
       panelItem("&Piano roll", "view.piano", "piano"),
       panelItem("&Mixer", "view.mixer", "mixer"),
       panelItem("&Changes", undefined, "changes"),
+      panelItem("&Undo history", "view.history", "history"),
       panelItem("C&hat", undefined, "chat"),
       panelItem("&Sound options", undefined, "options"),
       "-",

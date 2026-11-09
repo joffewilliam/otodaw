@@ -2,7 +2,7 @@
 // hidden, and how big the bottom row and the right column are. No DOM and no imports, so the
 // tests run in plain Node (tests/layout.test.ts). src/layout.ts puts it on screen.
 
-export const PANELS = ["timeline", "piano", "changes", "chat", "options", "mixer", "rack", "browser"] as const;
+export const PANELS = ["timeline", "piano", "changes", "chat", "options", "mixer", "rack", "browser", "history"] as const;
 export type PanelId = (typeof PANELS)[number];
 
 /** Smallest panel, smallest main area, and the width of a divider, in CSS pixels. */
@@ -55,6 +55,7 @@ export const DEFAULT_HOME: Record<PanelId, Home> = {
   rack: { row: "bottom", i: 0, share: 0.35 },
   options: { row: "right", i: 1, share: 0.4 },
   browser: { row: "right", i: 0, share: 0.6 },
+  history: { row: "right", i: 2, share: 0.3 },
 };
 
 /** The bottom row height a panel needs to be usable when it is first shown in its default slot. */

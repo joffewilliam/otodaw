@@ -518,7 +518,7 @@ impl Worker {
                 }
                 match self.step(&mut c) {
                     true => current = Some(c),
-                    false => self.end(c),
+                    false => self.end(c, None),
                 }
                 continue;
             }
@@ -557,14 +557,14 @@ impl Worker {
                 // the window's edits run start to end, so a gesture is one undo step; an agent's
                 // batch keeps one step per command (a hand edit may land between its lines)
                 let key = (song.clone(), who.clone());
-                let gesture = who == USER;
+                // undo and redo are no gesture: `redo 3` puts three steps back into the history,
+                // and joining them would lose two
+                let moves = text.lines().any(|l| matches!(l.split_whitespace().next(), Some("undo" | "redo")));
+                let gesture = who == USER && !moves;
                 if let Some(mut c) = self.begin(song, who, &text, run, done) {
                     let mark = if gesture { self.sessions.get(&key).map(|s| s.history_mark()) } else { None };
                     while self.step(&mut c) {}
-                    self.end(c);
-                    if let (Some(mark), Some(s)) = (mark, self.sessions.get(&key)) {
-                        let _ = s.merge_history_since(mark);
-                    }
+                    self.end(c, mark);
                 }
             }
             Job::One { song, who, toks, reply } => {
@@ -673,12 +673,18 @@ plugins:
         more
     }
 
-    fn end(&mut self, c: Current) {
+    /// `gesture`: the history mark from before the batch, when the batch is one undo step. The
+    /// steps are joined before the caller is told the batch ended, so a read of the undo history
+    /// right after never sees the unjoined steps.
+    fn end(&mut self, c: Current, gesture: Option<u64>) {
         let Current { key, batch, run, done } = c;
         let (out, ok) = match self.sessions.get_mut(&key) {
             Some(s) => batch.finish(s),
             None => (batch.out().to_vec(), false),
         };
+        if let (Some(mark), Some(s)) = (gesture, self.sessions.get(&key)) {
+            let _ = s.merge_history_since(mark);
+        }
         run.with(|s| {
             s.out = out;
             s.ok = Some(ok);

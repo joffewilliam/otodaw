@@ -215,7 +215,12 @@ def snapshot(root: Path) -> dict[str, str]:
     out = {}
     for f in sorted(root.rglob("*")):
         rel = f.relative_to(root).as_posix()
-        if f.is_dir() or ".git" in f.relative_to(root).parts or rel == "settings.toml":
+        parts = f.relative_to(root).parts
+        if f.is_dir() or ".git" in parts or rel == "settings.toml":
+            continue
+        # the Rust side names its undo steps in .history/labels (docs/model.md, "Undo steps"); the
+        # Python twin keeps none, and the song and the steps themselves are compared as before
+        if ".history" in parts and "labels" in parts:
             continue
         data = f.read_bytes()
         if f.suffix in TEXT:

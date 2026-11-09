@@ -29,6 +29,7 @@ pub mod session;
 pub mod settings;
 pub mod song;
 pub mod spend;
+pub mod undo;
 pub mod versions;
 pub mod wav;
 pub mod worker;

@@ -471,6 +471,36 @@ and fails every audio call, for tools that only edit the song.
 memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the music venv, else
 `python`.
 
+## Undo steps and the block list
+
+**Step names.** Each undo snapshot in `.history` (and each file in `.history/redo`) can have a
+name: one line in `.history/labels/<number>.txt` (`.history/redo/labels/` for the redo list) with
+`who`, the time and the command line, separated by tabs. The folder has no dot in its name, so
+the step listing and `tools/music/daw` (`glob("*.*")`) don't see it, and the Python twin and the
+parity check are unaffected. A step with no name shows as "A change". A name belongs to the
+change: `undo` moves it to the redo list and `redo` moves it back, a new change drops the redo
+names, and a pruned step loses its name. A gesture merged with `merge_history_since` is named
+after its first command: `track add lead and 2 more`.
+
+`Session::undo_list()` (also `undo_list(history_dir)`) returns an `UndoList`: `steps`, oldest
+first, where step 0 is the oldest state kept and has no change before it, then the changes that
+`redo` can reach; and `current`, the state the song is in. `UndoList::line_to(n)` is the one
+command that takes the song from `current` to state `n`: `undo k`, `redo k`, or nothing when it is
+there already. It reaches the song that `undo 1` or `redo 1` repeated reaches, because `undo k`
+and `redo k` are those steps in a row. Code: `src/commands/steps.rs`. Tests:
+`tests/undo_steps.rs`.
+
+**Blocked plugins.** The `Plugins` seam has `blocked()`: the installed plugins the user blocked
+in Settings (`blocked_plugins`, a list of ids such as `vst3:<class id>` or `clap:<plugin id>`;
+`music_model::settings::blocked_plugins`). The default is an empty list. `list()` leaves them
+out, so the `plugins` command and `find plugin` don't show them, and `resolve` refuses one by
+name or id with `plugin '<name>' is blocked; the user can unblock it in Settings > Plugins`
+instead of "no plugin". The song file has no key for it. A song that uses a blocked plugin loads,
+and the renderer plays that track silent with the note `is blocked (blocked in Settings >
+Plugins); it plays silence` (`songrender::plugins`). The agent has no command and no tool that
+changes `blocked_plugins` or `plugin_folders`. Tests: `tests/plugin_block.rs`,
+`songrender/tests/plugin_block.rs`.
+
 ## Tests
 
 `cargo test -p music-model` runs 89 tests (count of 2026-11-07):
@@ -486,6 +516,8 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
   marks writing back byte for byte, and `pan=` / `fine=` (set, add, the list, errors, undo,
   split).
 - `tests/plugins.rs` (9): the plugin commands and the plugin parts of the song file.
+- `tests/plugin_block.rs` (2): `plugins` leaves out a blocked plugin, and adding one is refused.
+- `tests/undo_steps.rs` (8): step names, authors, the position, and going to a step.
 - `tests/builtin.rs` (4): the built-in instruments: `track set ... instrument=synth|drums|sampler`,
   presets, values, pads, samples, automation, undo and redo, errors, and the song file checks.
 - `tests/layer_arp.rs` (6): `track layer` and `track arp`: every form, the errors, undo and redo,
@@ -502,7 +534,9 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 `tools/music/daw/parity/parity.py` runs the same command scripts through `daw.py` and `daw-rs`
 on two scratch folders that start the same (a `songs/` git repository, `projects/`, `reports/`
-and a settings file), then compares them.
+and a settings file), then compares them. The file comparison leaves out the undo step names
+(`.history/labels/`, `.history/redo/labels/`): only the Rust side writes them, and the snapshots
+and the song are still compared.
 
 **Rust is the reference.** New commands are added to the Rust model only. The Python command
 code (`daw/commands.py`) is frozen and will retire; `song.py` and the Python renderer stay and
