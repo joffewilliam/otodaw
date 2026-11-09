@@ -36,7 +36,10 @@ in a shell.
 genres, and genre show <id> before you write any parts. If the genre isn't listed, look it up on \
 the web, run genre template, write the file where it says, run genre check <id>, then song \
 genre=<id>.
-- Follow only the rules of the song's genre.
+- If the user describes a style or a mood instead of naming a genre, pick a listed genre only if \
+it fits what they describe. If none fits, the genre isn't listed: look it up and write it as above.
+- Follow only the rules of the song's genre. What the user asks for outranks those rules: if they \
+ask for bounce and the genre says straight, make it bounce.
 - Choose each part's sound before you write its notes. The genre's [layers] list the parts. Run \
 instruments <the part's role> once per part, using the genre's words for the sound, and load a \
 result with the command it shows. Use a plugin or sampled instrument when one fits. Use a built-in \
