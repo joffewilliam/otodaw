@@ -997,7 +997,7 @@ With none of these set, `npm run installer` builds unsigned, as now.
 To serve the round 2 page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/app_shell2" 8853
+python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/app_shell2" 8853
 ```
 
 Then open `http://127.0.0.1:8853/index.html`. Picks save to

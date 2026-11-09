@@ -10,25 +10,25 @@ sections = [
 ]
 
 [samples.kick_bar]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Kick 2 [2024-04-15 094352].aif"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Kick 2 [2024-04-15 094352].aif"
 edits = [
   "trim 0 4b",
 ]
 
 [samples.clap]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Clap 1 [2024-04-19 095845].aif"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Clap 1 [2024-04-19 095845].aif"
 edits = []
 
 [samples.hats]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Hats [2024-04-19 101606].aif"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Hats [2024-04-19 101606].aif"
 edits = []
 
 [samples.choir]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Choir [2024-04-19 101219].aif"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Choir [2024-04-19 101219].aif"
 edits = []
 
 [samples.fxbed]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/FX 2 [2024-04-19 101130].aif"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/FX 2 [2024-04-19 101130].aif"
 edits = []
 
 [samples.bass]
@@ -39,7 +39,7 @@ edits = [
 ]
 
 [samples.sub]
-from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Freeze/Freeze Sub [2024-04-19 100010].wav"
+from = "D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Freeze/Freeze Sub [2024-04-19 100010].wav"
 edits = [
   "trim 0 2.9s",
   "fade out 30ms",

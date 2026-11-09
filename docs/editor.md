@@ -1756,7 +1756,7 @@ None.
 To serve the mockup page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/editor" 8838
+python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/editor" 8838
 ```
 
 Then open `http://127.0.0.1:8838/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.

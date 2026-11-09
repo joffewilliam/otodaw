@@ -30,7 +30,7 @@ from paths import LIBS  # noqa: E402
 
 SR = 48000
 PRE, POST = int(0.2 * SR), 3 * SR
-DRUMS = [Path(r"D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Kick 2 [2024-04-15 094352].aif"),
+DRUMS = [Path(r"D:/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Kick 2 [2024-04-15 094352].aif"),
          LIBS / "edmprod" / "edm_starter" / "1. Samples" / "1. Drums" / "big kick.wav"]
 
 # (spec, label) per effect: default first, then extremes that push level, tail and distortion
