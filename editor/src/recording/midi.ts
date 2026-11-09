@@ -23,6 +23,7 @@ const importBtn = el("recmidiimport") as HTMLButtonElement;
 let tracks: MidiTrack[] = [];
 let state: MidiState | null = null;
 let say: (text: string) => void = () => {};
+let said = "";
 
 export function onMessage(f: (text: string) => void) {
   say = f;
@@ -100,7 +101,11 @@ export async function refreshMidi() {
       return row;
     }),
   );
-  if (state.message) say(state.message);
+  // once per message: a message the user has closed doesn't come back
+  if (state.message !== said) {
+    said = state.message;
+    if (said) say(said);
+  }
 }
 
 /// The keyboard plays the picked track when it can.

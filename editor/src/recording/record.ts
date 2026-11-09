@@ -1,13 +1,15 @@
 // The Record button and the recording panel (docs/editor.md, "Recording"). The panel picks the
 // track, its input and channels, monitoring, the metronome, count-in, loop and punch bars and a
-// latency offset. Record (R) starts a take, Record again or Space stops it, Esc cancels it. The
-// app adds a finished take to the song through the hand-edit command path (src-tauri/src/record.rs).
+// latency offset. Record (R) starts a take, Record again or Space stops it and keeps it, Esc closes
+// the panel or, with the panel closed, cancels the take. A song with no track ready gets one: the
+// app adds a finished take to the song, and the track if it is new, through the hand-edit command
+// path as one undo step (src-tauri/src/record.rs).
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editor, showError } from "../shell";
 import { midiState, onMessage, openMidi, refreshMidi, trackChangedMidi, usesMidi } from "./midi";
-import { barAt, channelOptions, meterLevel, readPicks, startArgs, type Panel, type Pick } from "./model";
+import { barAt, channelOptions, escapeAction, meterLevel, readPicks, recordTarget, startArgs, type Panel, type Pick } from "./model";
 import { commandFor } from "../shortcuts";
 
 type Device = { name: string; default: boolean; channels: number; rate: number };
@@ -16,7 +18,7 @@ type Status = {
   latency_frames: number; input_latency: number; output_latency: number; round_trip: number | null; manual: number; peak: number; lost: boolean;
 };
 type RecState = { status: Status; device: string | null; channels: string; monitor: boolean; metronome: boolean; message: string };
-type Track = { name: string; kind: string };
+type Track = { name: string; kind?: string; instrument?: string };
 
 const el = (id: string) => document.getElementById(id)!;
 const SR = 48000;
@@ -39,33 +41,51 @@ const latEl = el("reclat");
 const meterEl = el("recmeter");
 const msgEl = el("recmsg");
 const cancelBtn = el("reccancel") as HTMLButtonElement;
+const closeBtn = el("recclose") as HTMLButtonElement;
 
 let devices: Device[] = [];
 let state: RecState | null = null;
 let picks: Record<string, Pick> = {};
 let songName = "";
 let bpm = 120;
+let lastMessage = "";
+let starting = false;
 
 const picksKey = () => `rec.inputs.${songName}`;
 const savePicks = () => localStorage.setItem(picksKey(), JSON.stringify(picks));
 
+/// What the panel says. A closed panel says nothing, also when a failure arrives after it closed.
 function setMessage(text: string) {
-  msgEl.textContent = text;
-  msgEl.hidden = !text;
+  const shown = box.hidden ? "" : text;
+  msgEl.textContent = shown;
+  msgEl.hidden = !shown;
 }
 
+/// A message from the recording thread, once. With the panel closed it goes to the status line.
+function tell(text: string) {
+  if (text === lastMessage) return;
+  lastMessage = text;
+  if (!text) return;
+  if (box.hidden) showError(text);
+  else setMessage(text);
+}
+
+/// Fill the Track list and select the track Record will use.
 async function loadSong() {
-  const s = (await invoke("song")) as { song: { song?: { name: string; bpm?: number }; tracks?: Track[] } | null };
+  const s = (await invoke("song")) as { song: { song?: { name: string; bpm?: number }; tracks?: Track[]; clips?: { track: string }[] } | null };
   const name = s.song?.song?.name ?? "";
   bpm = s.song?.song?.bpm || 120;
   if (name !== songName) {
     songName = name;
     picks = readPicks(localStorage.getItem(picksKey()));
   }
-  const plain = (s.song?.tracks ?? []).filter((t) => t.kind === "track" || !t.kind).map((t) => t.name);
-  const cur = trackSel.value || localStorage.getItem(`rec.track.${songName}`) || "";
-  trackSel.replaceChildren(...plain.map((n) => new Option(n, n)));
-  if (plain.includes(cur)) trackSel.value = cur;
+  const tracks = s.song?.tracks ?? [];
+  const plain = tracks.filter((t) => t.kind === "track" || !t.kind).map((t) => t.name);
+  const picked = localStorage.getItem(`rec.track.${songName}`) ?? "";
+  const target = recordTarget(tracks, s.song?.clips ?? [], picked, midiState()?.status.input ?? null);
+  const names = target.create ? [target.track, ...plain] : plain;
+  trackSel.replaceChildren(...names.map((n) => new Option(n, n)));
+  trackSel.value = target.track;
 }
 
 async function loadDevices() {
@@ -85,26 +105,36 @@ function fillChannels(device: string, want: string) {
   chanSel.value = opts.includes(want) ? want : opts[0];
 }
 
-/// Open the input the track uses (its last pick, or the default input on channel 1).
-async function useInput(device: string, channels: string) {
+/// Open the input the track uses (its last pick, or the default input on channel 1). Null, or
+/// what went wrong.
+async function useInput(device: string, channels: string): Promise<string | null> {
+  let problem: string | null = null;
   try {
     await invoke("rec_input", { device: device || null, channels });
     setMessage("");
   } catch (e) {
-    setMessage(String(e));
+    problem = String(e);
+    setMessage(problem);
   }
   await refresh();
+  return problem;
 }
 
-async function trackChanged() {
+/// Show the picks of the track in the Track list and open its input.
+async function useTrack(): Promise<string | null> {
   const t = trackSel.value;
-  localStorage.setItem(`rec.track.${songName}`, t);
   await trackChangedMidi();
-  if (usesMidi(t)) return;
+  if (usesMidi(t)) return null;
   const p = picks[t] ?? { device: null, channels: "1" };
   inputSel.value = p.device ?? "";
   fillChannels(inputSel.value, p.channels);
-  await useInput(inputSel.value, chanSel.value);
+  return useInput(inputSel.value, chanSel.value);
+}
+
+/// The user picked a track in the panel.
+async function trackChanged() {
+  localStorage.setItem(`rec.track.${songName}`, trackSel.value);
+  await useTrack();
 }
 
 async function inputChanged() {
@@ -138,7 +168,7 @@ async function refresh() {
   const midi = midiState()?.status.recording ?? false;
   recBtn.classList.toggle("on", st.recording || midi);
   cancelBtn.disabled = !st.recording && !midi;
-  for (const c of [trackSel, inputSel, chanSel, countSel, loopChk, loopIn, punchChk, punchIn]) c.disabled = st.recording;
+  for (const c of [trackSel, inputSel, chanSel, countSel, loopChk, loopIn, punchChk, punchIn]) c.disabled = st.recording || midi;
   monChk.checked = state.monitor;
   metChk.checked = state.metronome;
   if (st.input) {
@@ -148,11 +178,31 @@ async function refresh() {
     latEl.textContent = "No input";
   }
   meterEl.style.width = `${Math.round(meterLevel(st.peak) * 100)}%`;
-  if (state.message) setMessage(state.message);
+  tell(state.message);
+}
+
+/// Something stopped a take from starting: say so in the panel, which has the input picks.
+async function problem(text: string) {
+  if (box.hidden) {
+    box.hidden = false;
+    await fillPanel();
+  }
+  setMessage(text);
 }
 
 async function record() {
-  if (!editor.songName()) return;
+  if (!editor.songName() || starting) return;
+  starting = true;
+  try {
+    await startOrStop();
+  } catch (e) {
+    await problem(String(e));
+  } finally {
+    starting = false;
+  }
+}
+
+async function startOrStop() {
   await refresh();
   if (midiState()?.status.recording) {
     await invoke("midi_stop").catch((e) => showError(String(e)));
@@ -164,26 +214,30 @@ async function record() {
     await refresh();
     return;
   }
-  if (!trackSel.options.length) await loadSong();
-  const midi = usesMidi(trackSel.value);
-  if (!midi && !state?.status.input) {
-    if (!devices.length) await loadDevices();
-    await trackChanged();
+  await loadSong();
+  const track = trackSel.value;
+  localStorage.setItem(`rec.track.${songName}`, track);
+  await trackChangedMidi();
+  const midi = usesMidi(track);
+  if (!midi) {
+    picks[track] ??= { device: null, channels: "1" };
+    savePicks();
+    const open = state?.status.input && !state.status.lost && (state.device ?? null) === picks[track].device && state.channels === picks[track].channels;
+    if (!open) {
+      if (!devices.length) await loadDevices();
+      const failed = await useTrack();
+      if (failed) return void (await problem(failed));
+    }
   }
   const pos = ((await invoke("state")) as { pos?: number }).pos ?? 0;
   (window as unknown as { __recPos?: number }).__recPos = pos;
   const a = startArgs(panel());
-  if (!a.ok) {
-    box.hidden = false;
-    setMessage(a.error);
-    return;
-  }
+  if (!a.ok) return void (await problem(a.error));
   try {
     await invoke(midi ? "midi_start" : "rec_start", a.args);
     setMessage("");
   } catch (e) {
-    box.hidden = false;
-    setMessage(String(e));
+    await problem(String(e));
   }
   await refresh();
 }
@@ -193,20 +247,35 @@ async function cancel() {
   await refresh();
 }
 
-async function openPanel() {
-  box.hidden = !box.hidden;
-  if (box.hidden) return;
+/// Load the panel's lists. It opens the input the track uses when none is open.
+async function fillPanel() {
+  await refreshMidi();
   await Promise.all([loadSong(), loadDevices()]);
   await openMidi();
   await refresh();
   if (state?.device !== undefined) inputSel.value = state.device ?? "";
   fillChannels(inputSel.value, state?.channels ?? "1");
-  if (!state?.status.input && trackSel.value && !usesMidi(trackSel.value)) await trackChanged();
+  if (!state?.status.input && !state?.status.recording) await useTrack();
+}
+
+/// Close the panel and what it says. A take that is going goes on; the Record button shows it.
+function closePanel() {
+  box.hidden = true;
+  setMessage("");
+}
+
+async function togglePanel() {
+  if (!box.hidden) return closePanel();
+  box.hidden = false;
+  await fillPanel();
 }
 
 recBtn.addEventListener("click", () => void record());
-openBtn.addEventListener("click", () => void openPanel());
+openBtn.addEventListener("click", () => void togglePanel());
+closeBtn.addEventListener("click", closePanel);
 cancelBtn.addEventListener("click", () => void cancel());
+// a list that keeps the focus would keep R, Space and Esc from the app
+for (const s of box.querySelectorAll("select")) s.addEventListener("change", () => s.blur());
 trackSel.addEventListener("change", () => void trackChanged());
 inputSel.addEventListener("change", () => void inputChanged());
 chanSel.addEventListener("change", () => void inputChanged());
@@ -216,8 +285,16 @@ offsetIn.addEventListener("change", () => {
   const v = Number(offsetIn.value || 0);
   void invoke("rec_set", { offsetMs: v }).then(() => setMessage(""), (e) => setMessage(String(e)));
 });
-document.addEventListener("keydown", (e) => {
-  if (commandFor(e, "recording") === "recording.cancel" && (state?.status.recording || midiState()?.status.recording)) {
+const shown = (id: string) => !el(id).hidden;
+window.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented) return;
+  const blocked = shown("settings") || shown("wizard") || shown("dialog");
+  const recording = !!(state?.status.recording || midiState()?.status.recording);
+  // Esc always closes the panel, so it does not ask the shortcut table, which ignores a focused list
+  if (e.key === "Escape" && escapeAction({ panelOpen: !box.hidden, recording, blocked }) === "close") {
+    e.preventDefault();
+    closePanel();
+  } else if (commandFor(e, "recording") === "recording.cancel" && recording) {
     e.preventDefault();
     void cancel();
   }
@@ -227,5 +304,5 @@ setInterval(() => {
   if (!box.hidden || state?.status.recording || midiState()?.status.recording) void refresh();
 }, 100);
 
-onMessage(setMessage);
+onMessage((text) => (text && box.hidden ? showError(text) : setMessage(text)));
 editor.record = () => void record();
