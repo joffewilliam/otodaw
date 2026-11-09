@@ -1,7 +1,7 @@
 // The Export audio dialog's behaviour without a page: it keeps the state, starts the export,
 // polls the progress and cancels. The page (dialog.ts) draws the state; the tests give it a fake
 // `call` and timers (tests/export.test.ts).
-import { chosenRange, initial, problem, stemsFor, type Choices, type ExportInfo, type Progress, type Result, type State } from "./model.ts";
+import { chosenRange, initial, optionsFor, problem, stemsFor, type Choices, type ExportInfo, type Progress, type Result, type State } from "./model.ts";
 
 export type Deps = {
   /// Calls a Rust command (Tauri's invoke).
@@ -32,7 +32,8 @@ export class Export {
   set(patch: Partial<Choices>) {
     this.state.choices = { ...this.state.choices, ...patch };
     this.state.error = "";
-    kept = { format: this.state.choices.format, range: this.state.choices.range, stems: this.state.choices.stems };
+    const { format, range, stems, rate, dither, kbps } = this.state.choices;
+    kept = { format, range, stems, rate, dither, kbps };
   }
 
   /// Run the export with the choices. Resolves when it ended: finished, cancelled or failed.
@@ -59,6 +60,7 @@ export class Export {
         last: r.last,
         stems: stemsFor(s.choices),
         folder: s.choices.folder.trim(),
+        ...optionsFor(s.choices),
       })) as Result;
       this.end();
       if (out.cancelled) {

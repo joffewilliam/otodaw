@@ -13,31 +13,8 @@ use songrender::seam::RustRenderer;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Every sample is a 1 s decaying 100 Hz tone, quiet; root C2.
-struct Tone(Arc<Built>);
-
-impl Tone {
-    fn new() -> Tone {
-        let n = 48000;
-        let l: Vec<f32> = (0..n).map(|i| (0.1 * (-(i as f64) / 9000.0).exp() * (2.0 * std::f64::consts::PI * 100.0 * i as f64 / 48000.0).sin()) as f32).collect();
-        Tone(Arc::new(Built { data: Arc::new(AudioData::stereo(l.clone(), l)), slices: vec![] }))
-    }
-}
-
-impl SampleSource for Tone {
-    fn get(&mut self, _: &Song, _: &str) -> Result<Arc<Built>, String> {
-        Ok(self.0.clone())
-    }
-    fn root(&mut self, _: &Song, _: &str) -> Result<Option<f64>, String> {
-        Ok(Some(36.0))
-    }
-}
-
-impl KeySource for Tone {
-    fn chroma_key(&mut self, _: &Song, _: &str) -> Result<ChromaKey, String> {
-        Ok(ChromaKey { pc: Some(0), mode: "minor".into(), corr: 0.9 })
-    }
-}
+mod common;
+use common::*;
 
 /// A sample source whose file is not there.
 struct Missing;
@@ -55,119 +32,6 @@ impl KeySource for Missing {
     fn chroma_key(&mut self, _: &Song, _: &str) -> Result<ChromaKey, String> {
         Err("no".into())
     }
-}
-
-const SONG: &str = r#"
-[song]
-name = "t"
-genre = "riddim"
-bpm = 120.0
-key = "C minor"
-bars = 4
-sections = [{ name = "a", bars = [1, 2] }, { name = "drop", bars = [3, 4] }]
-
-[samples.k]
-from = "tone.wav"
-
-[[tracks]]
-name = "lead"
-group = "drums"
-
-[[tracks]]
-name = "late"
-group = "drums"
-
-[[tracks]]
-name = "drums"
-kind = "group"
-
-[[tracks]]
-name = "quiet"
-mute = true
-
-[[tracks]]
-name = "verb"
-kind = "return"
-
-[[clips]]
-track = "lead"
-bars = [1, 4]
-sample = "k"
-loop = true
-
-[[clips]]
-track = "late"
-bars = [3, 4]
-sample = "k"
-loop = true
-
-[[clips]]
-track = "quiet"
-bars = [1, 4]
-sample = "k"
-loop = true
-"#;
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
-}
-
-/// A scratch folder that goes when the test ends.
-struct Dir(PathBuf);
-
-impl std::ops::Deref for Dir {
-    type Target = PathBuf;
-    fn deref(&self) -> &PathBuf {
-        &self.0
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn scratch(name: &str) -> Dir {
-    let d = std::env::temp_dir().join(format!("songrender-export-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    Dir(d)
-}
-
-fn song() -> Song {
-    Song::loads(SONG, None).unwrap_or_else(|e| panic!("{e}"))
-}
-
-fn renderer() -> RustRenderer {
-    RustRenderer::new(&repo(), Box::new(Tone::new()))
-}
-
-fn spec(dir: &Path, format: Format, first: i64, last: i64, stems: Stems) -> ExportSpec {
-    ExportSpec { name: "t".into(), format, first, last, stems, dir: dir.to_path_buf() }
-}
-
-/// The direct render of the range the export must match.
-fn direct(first: i64, last: i64) -> Rendered {
-    render_song(&song(), &mut Tone::new(), &RenderConfig::new(&repo()), &RenderRequest { first, last, stems: true, master: true }).unwrap()
-}
-
-fn names(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    v.sort();
-    v
-}
-
-/// The fields of a WAV file's header: (format tag, channels, rate, bits per sample, data bytes).
-fn header(f: &Path) -> (u16, u16, u32, u16, u32) {
-    let b = std::fs::read(f).unwrap();
-    assert_eq!(&b[0..4], b"RIFF");
-    assert_eq!(&b[8..12], b"WAVE");
-    let at = b.windows(4).position(|w| w == b"fmt ").unwrap() + 8;
-    let u16_at = |i: usize| u16::from_le_bytes(b[i..i + 2].try_into().unwrap());
-    let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-    let d = b.windows(4).position(|w| w == b"data").unwrap() + 4;
-    (u16_at(at), u16_at(at + 2), u32_at(at + 4), u16_at(at + 14), u32_at(d))
 }
 
 fn run(dir: &Path, format: Format, first: i64, last: i64, stems: Stems) -> ExportReport {

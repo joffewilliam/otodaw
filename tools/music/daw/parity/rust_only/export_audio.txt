@@ -19,3 +19,11 @@ export flac 1 2
 export flac stems=all
 export
 help export
+export wav16 rate=44100 dither=off
+export mp3 kbps=192 rate=44.1
+export wav rate=22050
+export mp3 rate=96000
+export mp3 kbps=96
+export flac kbps=192
+export wav dither=tpdf
+export wav16 dither=high

@@ -6,7 +6,7 @@
 use crate::App;
 use editor_core::export::{ExportRun, Progress};
 use editor_core::project::Layout;
-use music_model::export::{ExportError, ExportSpec, Format, Stems};
+use music_model::export::{Dither, ExportError, ExportOptions, ExportSpec, Format, Stems};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -29,6 +29,7 @@ impl Drop for Running<'_> {
 
 fn format_of(s: &str) -> Result<Format, String> {
     match s {
+        "wav16" => Ok(Format::Wav16),
         "wav24" => Ok(Format::Wav24),
         "wav32f" => Ok(Format::Wav32f),
         "mp3" => Ok(Format::Mp3),
@@ -36,6 +37,14 @@ fn format_of(s: &str) -> Result<Format, String> {
         "ogg" => Ok(Format::Ogg),
         "midi" => Ok(Format::Midi),
         _ => Err(format!("Unknown format {s}.")),
+    }
+}
+
+fn dither_of(s: &str) -> Result<Dither, String> {
+    match s {
+        "off" => Ok(Dither::Off),
+        "tpdf" => Ok(Dither::Tpdf),
+        _ => Err(format!("Unknown dither {s}.")),
     }
 }
 
@@ -82,9 +91,9 @@ pub fn export_show(folder: String) -> Result<(), String> {
     crate::projects::open_target(&folder)
 }
 
-/// Run an export of the open song and wait for it. `format` is `wav24`, `wav32f`, `mp3`, `flac`, `ogg` or `midi` (the song's notes; stems are ignored);
+/// Run an export of the open song and wait for it. `format` is `wav16`, `wav24`, `wav32f`, `mp3`, `flac`, `ogg` or `midi` (the song's notes; stems are ignored);
 /// `stems` is `none`, `outputs` or `tracks`; `first` and `last` are the bars; `folder` is empty
-/// for the project's `renders\export`. Returns `{ cancelled: true }`, or the folder, the files,
+/// for the project's `renders\export`. `rate` (Hz), `dither` (`off` or `tpdf`) and `kbps` are left out for the format's default; one that doesn't fit the format is an error. Returns `{ cancelled: true }`, or the folder, the files,
 /// the figures and the problems count. Errors are plain sentences for the dialog.
 #[tauri::command]
 pub async fn export_audio(
@@ -95,8 +104,12 @@ pub async fn export_audio(
     last: i64,
     stems: String,
     folder: String,
+    rate: Option<u32>,
+    dither: Option<String>,
+    kbps: Option<u32>,
 ) -> Result<Value, String> {
     let (format, stems) = (format_of(&format)?, stems_of(&stems)?);
+    let options = ExportOptions { rate, dither: dither.as_deref().map(dither_of).transpose()?, kbps };
     let song = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
     let ss = app.sessions.clone().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let dir = if folder.trim().is_empty() {
@@ -114,7 +127,7 @@ pub async fn export_audio(
         *cur = Some(run.clone());
     }
     let _running = Running(&exports);
-    let spec = ExportSpec { name: String::new(), format, first, last, stems, dir };
+    let spec = ExportSpec { name: String::new(), format, first, last, stems, dir, options };
     match ss.export(&song, spec, run).await {
         Ok(r) => Ok(json!({
             "cancelled": false,

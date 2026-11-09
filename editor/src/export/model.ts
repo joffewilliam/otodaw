@@ -1,13 +1,14 @@
 // The Export audio dialog's choices, its states and its text (docs/app_shell.md, File > Export
 // audio...). No DOM and no Tauri here, so the tests run it as it is (tests/export.test.ts).
 
-export type FormatId = "wav24" | "wav32f" | "mp3" | "flac" | "ogg" | "midi";
+export type FormatId = "wav16" | "wav24" | "wav32f" | "mp3" | "flac" | "ogg" | "midi";
 export type StemsId = "none" | "outputs" | "tracks";
 
 export const FORMATS: { id: FormatId; label: string }[] = [
+  { id: "wav16", label: "WAV 16-bit" },
   { id: "wav24", label: "WAV 24-bit" },
   { id: "wav32f", label: "WAV 32-bit float" },
-  { id: "mp3", label: "MP3 320 kbps" },
+  { id: "mp3", label: "MP3" },
   { id: "flac", label: "FLAC 24-bit" },
   { id: "ogg", label: "Ogg Vorbis" },
   { id: "midi", label: "MIDI file" },
@@ -18,6 +19,29 @@ export const STEMS: { id: StemsId; label: string }[] = [
   { id: "outputs", label: "Per output" },
   { id: "tracks", label: "Per track" },
 ];
+
+export type DitherId = "off" | "tpdf";
+
+/// The sample rates in Hz. The renderer works at 48 kHz; the others resample the mix.
+export const RATES: { id: number; label: string }[] = [
+  { id: 44100, label: "44.1 kHz" },
+  { id: 48000, label: "48 kHz" },
+  { id: 88200, label: "88.2 kHz" },
+  { id: 96000, label: "96 kHz" },
+];
+/// MPEG-1 Layer III holds only these two.
+const MP3_RATES = [44100, 48000];
+export const DITHERS: { id: DitherId; label: string }[] = [
+  { id: "tpdf", label: "TPDF" },
+  { id: "off", label: "Off" },
+];
+export const BITRATES: { id: number; label: string }[] = [128, 192, 256, 320].map((k) => ({ id: k, label: `${k} kbps` }));
+
+export const DEFAULT_RATE = 48000;
+export const DEFAULT_KBPS = 320;
+
+/// The rates a format can be written at: none for a MIDI file.
+export const ratesFor = (f: FormatId) => (f === "midi" ? [] : f === "mp3" ? RATES.filter((r) => MP3_RATES.includes(r.id)) : RATES);
 
 /// What the timeline knows: the song's length, its sections, and the part loop (in bars, 1 is
 /// the start of bar 1; the end is where the loop stops) or null while the loop is the whole song.
@@ -46,7 +70,27 @@ export function rangeChoices(info: ExportInfo): RangeChoice[] {
   return out;
 }
 
-export type Choices = { format: FormatId; range: string; stems: StemsId; folder: string };
+export type Choices = {
+  format: FormatId;
+  range: string;
+  stems: StemsId;
+  folder: string;
+  rate: number;
+  dither: DitherId;
+  kbps: number;
+};
+
+/// The rate that counts for the format: the chosen one when the format has it, else 48 kHz.
+export const rateFor = (c: Choices) => (ratesFor(c.format).some((r) => r.id === c.rate) ? c.rate : DEFAULT_RATE);
+
+/// The options the export command takes, only those that apply to the format.
+export function optionsFor(c: Choices): { rate?: number; dither?: DitherId; kbps?: number } {
+  const o: { rate?: number; dither?: DitherId; kbps?: number } = {};
+  if (c.format !== "midi") o.rate = rateFor(c);
+  if (c.format === "wav16") o.dither = c.dither;
+  if (c.format === "mp3") o.kbps = c.kbps;
+  return o;
+}
 
 export type Progress = { stage: string; done: number };
 
@@ -77,7 +121,15 @@ export function initial(info: ExportInfo, folder: string, kept: Partial<Choices>
   const range = kept.range && ranges.some((r) => r.id === kept.range) ? kept.range : "song";
   return {
     phase: "form",
-    choices: { format: kept.format ?? "wav24", range, stems: kept.stems ?? "none", folder },
+    choices: {
+      format: kept.format ?? "wav24",
+      range,
+      stems: kept.stems ?? "none",
+      folder,
+      rate: kept.rate ?? DEFAULT_RATE,
+      dither: kept.dither ?? "tpdf",
+      kbps: kept.kbps ?? DEFAULT_KBPS,
+    },
     ranges,
     progress: { stage: "Rendering", done: 0 },
     cancelling: false,
@@ -141,8 +193,14 @@ export function view(s: State): string {
   const c = s.choices;
   // a MIDI file has no stems
   const stems = c.format === "midi" ? "" : `<div class="row"><label for="xstems">Stems</label><select id="xstems">${options(STEMS, c.stems)}</select></div>`;
+  const row = (id: string, label: string, list: { id: string | number; label: string }[], on: string | number) =>
+    `<div class="row"><label for="${id}">${label}</label><select id="${id}">${options(list.map((o) => ({ id: String(o.id), label: o.label })), String(on))}</select></div>`;
+  const rates = ratesFor(c.format);
   return `<h3>Export audio</h3>`
     + `<div class="row"><label for="xformat">Format</label><select id="xformat">${options(FORMATS, c.format)}</select></div>`
+    + (rates.length ? row("xrate", "Sample rate", rates, rateFor(c)) : "")
+    + (c.format === "wav16" ? row("xdither", "Dither", DITHERS, c.dither) : "")
+    + (c.format === "mp3" ? row("xkbps", "Bit rate", BITRATES, c.kbps) : "")
     + `<div class="row"><label for="xrange">Range</label><select id="xrange">${options(s.ranges, c.range)}</select></div>`
     + stems
     + `<div class="row"><label for="xfolder">Folder</label><div class="pair"><input class="text" id="xfolder" value="${esc(c.folder)}" spellcheck="false" autocomplete="off"><button data-b="change">Change</button></div></div>`

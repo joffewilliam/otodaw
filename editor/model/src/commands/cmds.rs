@@ -456,10 +456,10 @@ fn or_dash(v: Option<&PyVal>) -> String {
 }
 
 /// `export midi <file> [<bars>]`: the song's notes as a Standard MIDI file.
-/// `export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=...]`: the song's audio.
+/// `export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=...] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]`: the song's audio.
 fn c_export(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.need()?;
-    const USAGE: &str = "export midi <file> [<bars>] | export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]";
+    const USAGE: &str = "export midi <file> [<bars>] | export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]";
     let Some(word) = a.first().map(|w| w.as_str()) else { return bad(USAGE) };
     if word != "midi" {
         return export_audio(s, word, &a[1..]);
@@ -500,22 +500,39 @@ fn c_export(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 /// `export <format> [<bars>] [folder=<dir>] [stems=...]`: render the song once and write the mix
 /// (and the stems) with the measure report, as File > Export audio does. The song stays as it is.
 fn export_audio(s: &mut Session, word: &str, a: &[String]) -> CR<Vec<String>> {
-    use crate::export::{ExportSpec, Format, NoCtl, Stems};
+    use crate::export::{Dither, ExportOptions, ExportSpec, Format, NoCtl, Stems};
     let format = match word {
+        "wav16" => Format::Wav16,
         "wav" => Format::Wav24,
         "wav32f" => Format::Wav32f,
         "mp3" => Format::Mp3,
         "flac" => Format::Flac,
         "ogg" => Format::Ogg,
-        _ => return bad(format!("export {word}: the formats are midi, wav, wav32f, mp3, flac and ogg")),
+        _ => return bad(format!("export {word}: the formats are midi, wav16, wav, wav32f, mp3, flac and ogg")),
     };
     let song = s.song.as_ref().unwrap();
     let (mut first, mut last) = (1, song.info.bars);
     let mut folder = None;
     let mut stems = Stems::None;
     let mut ranged = false;
+    let mut options = ExportOptions::default();
     for w in a {
-        if let Some(v) = w.strip_prefix("folder=") {
+        if let Some(v) = w.strip_prefix("rate=") {
+            let t = v.to_ascii_lowercase();
+            let t = t.trim_end_matches("hz").trim_end_matches('k');
+            let hz = t.parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0).map(|x| if x < 1000.0 { x * 1000.0 } else { x });
+            let Some(hz) = hz else { return bad("rate= is a number of Hz or kHz: 44100, 48000, 88200 or 96000 (44.1, 48, 88.2 or 96)") };
+            options.rate = Some(hz.round() as u32);
+        } else if let Some(v) = w.strip_prefix("dither=") {
+            options.dither = Some(match v {
+                "off" => Dither::Off,
+                "tpdf" => Dither::Tpdf,
+                _ => return bad("dither= is off or tpdf"),
+            });
+        } else if let Some(v) = w.strip_prefix("kbps=") {
+            let Ok(k) = v.parse::<u32>() else { return bad("kbps= is a number: 128, 192, 256 or 320") };
+            options.kbps = Some(k);
+        } else if let Some(v) = w.strip_prefix("folder=") {
             folder = Some(std::path::PathBuf::from(v));
         } else if let Some(v) = w.strip_prefix("stems=") {
             stems = match v {
@@ -529,11 +546,12 @@ fn export_audio(s: &mut Session, word: &str, a: &[String]) -> CR<Vec<String>> {
             (first, last) = (f, l);
             ranged = true;
         } else {
-            return bad(format!("export {word}: unexpected '{w}'; export {word} [<bars>] [folder=<dir>] [stems=none|outputs|tracks]"));
+            return bad(format!("export {word}: unexpected '{w}'; export {word} [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]"));
         }
     }
     let dir = folder.unwrap_or_else(|| s.layout().renders.join("export"));
-    let spec = ExportSpec { name: s.name.clone(), format, first, last, stems, dir };
+    options.resolve(format).map_err(|e| CmdError::Bad(format!("export {word}: {e}")))?;
+    let spec = ExportSpec { name: s.name.clone(), format, first, last, stems, dir, options };
     let be = s.backends.clone();
     let _ = s.plugins.borrow_mut().render_notes();
     let song = s.song.as_ref().unwrap();
@@ -4240,8 +4258,8 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("time", ["time delete <bar> to <bar>", "time insert <bar> bars=<n>", "time split <bar> to <bar>", "time clear <bar> to <bar>", "time clips <bar> to <bar>"],
         ["time delete 9 to 13", "time insert 9 bars=4", "time split 9 to 13", "time clear 9 to 13"],
         "Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. A tempo ramp keeps its start and end BPM: insert inside it stretches it; delete inside it or across its start shrinks it; delete across its end makes it end at the cut, at the tempo after the cut; delete all of it takes it out. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.", true, false, super::time::c_time),
-    cmd!("export", ["export midi <file> [<bars>]", "export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]"], ["export midi riddim.mid", "export midi C:/music/drop.mid 9-24", "export flac", "export ogg 9-24 stems=outputs"],
-        "Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav is 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars.", false, true, c_export),
+    cmd!("export", ["export midi <file> [<bars>]", "export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]"], ["export midi riddim.mid", "export midi C:/music/drop.mid 9-24", "export flac", "export ogg 9-24 stems=outputs", "export wav16 rate=44100", "export mp3 kbps=192"],
+        "Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav16 is 16-bit, wav 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars. rate=44100, 48000, 88200 or 96000 sets the sample rate (default 48000; the render is 48 kHz, so any other rate is the mix and each stem resampled; an MP3 is 44100 or 48000 only). dither=off or tpdf sets the noise added before the cut to 16 bits (wav16 only; default tpdf). kbps=128, 192, 256 or 320 sets the MP3 bit rate (mp3 only; default 320). With none of these the files are as before.", false, true, c_export),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),
