@@ -214,6 +214,152 @@ and buses. `PluginEntry::plugin_ref()` loads one.
 The built-in `internal:delay` test plugin has a `Delay` parameter (0 to 1024 frames). Changing
 it changes the plugin's latency while it plays.
 
+## Sound test
+
+The `instruments` search and the notes after its results come from a test of each sound: every
+preset of an instrument plugin, its default sound, and every sampled instrument. The test plays
+notes on the plugin in its own host process, offline at 48 kHz, and opens no window. The code is
+`editor/songrender/src/sound_test.rs` (the notes and what they measure, with no plugin in it) and
+the "sound test" part of `editor/songrender/src/plugins.rs` (the plugin, the kept results).
+
+**What one test does**, in order:
+
+1. Plays keys until one sounds. A sampled instrument's catalogue keys come first, then keys 60,
+   48, 72, 36, 84, 67 and 40, and every second try all 128 keys, so an instrument that plays
+   only a few keys is found. A sound that starts late is held for 2 s.
+2. Waits until the sound has ended (1 s under 1% of the loudest note), or resets the plugin
+   after 10 s. Every later note is played into quiet, so the tail of one note never counts as
+   the next.
+3. Holds one note for 3 s: the catalogue's test note, else key 60, else the first key heard.
+   Tone, attack, sustain, fade time, average pitch and noise come from this note. It also sets
+   what a key must do to count as playing. The key gets twice the time this note took to
+   become audible and 53 ms more, at least 160 ms. In that time it must reach 3% of the level
+   this note reached, and at least 0.001 of full scale.
+4. Finds the highest key that plays, from 127 down, four keys at a time and then one by one.
+5. Plays up to three more notes of 1 s on keys around the held one for the pitch.
+6. Finds the lowest key that plays, from 0 up.
+
+`low` and `high` are the lowest and highest keys that play. A sound whose tail never ends (a
+drone, an endless echo) can't have its notes told apart: its range is kept as 0 to 127 and its
+pitch is left open.
+
+Some sounds come up more slowly on some keys than on the held one (a slow pad on its low keys).
+Two checks keep those keys in the range. When keys that didn't count leave a sound behind, the
+search starts again from quiet with twice the time for a key. And the four keys just past each
+end of the range are held for 2 s: when they sound, the search runs again the same way.
+
+**Pitch.** Each of the up to four notes gets one of: one pitch, more than one pitch (a chord, or a
+pitch that steps as in an arpeggio or sequence), noise, or not clear. The result for the sound is
+conservative:
+
+| `pitch` | When | `off_semis`, `off_cents` |
+| --- | --- | --- |
+| `follows` | Every note has one pitch, the same distance from its key (within 0.35 semitones). | The distance: whole semitones, and cents from −50 to 50. |
+| `fixed` | Every note has the same pitch (a drum). | 0 |
+| `many` | At least two notes have more than one pitch and none has one. | 0 |
+| `none` | Every note is noise. | 0 |
+| `""` | Anything else: the notes disagree or aren't clear. | 0 |
+
+Patches that move on their own clock (a free-running LFO, a sequence) can give `""` in one test
+and a result in the next. They don't give a wrong result in the real-plugin tests.
+
+**Kept results** are in `<tools>/cache/sound_checks.json`, one entry per sound under
+`<plugin id>|<version>|preset:<name>` and under `<plugin id>|<version>|state:<hash of the state>`:
+
+| Entry | Means |
+| --- | --- |
+| `{"test": 2, "sounds": true, ...}` | Tested. The fields are those of `SoundFacts` in `editor/model/src/seams.rs`. |
+| `{"test": 2, "sounds": false, ...}` | Silent: broken audio, or no sound in three tests (`"tries": 3`). |
+| `{"test": 2, "not_loaded": n}` | No sound within the wait in `n` tests. Not a result: the sound is tested again. |
+| No `"test": 2` | A result of the test before this one. It counts as not tested and is replaced when the sound is tested. Nothing is deleted. |
+| `{"load_ms": n, "probed": true}` | Only the load time, measured for a render (see below). |
+
+**Not loaded and silent are different.** A test waits for the first sound: four times the
+slowest load among the plugin's kept results, at least 5 s and at most 15 s (15 s while fewer
+than five results are kept). A sound that stays quiet that long is kept as not loaded. The
+background tests try it again, each time with twice the wait, and after the third test without
+a sound it is kept as silent. The search doesn't wait again for a sound that is kept as not
+loaded.
+
+**The background tests** (`editor/core/src/sound_prep.rs`) run in the editor while it isn't
+playing, recording or running an agent turn. They start at launch, after a plugin scan, when
+kept results are dropped, and every 5 minutes while sounds wait to be tested again. When three
+sounds of one plugin in a row don't load, the rest of its sounds go to the end of the run, so
+the other plugins aren't held up; none are given up.
+
+**Commands:**
+
+| Command | Does |
+| --- | --- |
+| `plugins "<name>" test "<preset>" ...` | Tests those sounds now, whatever is kept, with the longest wait, and shows the result. |
+| `plugins "<name>" test` | Drops the plugin's kept results. The background tests then test all its sounds again. |
+
+Loading a preset that is kept as silent (`track set <t> instrument=plugin:... preset=`,
+`fx <t> set instrument preset=`) adds a line that says so.
+
+**In a render** a plugin still loading its samples plays silence, so the render waits for the
+kept load time of the sound. With none kept, a second copy of the plugin plays keys until one
+sounds, which takes the load time itself, and that time is kept. A render never runs a whole
+sound test.
+
+**Testing every sound again.** Results of the old test count as not tested, so the editor
+tests every sound again in the background the first time it runs with this test. To do it
+without the editor, close the editor and run:
+
+```
+cargo build -p music-plughost
+cargo test -p music-editor-core --test sound_tests_all -- --ignored --nocapture
+```
+
+It uses the editor's settings and writes the same file. A stopped run carries on where it
+stopped. `AGAIN=1` drops every kept result first. It prints each sound that failed, was silent
+or didn't load in time. On this PC it takes 9 minutes for Surge XT and sfizz, and about 20
+minutes with the BBC Symphony Orchestra (an estimate, see below).
+
+**Measured** on this PC on 2026-11-10, results kept in a scratch folder:
+
+| What | Before | Now |
+| --- | --- | --- |
+| A Surge XT preset that sounds | 0.28–0.42 s | 0.40–1.03 s, 0.64 s on average (31 presets) |
+| A Surge XT preset with no sound | 15.4 s, kept as silent | 5.4 s, then 10 s and 20 s in later runs, then kept as silent |
+| An sfizz instrument | 0.84–1.18 s | 1.0–2.4 s, 1.67 s on average; four with long tails 2.8–3.7 s |
+| An sfizz instrument on keys the old test didn't try | 16 s, kept as silent | 1.0–1.7 s, sounds |
+| Every sound of Surge XT and sfizz (610 and 43) | Not measured; about 7 minutes from the times above | 7.4 minutes for the first run (0.68 s a sound), 9.1 minutes with the two later runs for three presets that stayed silent (`Vocoder/Noise`, `Vocoder/Pop`, `Vocoder/Solo`, which need an audio input) |
+
+A test now plays about 16 s of audio for a synth: the first sound, then nine or more notes that
+each wait at least 1 s for quiet. The old test played fewer and shorter notes and didn't wait
+between them, which is why it counted notes that were the tail of the note before, missed keys,
+and measured no pitch. The time goes to what the result needs: the two edges of the range (128
+keys, four at a time), a held note of 3 s, and three more notes of 1 s for the pitch.
+
+Results with the real plugins (`songrender/tests/real_sound_test.rs`):
+
+| Sound | Result |
+| --- | --- |
+| sfizz `upright_piano`, `grand_piano`, `upright_bass`, `xylophone`, `glockenspiel` | The range is the catalogue's to the key: 9–121, 10–116, 16–71, 55–120, 67–120. `glockenspiel` is 30 cents sharp. |
+| sfizz `drumkit`, `swirly_cajon`, `swirly_cowbell`, `swirly_bongos`, `swirly_djembe`, `swirly_darbouka` | All sound, on their catalogue keys: 36–82, 35, 66, 69–71, 65, 70. The old test kept all six as silent. |
+| Surge XT `Basses/Attacky`, `Basses/FM Bass 1` | 24 semitones below the key, as their oscillator and scene octaves say. |
+| Surge XT `Leads/Cray`, `Leads/Resofest 1` | 12 semitones below the key. |
+| Surge XT `Brass/Buggy Brass`, `Polysynths/Ruler`, `Keys/EP 1` | On the key. |
+| Surge XT `Chords/Minor 7`, `Chords/Maj-Min Saw`, `Chords/Tek Stab`, `Sequences/Bell Seq` | More than one pitch on a key. `Chords/Tek Stab` and `Sequences/Bell Seq` are left open in some tests. |
+| Surge XT `Pads/Moody Statement` (audible after 0.07 s on key 60, later on low keys) | 0–127 in four tests. |
+
+In the run over every sound, 606 of Surge XT's 609 presets sound, and all 43 sfizz instruments.
+Surge XT plays every key: 598 presets have the range 0–127, and eight stop short at one end
+(`FX/Fry's Holophoner` 0–102, `Leads/Talky 1 MW` 0–107, `Keys/Circus 2` 0–120, `Keys/Circus 1`
+0–121, `Pads/Harmonic Sweep` 4–127, and three at 0–126). The pitch of the 606: 472 `follows`
+(198 on the key, 214 an octave below, 43 two octaves below, 13 an octave or two above, 4 on
+other intervals), 12 `many`, 5 `none`, 2 `fixed`, 115 left open.
+
+Surge XT's process sometimes ends as a preset loads: one or two of the 653 sounds failed that
+way in each of two earlier runs. The test now runs once more in a new process, and the last
+run had no failure.
+
+Six BBC Symphony Orchestra patches were tested: 1.0–2.1 s for each of the five that sound. The
+other 462 weren't timed. At 1.3 s a sound they take about 10 minutes, so about 20 minutes for
+all 1,121 sounds on this PC. A patch with no sound adds 5 s to the first run, then 10 s and
+20 s in later runs.
+
 ## Measured
 
 Measured on this PC on 2026-11-06, with tests built by the workspace test profile
@@ -290,6 +436,16 @@ The adapter's tests are in `editor/plugdev`:
 | `tests/internal.rs` | Notes, sample-accurate automation, value cache, plugin edits, delay compensation, latency change while playing, hang, crash, restart, state, control points and live expression events (built-in test plugins) | `cargo test -p music-plugdev --test internal` |
 | `tests/rt_alloc.rs` | No heap use on audio threads, crash, restart and expression events included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
 | `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host; Surge XT pitch bend and note tuning (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
+
+The sound test's tests:
+
+| Test file | Covers | Run |
+| --- | --- | --- |
+| Unit tests in `songrender/src/sound_test.rs` | Pitch, fade and noise of synthesized notes; the range, late loads, slow sounds, gaps, echoes and drones with a fake instrument | `cargo test -p music-songrender --lib sound_test` |
+| `songrender/tests/real_sound_test.rs` | Surge XT patches with a known pitch, the sampled drum instruments, sampled ranges against the catalogue, time per sound (all ignored; a scratch folder holds the results) | `cargo test -p music-songrender --test real_sound_test -- --ignored --test-threads 1 --nocapture` |
+| Unit tests in `core/src/sound_prep.rs` | The background tests: order, kept results, failures, sounds that didn't load, the pause while busy | `cargo test -p music-editor-core --lib sound_prep` |
+| `core/tests/sound_tests_all.rs` | Tests every installed sound without the editor (ignored; writes the real kept results) | `cargo test -p music-editor-core --test sound_tests_all -- --ignored --nocapture` |
+| `model/tests/plugins.rs` | `plugins "<name>" test` and the line for a silent preset | `cargo test -p music-model --test plugins` |
 
 The real-time tests in `plugdev/tests/internal.rs` run unpaced, so one late block would make
 the following blocks miss too. Tests that check behavior rather than timing use a 250 ms
