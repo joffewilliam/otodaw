@@ -520,6 +520,7 @@ that loads it. Replace `<track>` with the track's name:
 | `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
 | `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
 | `plugins "<name>" presets` | Every preset the search can see for a plugin. |
+| `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
 
 - Use a plugin or sampled instrument when one fits.
 - Use a built-in instrument only when nothing else fits, and say why in `done`.
@@ -535,6 +536,11 @@ that loads it. Replace `<track>` with the track's name:
   The note after each result says how it sounds: dark, warm or bright; whether a held note
   sustains or fades; how fast it starts; and the lowest and highest test notes that played. Pick
   from these. You don't need the user to choose a sound. Write notes inside the range it plays.
+- A preset that made no sound in the test says so when you load it: `this preset made no sound in
+  the sound test`. Pick another sound, or run `plugins "<name>" test "<preset>"` to test it again.
+  The test also shows the pitch against the key, such as `pitch 12 semitones below the key`,
+  `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or a
+  sequence). Write the notes that much higher or lower when a sound isn't on the key's pitch.
 - For one-shot drums and loops, `find` searches the sample library.
 
 ### Built-in instruments

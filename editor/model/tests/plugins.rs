@@ -71,10 +71,38 @@ impl Plugins for FakePlugins {
         match preset {
             "Init" => Ok(vec![1, 2, 3, 4]),
             "Bass" => Ok(vec![9, 8, 7, 6, 5]),
+            "Silent Bass" => Ok(vec![0, 0, 1]),
             o => Err(SeamError::User(format!("no preset '{o}'"))),
         }
     }
+    // the kept results: "Bass" and "Silent Bass" were tested, "Bass Copy" was not
+    fn kept_sound(&mut self, id: &str, preset: Option<&str>) -> Option<music_model::seams::SoundFacts> {
+        match preset {
+            Some("Bass") | Some("Silent Bass") => self.check_sound(id, preset).ok().flatten(),
+            _ => None,
+        }
+    }
+    fn test_sound(&mut self, id: &str, preset: Option<&str>) -> SR<Option<music_model::seams::SoundFacts>> {
+        let name = preset.unwrap_or("");
+        if !self.presets(id)?.iter().any(|p| p == name) {
+            return Err(SeamError::User(format!("no preset '{name}'")));
+        }
+        let mut f = self.check_sound(id, preset)?.unwrap();
+        match name {
+            "Bass" => (f.pitch, f.off_semis) = ("follows".into(), -12),
+            "Bass Copy" => (f.pitch, f.off_cents) = ("follows".into(), 30.2),
+            _ => {}
+        }
+        TESTED.lock().unwrap().push(name.to_string());
+        Ok(Some(f))
+    }
+    fn forget_sounds(&mut self, id: &str) -> SR<usize> {
+        Ok(if id == "vst3:BBBB0000" { 3 } else { 0 })
+    }
 }
+
+/// The presets `test_sound` was asked for.
+static TESTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 
 fn fake() -> Box<dyn Plugins> {
     Box::new(FakePlugins)
@@ -579,4 +607,40 @@ fn a_preset_loads_with_the_plugin_instrument() {
     assert!(!song.plugins[&key].state.is_empty());
     e.fails("track set pad instrument=plugin:\"Fake Synth\" preset=\"Nope\"", "no preset 'Nope'");
     assert!(e.s.need().unwrap().track("pad").unwrap().instrument.is_empty(), "a failed preset leaves the track alone");
+}
+
+const SILENT: &str = "  this preset made no sound in the sound test (plugins \"Fake Synth\" test \"Silent Bass\" tests it again)";
+
+#[test]
+fn a_preset_kept_as_silent_says_so_when_it_loads() {
+    let mut e = T::new("silent_preset");
+    // a preset that sounds, and one that was never tested, say nothing
+    let out = e.run("track set lead instrument=plugin:\"Fake Synth\" preset=\"Bass\"");
+    assert!(!out.iter().any(|l| l.contains("sound test")), "{out:?}");
+    let out = e.run("track set lead instrument=plugin:\"Fake Synth\"");
+    assert!(!out.iter().any(|l| l.contains("sound test")), "{out:?}");
+    let out = e.run("track set pad instrument=plugin:\"Fake Synth\" preset=\"Silent Bass\"");
+    let at = out.iter().position(|l| l.contains("preset \"Silent Bass\" loaded")).unwrap_or_else(|| panic!("{out:?}"));
+    assert_eq!(out[at + 1], SILENT, "{out:?}");
+    // the same when the preset is set on the instrument already there
+    let out = e.run("fx lead set instrument preset=\"Silent Bass\"");
+    let at = out.iter().position(|l| l.contains("preset \"Silent Bass\" loaded")).unwrap_or_else(|| panic!("{out:?}"));
+    assert_eq!(out[at + 1], SILENT, "{out:?}");
+    let out = e.run("fx lead set instrument preset=\"Bass\"");
+    assert!(!out.iter().any(|l| l.contains("sound test")), "{out:?}");
+}
+
+#[test]
+fn plugins_test_tests_a_preset_now_or_drops_the_kept_results() {
+    let mut e = T::new("sound_test");
+    assert_eq!(e.run("plugins \"Fake Synth\" test \"Bass\""), ["Fake Synth preset \"Bass\": dark, sustains, attack 5 ms, plays notes 36-84, pitch 12 semitones below the key"]);
+    // the name as preset= takes it, and several at once
+    let out = e.run("plugins \"Fake Synth\" test \"silent bass\" \"Bass Copy\"");
+    assert_eq!(out, ["Fake Synth preset \"Silent Bass\": no sound", "Fake Synth preset \"Bass Copy\": dark, sustains, attack 5 ms, plays notes 36-84, pitch follows the key, 30 cents sharp"]);
+    assert!(TESTED.lock().unwrap().contains(&"Silent Bass".to_string()));
+    e.fails("plugins \"Fake Synth\" test \"Nope\"", "no preset 'Nope'");
+    assert_eq!(e.run("plugins \"Fake Synth\" test"), ["Fake Synth: 3 kept test results dropped; its sounds are tested again in the background while the editor is open"]);
+    e.fails("plugins \"Fake Verb\" test", "is an effect");
+    let help = e.run("help plugins").join("\n");
+    assert!(help.contains("plugins <name or id> test [\"<preset>\" ...]"), "{help}");
 }
