@@ -566,7 +566,7 @@ fn instruments_lists_plugins_before_the_built_in_ones() {
     assert!(!out.iter().any(|l| l.contains("Silent Bass")), "a silent sound isn't offered: {out:?}");
     assert!(!out.iter().any(|l| l.contains("Bass Copy")), "the same audio isn't offered twice: {out:?}");
     assert!(out.iter().any(|l| l.contains("preset=\"Bass\" (dark, sustains, attack 5 ms, plays notes 36-84)")), "{out:?}");
-    e.fails("instruments the", "say what the part needs");
+    e.fails("instruments the", "describe the sound the part needs");
 }
 
 #[test]
