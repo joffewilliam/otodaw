@@ -240,8 +240,24 @@ pub fn preset_files(root: &Path, ext: &str) -> Vec<(String, PathBuf)> {
 }
 
 /// The sounds of a Spitfire plugin, from its library on disk: the vendor's presets (the `NKS`
-/// folder beside the patch folder), and with none of those every patch file.
-fn spitfire_library(plugin: &str) -> (Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>) {
+/// folder beside the patch folder), and with none of those every patch file. Read from disk at
+/// most once in ten seconds: a song with many tracks of the plugin asks once for each.
+fn spitfire_library(plugin: &str) -> SpitfireLibrary {
+    static KEPT: Mutex<Option<(String, std::time::Instant, SpitfireLibrary)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((name, at, library)) = kept.as_ref() {
+        if name == plugin && at.elapsed() < std::time::Duration::from_secs(10) {
+            return library.clone();
+        }
+    }
+    let library = std::sync::Arc::new(read_spitfire_library(plugin));
+    *kept = Some((plugin.to_string(), std::time::Instant::now(), library.clone()));
+    library
+}
+
+type SpitfireLibrary = std::sync::Arc<(Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>)>;
+
+fn read_spitfire_library(plugin: &str) -> (Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>) {
     let Ok(appdata) = std::env::var("APPDATA") else { return (vec![], vec![]) };
     let file = Path::new(&appdata).join("Spitfire Audio").join("Settings").join("Spitfire.properties");
     let (mut files, mut presets) = (vec![], vec![]);
@@ -596,9 +612,9 @@ mod imp {
     const CHECK_BLOCK: usize = 256;
     const CHECK_RATE: f64 = 48000.0;
 
-    fn spitfire_sounds(e: &PluginEntry) -> (Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>) {
+    fn spitfire_sounds(e: &PluginEntry) -> super::SpitfireLibrary {
         if e.vendor != "Spitfire Audio" || e.format != Format::Vst3 {
-            return (vec![], vec![]);
+            return Default::default();
         }
         super::spitfire_library(&e.name)
     }
@@ -891,9 +907,10 @@ mod imp {
         if is_sfizz(&e) {
             return Ok(sfz_instruments()?.into_iter().map(|x| (x.name, x.file)).collect());
         }
-        let (sounds, patches) = spitfire_sounds(&e);
+        let library = spitfire_sounds(&e);
+        let (sounds, patches) = &*library;
         if !sounds.is_empty() || !patches.is_empty() {
-            return Ok(sounds.into_iter().map(|x| x.preset).chain(patches.into_iter().map(|x| x.preset)).map(|n| (n, PathBuf::new())).collect());
+            return Ok(sounds.iter().map(|x| &x.preset).chain(patches.iter().map(|x| &x.preset)).map(|n| (n.clone(), PathBuf::new())).collect());
         }
         let mut out = vec![];
         if e.format == Format::Vst3 {
@@ -922,7 +939,8 @@ mod imp {
         if is_sfizz(&e) {
             return sfizz_preset(&e, name);
         }
-        let (sounds, patches) = spitfire_sounds(&e);
+        let library = spitfire_sounds(&e);
+        let (sounds, patches) = &*library;
         if !sounds.is_empty() || !patches.is_empty() {
             if let Some(hit) = sounds.iter().find(|x| x.preset.eq_ignore_ascii_case(name)) {
                 return hit.state(&spitfire_default(&e)?);
