@@ -192,6 +192,9 @@ fn noise_at(a: &[f32], rate: f64, n: usize) -> f64 {
 pub enum NotePitch {
     /// One clear pitch, as a MIDI number with a fraction.
     One(f64),
+    /// One pitch, at this number or an octave below it: the lower octave's own part is in the
+    /// sound, but weak. The other notes of the sound decide.
+    OneOrLower(f64),
     /// More than one pitch at once (a chord), or a pitch that steps (an arpeggio, a sequence).
     Many,
     /// Noise: no pitch.
@@ -321,10 +324,13 @@ fn cents(a: f64, b: f64) -> f64 {
     1200.0 * (a / b).log2()
 }
 
+/// The most samples a spectrum is made of (a third of a second).
+const SPECTRUM: usize = 16384;
+
 /// The strong peaks of `seg` between 20 Hz and 6 kHz, lowest first: the ones within 26 dB of the
 /// strongest (a Hann window's own side peaks are 31 dB down). Peaks within 60 cents are one.
 fn peaks(seg: &[f32], rate: f64) -> Vec<Peak> {
-    const N: usize = 16384;
+    const N: usize = SPECTRUM;
     let seg = &seg[..seg.len().min(N)];
     if seg.len() < 512 {
         return vec![];
@@ -360,14 +366,21 @@ fn peaks(seg: &[f32], rate: f64) -> Vec<Peak> {
     out
 }
 
-/// `hz` is a harmonic of `f0` (within 50 cents).
+/// `hz` is a harmonic of `f0`: within 50 cents of it, and for the high harmonics, which sit
+/// closer together than that, within a quarter of the way to the next one.
 fn harmonic_of(hz: f64, f0: f64) -> bool {
-    let n = (hz / f0).round();
-    n >= 1.0 && cents(hz, n * f0).abs() <= 50.0
+    let r = hz / f0;
+    let n = r.round();
+    n >= 1.0 && (r - n).abs() <= (0.03 * n).min(0.25)
 }
 
+/// A note's part of a spectrum counts as a note of its own from this share of the strongest peak
+/// (8 dB under it). A string that rings along with the note played is weaker than that.
+const NOTE: f64 = 0.4;
+
 /// The notes in a spectrum, from its strong peaks: the lowest peak is a note, the peaks that are
-/// its harmonics go, the lowest left is the next note, and so on.
+/// its harmonics go with it, the lowest left is the next note, and so on. A note is as strong as
+/// its strongest harmonic, and the weak ones don't count.
 fn notes_in(ps: &[Peak], noise: f64) -> NotePitch {
     if noise >= 0.5 {
         return NotePitch::None;
@@ -378,30 +391,34 @@ fn notes_in(ps: &[Peak], noise: f64) -> NotePitch {
         let has = |x: f64| rest.iter().any(|p| cents(p.hz, low.hz * x).abs() <= 50.0);
         // harmonics 2, 3, 4 and 5 of a note whose own pitch is missing
         let f0 = if has(1.5) && has(2.0) && has(2.5) { low.hz / 2.0 } else { low.hz };
+        let amp = rest.iter().filter(|p| harmonic_of(p.hz, f0)).fold(0f64, |m, p| m.max(p.amp));
         rest.retain(|p| !harmonic_of(p.hz, f0));
-        found.push(Peak { hz: f0, amp: low.amp });
-        if found.len() > 6 {
-            return NotePitch::Unclear;
+        if amp >= NOTE {
+            found.push(Peak { hz: f0, amp });
         }
     }
     match found.len() {
         0 => NotePitch::Unclear,
         1 => NotePitch::One(midi_of(found[0].hz)),
-        _ => {
+        2..=6 => {
             // a chord: every other note sits a whole number of semitones above the lowest
-            let mut notes = 0;
-            for p in &found[1..] {
+            let on_a_key = |p: &Peak| {
                 let semis = 12.0 * (p.hz / found[0].hz).log2();
-                let on_a_key = (semis - semis.round()).abs() <= 0.3 && (1.0..=24.0).contains(&semis.round());
-                if on_a_key && p.amp >= 0.1 {
-                    notes += 1;
-                } else if p.amp >= 0.25 {
-                    return NotePitch::Unclear;
-                }
-            }
-            if notes >= 1 { NotePitch::Many } else { NotePitch::Unclear }
+                (semis - semis.round()).abs() <= 0.3 && (1.0..=24.0).contains(&semis.round())
+            };
+            if found[1..].iter().all(on_a_key) { NotePitch::Many } else { NotePitch::Unclear }
         }
+        _ => NotePitch::Unclear,
     }
+}
+
+/// Up to `n` samples from the middle of `a[from..to]`: past a note's attack, which has more in it
+/// than the note.
+fn middle(a: &[f32], from: usize, to: usize, n: usize) -> &[f32] {
+    let to = to.min(a.len());
+    let from = from.min(to);
+    let start = from + (to - from).saturating_sub(n) / 2;
+    &a[start..(start + n).min(to)]
 }
 
 /// The pitch of one held note `a` (from its note-on).
@@ -448,38 +465,57 @@ pub fn note_pitch(a: &[f32], rate: f64) -> NotePitch {
         }
     }
     close(cur.take(), &mut plats);
-    // a pitch that steps: two or more jumps from one steady pitch straight to another. A jump of
-    // an octave, or an octave and a fifth, may be the measurement slipping to a harmonic.
+    let hz_of = |midi: f64| 440.0 * 2f64.powf((midi - 69.0) / 12.0);
+    // a pitch that steps: two or more jumps from one steady pitch straight to another. The new
+    // pitch must be new: when it was in the sound before the jump, or the two pitches are
+    // harmonics of one note, the measurement moved between the parts of one sound.
     let mut jumps = 0;
     for w in plats.windows(2) {
-        let d = (w[1].pitch() - w[0].pitch()).abs();
-        let slip = [12.0, 19.0, 24.0].iter().any(|s| (d - s).abs() <= 0.35);
+        let (from, to) = (w[0].pitch(), w[1].pitch());
         let between = (w[0].last + 1..w[1].first).filter(|i| voiced(*i).is_some()).count();
-        if w[0].flat() && w[1].flat() && d >= 0.8 && !slip && w[1].first - w[0].last <= 9 && between <= 2 {
-            jumps += 1;
+        if !(w[0].flat() && w[1].flat() && (to - from).abs() >= 0.8 && w[1].first - w[0].last <= 9 && between <= 2) {
+            continue;
         }
+        let ratio = 2f64.powf((to - from).abs() / 12.0);
+        if (2.0..=8.0).contains(&ratio.round()) && (ratio - ratio.round()).abs() <= 0.03 * ratio.round() {
+            continue;
+        }
+        // the sound before the jump, short of the frames that reach into the new pitch
+        let before = &a[w[0].first * HOP..(w[0].last * HOP + FRAME / 2).min(a.len())];
+        if peaks(before, rate).iter().any(|q| cents(q.hz, hz_of(to)).abs() <= 50.0) {
+            continue;
+        }
+        jumps += 1;
     }
     if jumps >= 2 {
         return NotePitch::Many;
     }
     let loud_frames: Vec<usize> = (0..n).filter(|i| loud(*i)).collect();
     let (first_loud, last_loud) = (loud_frames[0], *loud_frames.last().unwrap());
-    let noise_of = |seg: &[f32]| noise(seg, rate);
-    let best = plats.iter().max_by_key(|p| (p.vals.len(), p.first)).filter(|p| p.vals.len() >= 4 && p.vals.len() * 4 >= loud_frames.len());
+    // the steady pitch the note spends the most frames on, over all its stretches
+    let frames_at = |m: f64| plats.iter().filter(|q| (q.pitch() - m).abs() <= 0.5).map(|q| q.vals.len()).sum::<usize>();
+    let best = plats.iter().max_by_key(|p| (frames_at(p.pitch()), p.vals.len(), p.first)).filter(|p| frames_at(p.pitch()) >= 4 && frames_at(p.pitch()) * 4 >= loud_frames.len());
     if let Some(p) = best {
-        let seg = &a[p.first * HOP..(p.last * HOP + FRAME).min(a.len())];
+        let seg = middle(a, p.first * HOP, p.last * HOP + FRAME, SPECTRUM);
         let ps = peaks(seg, rate);
-        let f0 = 440.0 * 2f64.powf((p.pitch() - 69.0) / 12.0);
-        let has = |k: f64| ps.iter().any(|q| cents(q.hz, f0 * k).abs() <= 50.0);
-        // one note: its own pitch is there, or its harmonics 2 to 5 without a gap, and no strong
-        // peak sits between its harmonics
-        let alone = !ps.iter().any(|q| q.amp >= 0.2 && !harmonic_of(q.hz, f0));
-        if alone && (has(1.0) || (has(2.0) && has(3.0) && has(4.0) && has(5.0))) {
-            return NotePitch::One(p.pitch());
+        let (pitch, f0) = (p.pitch(), hz_of(p.pitch()));
+        let has = |f: f64| ps.iter().any(|q| cents(q.hz, f).abs() <= 50.0);
+        // a note at `f` is in the peaks: its own pitch, or its harmonics 2 to 5 without a gap
+        let there = |f: f64| has(f) || (has(2.0 * f) && has(3.0 * f) && has(4.0 * f) && has(5.0 * f));
+        // no strong peak sits between the harmonics of `f`
+        let alone = |f: f64| !ps.iter().any(|q| q.amp >= 0.2 && !harmonic_of(q.hz, f));
+        if alone(f0) && there(f0) {
+            // a weak part an octave below: the measurement can't tell which octave is heard
+            return if has(f0 / 2.0) { NotePitch::OneOrLower(pitch) } else { NotePitch::One(pitch) };
         }
-        return match notes_in(&ps, noise_of(seg)) {
+        if !alone(f0) && alone(f0 / 2.0) && there(f0 / 2.0) {
+            // strong parts halfway between the harmonics, and nowhere else: the sound repeats
+            // half as often, an octave lower
+            return NotePitch::One(pitch - 12.0);
+        }
+        return match notes_in(&ps, noise(seg, rate)) {
             // the peaks say one note, so the measured pitch stands
-            NotePitch::One(m) if (m - p.pitch()).abs() <= 0.5 => NotePitch::One(p.pitch()),
+            NotePitch::One(m) if (m - pitch).abs() <= 0.5 => NotePitch::One(pitch),
             NotePitch::One(_) => NotePitch::Unclear,
             other => other,
         };
@@ -488,7 +524,7 @@ pub fn note_pitch(a: &[f32], rate: f64) -> NotePitch {
     let (s0, s1) = (first_loud * HOP, (last_loud * HOP + FRAME).min(a.len()));
     let s0 = if s1 - s0 > (0.2 * rate) as usize { s0 + (0.03 * rate) as usize } else { s0 };
     let seg = &a[s0..s1];
-    notes_in(&peaks(seg, rate), noise_of(seg))
+    notes_in(&peaks(seg, rate), noise(seg, rate))
 }
 
 /// How the pitch heard relates to the key played (`SoundFacts::pitch`, `off_semis`, `off_cents`).
@@ -506,7 +542,7 @@ pub struct Pitch {
 pub fn classify(notes: &[(u8, NotePitch)]) -> Pitch {
     let open = Pitch { kind: "", off_semis: 0, off_cents: 0.0 };
     let count = |f: fn(&NotePitch) -> bool| notes.iter().filter(|n| f(&n.1)).count();
-    let (one, many, none) = (count(|p| matches!(p, NotePitch::One(_))), count(|p| matches!(p, NotePitch::Many)), count(|p| matches!(p, NotePitch::None)));
+    let (one, many, none) = (count(|p| matches!(p, NotePitch::One(_) | NotePitch::OneOrLower(_))), count(|p| matches!(p, NotePitch::Many)), count(|p| matches!(p, NotePitch::None)));
     if notes.is_empty() {
         return open;
     }
@@ -520,15 +556,31 @@ pub fn classify(notes: &[(u8, NotePitch)]) -> Pitch {
     if one != notes.len() || hi - lo < 3 {
         return open;
     }
-    let heard: Vec<f64> = notes.iter().map(|n| if let NotePitch::One(m) = n.1 { m } else { 0.0 }).collect();
-    let offs: Vec<f64> = notes.iter().zip(&heard).map(|(n, m)| m - n.0 as f64).collect();
-    let mean = offs.iter().sum::<f64>() / offs.len() as f64;
-    if offs.iter().all(|o| (o - mean).abs() <= 0.35) {
-        let semis = mean.round();
-        return Pitch { kind: "follows", off_semis: semis as i64, off_cents: ((mean - semis) * 1000.0).round() / 10.0 };
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    // `of(key, pitch)` is what must agree between the notes. The notes sure of their octave say
+    // where it lies; a note that isn't takes the octave nearer to them, or its upper one when no
+    // note is sure.
+    let agreed = |of: fn(f64, f64) -> f64| -> Option<f64> {
+        let sure: Vec<f64> = notes.iter().filter_map(|n| if let NotePitch::One(m) = n.1 { Some(of(n.0 as f64, m)) } else { None }).collect();
+        let vals: Vec<f64> = notes
+            .iter()
+            .map(|n| match n.1 {
+                NotePitch::OneOrLower(m) if !sure.is_empty() => {
+                    let (up, down, at) = (of(n.0 as f64, m), of(n.0 as f64, m - 12.0), mean(&sure));
+                    if (down - at).abs() < (up - at).abs() { down } else { up }
+                }
+                NotePitch::One(m) | NotePitch::OneOrLower(m) => of(n.0 as f64, m),
+                _ => 0.0,
+            })
+            .collect();
+        let at = mean(&vals);
+        vals.iter().all(|v| (v - at).abs() <= 0.35).then_some(at)
+    };
+    if let Some(off) = agreed(|key, m| m - key) {
+        let semis = off.round();
+        return Pitch { kind: "follows", off_semis: semis as i64, off_cents: ((off - semis) * 1000.0).round() / 10.0 };
     }
-    let centre = heard.iter().sum::<f64>() / heard.len() as f64;
-    if heard.iter().all(|m| (m - centre).abs() <= 0.35) {
+    if agreed(|_, m| m).is_some() {
         return Pitch { kind: "fixed", ..open };
     }
     open
@@ -635,13 +687,17 @@ fn round_keys(opt: &Options, round: usize) -> Vec<u8> {
 }
 
 /// Play notes until one sounds: instruments load their samples in the background. None when
-/// nothing sounded within `opt.limit` (at least two tries are made, so every key is tried once).
+/// nothing sounded within `opt.limit`. Every key is tried once, however short the limit is.
 pub fn first_sound(p: &mut dyn Player, opt: &Options) -> Result<Option<First>, String> {
     let t0 = Instant::now();
     let mut round = 0;
     loop {
         let keys = round_keys(opt, round);
         for k in &keys {
+            // once every key has had its try, the limit ends the search at once
+            if round >= 2 && t0.elapsed() >= opt.limit {
+                return Ok(None);
+            }
             let mut a = p.play(&[*k], &[], LISTEN)?;
             a.extend(p.play(&[], &[*k], 10)?);
             let peak = top(&a);
@@ -672,12 +728,16 @@ struct Notes<'a> {
     /// The level of the first note heard, and of the loudest so far.
     first: f32,
     loudest: f32,
+    /// Blocks a key gets to start sounding.
     listen: usize,
+    /// The last note's tail has ended, so what the next note measures is its own. Once a tail
+    /// doesn't end, even after a reset, no later note is measured against the ones before it.
+    quiet: bool,
 }
 
 impl Notes<'_> {
-    /// Run until the last note's tail has ended. False when it never did, even after a reset.
-    fn settle(&mut self) -> Result<bool, String> {
+    /// Run until the last note's tail has ended (`quiet`): first on its own, then after a reset.
+    fn settle(&mut self) -> Result<(), String> {
         let level = AUDIBLE.max(ENDED * self.loudest);
         for (cap, reset) in [(TAIL_CAP, false), (375 + QUIET, true)] {
             if reset {
@@ -688,18 +748,20 @@ impl Notes<'_> {
                 if top(&self.p.play(&[], &[], 1)?) < level {
                     quiet += 1;
                     if quiet >= QUIET {
-                        return Ok(true);
+                        self.quiet = true;
+                        return Ok(());
                     }
                 } else {
                     quiet = 0;
                 }
             }
         }
-        Ok(false)
+        self.quiet = false;
+        Ok(())
     }
 
     /// Whether any of `keys` plays: pressed together, the output rises over the level a key must
-    /// reach and over three times what was there before.
+    /// reach and over three times what was there before. Asked only while `quiet`.
     fn plays(&mut self, keys: &[u8]) -> Result<bool, String> {
         let before = top(&self.p.play(&[], &[], 2)?);
         let level = AUDIBLE.max(PLAYS * self.first).max(3.0 * before);
@@ -716,15 +778,16 @@ impl Notes<'_> {
         Ok(hit)
     }
 
-    /// The first key that plays, going through `keys` in order, a few at a time. Leaves the
-    /// instrument quiet.
+    /// The first key that plays, going through `keys` in order, a few at a time. When the tail of
+    /// the keys pressed together doesn't end, the first of them stands for the one that plays:
+    /// at most three keys off.
     fn first_playing(&mut self, keys: &[u8]) -> Result<Option<u8>, String> {
         for group in keys.chunks(GROUP) {
             if !self.plays(group)? {
                 continue;
             }
             self.settle()?;
-            if group.len() == 1 {
+            if group.len() == 1 || !self.quiet {
                 return Ok(Some(group[0]));
             }
             for k in group {
@@ -733,78 +796,101 @@ impl Notes<'_> {
                     return Ok(Some(*k));
                 }
             }
+            return Ok(Some(group[0]));
         }
         Ok(None)
     }
 
     /// Hold `key` for `blocks` blocks: its audio from the note-on, or None when the key doesn't
-    /// play. Leaves the instrument quiet; the flag is false when its tail never ended.
-    fn hold(&mut self, key: u8, blocks: usize) -> Result<(Option<Vec<f32>>, bool), String> {
+    /// play. Then the tail gets its time to end.
+    fn hold(&mut self, key: u8, blocks: usize) -> Result<Option<Vec<f32>>, String> {
         let level = AUDIBLE.max(PLAYS * self.first);
         let listen = self.listen.min(blocks);
         let mut a = self.p.play(&[key], &[], listen)?;
-        if top(&a) <= level && !a.iter().any(|x| !x.is_finite()) {
+        // over a tail that didn't end, a key can't be heard not to play
+        if self.quiet && top(&a) <= level && !a.iter().any(|x| !x.is_finite()) {
             self.p.play(&[], &[key], 4)?;
-            return Ok((None, true));
+            return Ok(None);
         }
         a.extend(self.p.play(&[], &[], blocks - listen)?);
         self.p.play(&[], &[key], 1)?;
         self.loudest = self.loudest.max(top(&a));
-        let quiet = self.settle()?;
-        Ok((Some(a), quiet))
+        if self.quiet {
+            self.settle()?;
+        }
+        Ok(Some(a))
     }
 }
 
 /// Test one sound: its first sound, the highest key that plays, a held note, the notes for the
 /// pitch, then the lowest key that plays. The lowest keys come last because some sample players
 /// switch articulation on them.
+///
+/// A sound whose tail never ends (a drone, an endless echo) can't have its notes told apart:
+/// its range is kept as every key, 0 to 127, and its pitch is left open.
 pub fn run(p: &mut dyn Player, opt: &Options) -> Result<Outcome, String> {
     let Some(first) = first_sound(p, opt)? else { return Ok(Outcome::NotLoaded) };
-    let mut t = Notes { p, first: first.peak, loudest: first.peak, listen: first.listen };
+    let mut t = Notes { p, first: first.peak, loudest: first.peak, listen: first.listen, quiet: false };
     t.settle()?;
-    let down: Vec<u8> = (0..128u8).rev().collect();
-    // a sound that was heard once and never again is not a sound to keep
-    let Some(high) = t.first_playing(&down)? else { return Ok(Outcome::NotLoaded) };
+    let high = if t.quiet {
+        let down: Vec<u8> = (0..128u8).rev().collect();
+        // a sound that was heard once and never again is not a sound to keep
+        let Some(k) = t.first_playing(&down)? else { return Ok(Outcome::NotLoaded) };
+        Some(k)
+    } else {
+        None
+    };
     // the held note: the key asked for, 60, the first key heard, then keys under the highest
+    let top_key = high.unwrap_or(127);
+    let mut wanted: Vec<u8> = opt.held_key.into_iter().chain([60, first.key, top_key.saturating_sub(12), top_key]).collect();
+    if !t.quiet {
+        // nothing tells whether a key plays: the one that was heard
+        wanted.insert(0, first.key);
+    }
     let mut tried: Vec<u8> = vec![];
-    let mut held: Option<(u8, Vec<f32>, bool)> = None;
-    for k in opt.held_key.into_iter().chain([60, first.key, high.saturating_sub(12), high]) {
-        if k > high || tried.contains(&k) {
+    let mut held: Option<(u8, Vec<f32>)> = None;
+    let from_quiet = t.quiet;
+    for k in wanted {
+        if k > top_key || tried.contains(&k) {
             continue;
         }
         tried.push(k);
-        if let (Some(a), quiet) = t.hold(k, HELD_BLOCKS)? {
-            held = Some((k, a, quiet));
+        if let Some(a) = t.hold(k, HELD_BLOCKS)? {
+            held = Some((k, a));
             break;
         }
     }
-    let Some((key, a, mut quiet)) = held else { return Ok(Outcome::NotLoaded) };
+    let Some((key, a)) = held else { return Ok(Outcome::NotLoaded) };
     if a.iter().any(|x| !x.is_finite()) {
         return Ok(Outcome::Broken);
     }
-    // the pitch, on the held note and on keys around it
-    let mut notes = vec![(key, note_pitch(&a, RATE))];
+    // the pitch, on the held note and on keys around it: only notes played into quiet count
+    let mut notes = vec![];
+    if from_quiet {
+        notes.push((key, note_pitch(&a, RATE)));
+    }
     let mut tries = 0;
     for d in [5i32, -7, 10, -12, 3, -4, 15, -17] {
         let k = key as i32 + d;
-        if notes.len() >= PITCH_NOTES || tries >= 6 || !quiet {
+        if notes.len() >= PITCH_NOTES || tries >= 6 || !t.quiet {
             break;
         }
-        if k < 0 || k > high as i32 {
+        if k < 0 || k > top_key as i32 {
             continue;
         }
         tries += 1;
-        let (b, q) = t.hold(k as u8, PITCH_BLOCKS)?;
-        if let Some(b) = b {
-            // what a note measures counts only when the note before it had ended
+        if let Some(b) = t.hold(k as u8, PITCH_BLOCKS)? {
             notes.push((k as u8, note_pitch(&b, RATE)));
-            quiet = q;
         }
     }
-    let pitch = if quiet || notes.len() == PITCH_NOTES { classify(&notes) } else { classify(&[]) };
-    let up: Vec<u8> = (0..high).collect();
-    let low = t.first_playing(&up)?.unwrap_or(high);
-    Ok(Outcome::Sound(Measured { low, high, load_ms: first.load_ms, held: describe(&a, RATE), pitch }))
+    let low = match high {
+        Some(high) if t.quiet => {
+            let up: Vec<u8> = (0..high).collect();
+            t.first_playing(&up)?.unwrap_or(high)
+        }
+        _ => 0,
+    };
+    Ok(Outcome::Sound(Measured { low, high: high.unwrap_or(127), load_ms: first.load_ms, held: describe(&a, RATE), pitch: classify(&notes) }))
 }
 
 #[cfg(test)]
@@ -873,6 +959,77 @@ mod tests {
     fn close(got: &Pitch, want: &Pitch) {
         assert_eq!((got.kind, got.off_semis), (want.kind, want.off_semis), "{got:?}");
         assert!((got.off_cents - want.off_cents).abs() <= 3.0, "{got:?} wants {want:?}");
+    }
+
+    /// Sines at `parts` (semitones from `key`, share of the loudest).
+    fn sines(key: f64, parts: &[(f64, f64)]) -> Vec<f32> {
+        let mut out = vec![0f32; SR as usize];
+        for (semis, amp) in parts {
+            for (o, v) in out.iter_mut().zip(wave(1.0, |_| hz(key + semis), sine)) {
+                *o += v * *amp as f32;
+            }
+        }
+        out
+    }
+
+    /// Semitones from a pitch to its harmonic `n` (halves are the parts between the harmonics).
+    fn harmonic(n: f64) -> f64 {
+        12.0 * n.log2()
+    }
+
+    #[test]
+    fn a_weak_part_an_octave_below_leaves_the_octave_to_the_other_notes() {
+        // harmonics 1 to 4, and a part an octave below at a tenth of the loudest
+        let note = |k: u8| sines(k as f64, &[(-12.0, 0.1), (0.0, 1.0), (harmonic(2.0), 0.5), (harmonic(3.0), 0.3), (harmonic(4.0), 0.2)]);
+        for k in KEYS {
+            let NotePitch::OneOrLower(m) = note_pitch(&note(k), SR) else { panic!("key {k}: {:?}", note_pitch(&note(k), SR)) };
+            assert!((m - k as f64).abs() < 0.05, "key {k}: {m}");
+        }
+        // no note is sure: the upper octave
+        close(&pitch_of(note), &follows(0));
+        let (one, either) = (|m: f64| NotePitch::One(m), |m: f64| NotePitch::OneOrLower(m));
+        // the notes that are sure are an octave below their keys: so is this one
+        close(&classify(&[(60, one(48.0)), (65, either(65.0)), (53, one(41.0))]), &follows(-12));
+        // the notes that are sure are on their keys: so is this one
+        close(&classify(&[(60, one(60.0)), (65, either(65.0)), (53, one(53.0))]), &follows(0));
+        // neither octave fits
+        assert_eq!(classify(&[(60, one(67.0)), (65, either(65.0)), (53, one(60.0))]).kind, "");
+        // a drum: the same pitch on every key
+        assert_eq!(classify(&[(60, one(45.0)), (65, either(57.0)), (53, one(45.0))]).kind, "fixed");
+    }
+
+    #[test]
+    fn weak_parts_between_the_harmonics_keep_the_pitch() {
+        // harmonics 1 to 4, and parts at 1.5 and 2.5 times the pitch, 21 dB under the loudest
+        let note = |k: u8| sines(k as f64, &[(0.0, 1.0), (harmonic(1.5), 0.09), (harmonic(2.0), 0.5), (harmonic(2.5), 0.09), (harmonic(3.0), 0.3), (harmonic(4.0), 0.2)]);
+        close(&pitch_of(note), &follows(0));
+    }
+
+    #[test]
+    fn strong_parts_between_the_harmonics_are_an_octave_below() {
+        // every harmonic of the octave below but its first, the even ones the strongest
+        let note = |k: u8| sines(k as f64 - 12.0, &[(harmonic(2.0), 1.0), (harmonic(3.0), 0.5), (harmonic(4.0), 0.8), (harmonic(5.0), 0.4), (harmonic(6.0), 0.5)]);
+        close(&pitch_of(note), &follows(-12));
+    }
+
+    #[test]
+    fn a_weak_second_note_is_not_a_chord() {
+        // another string ringing along, a fourth below and 10 dB under the note
+        let note = |k: u8| mix(&[wave(1.0, |_| hz(k as f64), saw), wave(1.0, |_| hz(k as f64 - 5.0), saw).into_iter().map(|v| v * 0.3).collect()]);
+        close(&pitch_of(note), &follows(0));
+    }
+
+    #[test]
+    fn a_pitch_that_comes_back_after_a_break_counts_as_one() {
+        // the key's pitch in three stretches with noise between them: no stretch alone is a
+        // quarter of the note
+        let note = |k: u8| {
+            let (tone, noise) = (wave(2.0, |_| hz(k as f64), saw), hiss(2.0));
+            (0..tone.len()).map(|i| if (i as f64 / SR / 0.25) as usize % 2 == 0 { tone[i] } else { noise[i] * 0.5 }).collect::<Vec<f32>>()
+        };
+        for k in KEYS {
+            assert!(matches!(note_pitch(&note(k), SR), NotePitch::One(m) if (m - k as f64).abs() < 0.1), "key {k}: {:?}", note_pitch(&note(k), SR));
+        }
     }
 
     #[test]
@@ -1082,6 +1239,9 @@ mod tests {
         late: f64,
         loads_after: usize,
         echo: f64,
+        /// From its first note on it hums, and a reset doesn't stop that.
+        drone: bool,
+        humming: bool,
         calls: usize,
         voices: Vec<Voice>,
         past: Vec<f32>,
@@ -1091,7 +1251,7 @@ mod tests {
 
     impl Fake {
         fn new(keys: impl IntoIterator<Item = u8>) -> Fake {
-            Fake { keys: keys.into_iter().collect(), semis: 0.0, release: 0.05, late: 0.0, loads_after: 0, echo: 0.0, calls: 0, voices: vec![], past: vec![], pressed: vec![], resets: 0 }
+            Fake { keys: keys.into_iter().collect(), semis: 0.0, release: 0.05, late: 0.0, loads_after: 0, echo: 0.0, drone: false, humming: false, calls: 0, voices: vec![], past: vec![], pressed: vec![], resets: 0 }
         }
     }
 
@@ -1108,6 +1268,7 @@ mod tests {
                     self.pressed.push(*k);
                     if self.keys.contains(k) {
                         self.voices.push(Voice { key: *k, phase: 0.0, age: 0, released: None });
+                        self.humming = self.drone;
                     }
                 }
             }
@@ -1123,6 +1284,9 @@ mod tests {
                         g *= (-(*r as f64 / SR) / self.release * 6.9).exp();
                     }
                     s += g * (TAU * v.phase).sin();
+                }
+                if self.humming {
+                    s += 0.05 * (TAU * 110.0 * self.past.len() as f64 / SR).sin();
                 }
                 if self.echo > 0.0 {
                     let back = (self.echo * SR) as usize;
@@ -1174,6 +1338,27 @@ mod tests {
         let m = sound(&mut f, &opts());
         assert_eq!((m.low, m.high), (48, 72));
         assert_eq!(m.pitch, follows(0));
+    }
+
+    #[test]
+    fn a_tail_longer_than_the_wait_is_ended_by_a_reset() {
+        // a minute of release: no wait is long enough
+        let mut f = Fake::new(40..=70);
+        f.release = 60.0;
+        let m = sound(&mut f, &opts());
+        assert_eq!((m.low, m.high), (40, 70));
+        assert_eq!(m.pitch, follows(0));
+        assert!(f.resets > 0);
+    }
+
+    #[test]
+    fn a_sound_that_never_goes_quiet_keeps_every_key_and_no_pitch() {
+        let mut f = Fake::new(40..=70);
+        f.drone = true;
+        let m = sound(&mut f, &opts());
+        assert_eq!((m.low, m.high), (0, 127));
+        assert_eq!(m.pitch.kind, "");
+        assert!(m.held.sustains, "{:?}", m.held);
     }
 
     #[test]
