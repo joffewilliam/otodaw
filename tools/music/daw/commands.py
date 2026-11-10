@@ -748,6 +748,8 @@ def _sections_line(song):
          "List the library samples that fit. Say the type and describe the sound: bright, dark, warm, short, long, "
          "punchy, soft, tight, noisy or clean, a slow or fast attack, a long or short tail. A describing word is "
          "compared with what each sample measures, not with its name. Any other word must be in its name or tags. "
+         "With a type, a sample named for the type comes before one that has the type from another word, and a "
+         "sample far longer than is usual for the type comes after the rest unless you say a length. "
          "Samples that fit equally come in turn from each pack and from dark to bright, short to long, so the first "
          "rows are different sounds. The same search always lists them in the same order. The first line says how "
          "many fit; page=2 lists the next rows. A word that fits no sample is left out and named under the table: say "

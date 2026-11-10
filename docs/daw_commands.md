@@ -573,6 +573,9 @@ find bass loop bpm=140-150
   the sound takes to fade), `peak` and `hz` (brightness). Filter by them with `length<2`,
   `attack<0.02`, `tail>1`, `bright=bright` (or `dark`, `mid`, `2000-6000`), and by pack with
   `pack=<part of a pack's name>`.
+- With a type, a sample named for the type comes before one that has the type from another word
+  (a clap called `clap` before one called `snap`). A sample far longer than is usual for the type
+  comes after the rest. To get the long ones, say a length: `long`, `short`, `length>5`.
 - The first line says how many samples fit (`1-10 of 93 samples that fit:`). Samples that fit
   equally come in turn from each pack and from dark to bright, short to long, so the first rows
   are different sounds. `page=2` lists the next rows; the last line gives the command.
