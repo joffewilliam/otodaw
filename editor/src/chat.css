@@ -4,7 +4,9 @@
 /* in a narrow panel the status line gives way first, so the buttons stay whole */
 .chathead select { flex: none; }
 .chathead .grow { min-width: 0; }
-#thread table { border-collapse: collapse; margin: 4px 0; white-space: normal; }
+/* a table keeps its words whole; one wider than the panel scrolls sideways */
+#thread table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 4px 0; white-space: normal;
+  overflow-wrap: normal; scrollbar-width: thin; }
 #thread th, #thread td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; vertical-align: top; }
 #thread th { color: var(--fg-2); font-weight: 600; background: var(--raised); }
 #chatagent { height: 22px; border: none; background: transparent; color: var(--fg-0); font-weight: 600; padding: 0 4px; }

@@ -6,6 +6,8 @@
 .mx-strip { flex: none; width: 132px; display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px;
   background: var(--bar); border: 1px solid var(--line); border-radius: 4px; overflow-x: hidden; overflow-y: auto; }
 .mx-strip.master { width: 96px; }
+/* in a short panel the master scrolls like the other strips; its fader never squashes */
+.mx-strip.master > .mx-fm { min-height: 100px; }
 .mx-strip.muted .mx-name, .mx-strip.muted .mx-ins, .mx-strip.muted .mx-sends { opacity: 0.55; }
 .mx-strip.nested { background: var(--raised); }
 .mx-bar { flex: none; height: 4px; }
