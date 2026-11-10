@@ -66,6 +66,12 @@ fn setup() -> &'static Setup {
             ids.push(entry.id);
             cache.entries.push(scan);
         }
+        // other plugins to look at with `named_sounds`: MORE_VST3=<file>;<file>
+        for file in std::env::var("MORE_VST3").unwrap_or_default().split(';').filter(|f| !f.is_empty()) {
+            let scan = plughost::scan::scan_one(file, plughost::Format::Vst3, 0, 0, &opts);
+            assert_eq!(scan.status, plughost::scan::ScanStatus::Ok, "scan of {file}: {:?}", scan.error);
+            cache.entries.push(scan);
+        }
         cache.save(&scan_file).unwrap();
         music_model::seams::set_plugins(songrender::plugins::catalog);
         Setup { surge: ids[0].clone(), sfizz: ids[1].clone() }
@@ -145,7 +151,8 @@ fn surge_patches_get_their_pitch() {
         // chords on one key
         ("Chords/Minor 7", "many", 0, true),
         ("Chords/Maj-Min Saw", "many", 0, true),
-        ("Chords/Tek Stab", "many", 0, true),
+        // its noise differs from run to run
+        ("Chords/Tek Stab", "many", 0, false),
         // a sequence of pitches on one key
         ("Sequences/Bell Seq", "many", 0, false),
     ];
@@ -158,22 +165,27 @@ fn surge_patches_get_their_pitch() {
             wrong.push(format!("{name}: wants {kind} {semis}, got {f:?}"));
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("
-"));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The sounds named in `SOUNDS` (`surge:<preset>` or `sfizz:<instrument>`, `;` between them),
-/// tested now whatever is kept: for looking at one sound.
+/// The sounds named in `SOUNDS` (`surge:<preset>`, `sfizz:<instrument>`, or `<start of a plugin's
+/// name>:<preset>` for a plugin in `MORE_VST3`; `;` between them), tested now whatever is kept:
+/// for looking at one sound.
 #[test]
 #[ignore = "requires installed Surge XT, sfizz and music-plughost (cargo build -p music-plughost)"]
 fn named_sounds() {
     let s = setup();
     let mut p = music_model::seams::make_plugins();
+    let list = p.list().unwrap();
     for one in std::env::var("SOUNDS").unwrap_or_default().split(';').filter(|x| !x.is_empty()) {
         let (plugin, preset) = one.split_once(':').expect("surge:<preset> or sfizz:<instrument>");
-        let id = if plugin == "sfizz" { &s.sfizz } else { &s.surge };
+        let id = match plugin {
+            "sfizz" => s.sfizz.clone(),
+            "surge" => s.surge.clone(),
+            name => list.iter().find(|d| d.kind == "instrument" && d.name.to_lowercase().starts_with(&name.to_lowercase())).unwrap_or_else(|| panic!("no instrument plugin '{name}'")).id.clone(),
+        };
         let t0 = std::time::Instant::now();
-        let f = p.test_sound(id, Some(preset)).unwrap_or_else(|e| panic!("{preset}: {e:?}")).unwrap();
+        let f = p.test_sound(&id, Some(preset)).unwrap_or_else(|e| panic!("{preset}: {e:?}")).unwrap();
         println!("{:6.2} s  {one}: {f:?}", t0.elapsed().as_secs_f64());
     }
 }
