@@ -265,7 +265,7 @@ fn rows_say_what_the_pitch_does_and_default_sounds_are_listed() {
     let piano = e.run("instruments piano");
     assert!(rows(&piano, "Plugins").iter().any(|r| r.starts_with("track set <track> instrument=plugin:\"Lone Piano\" (")), "{piano:?}");
     assert!(!piano.iter().any(|l| l.starts_with("Other plugins")), "{piano:?}");
-    assert_eq!(heading(&piano, "Sampled instruments"), "Sampled instruments, 1 that fit:");
+    assert_eq!(heading(&piano, "Sampled instruments"), "Sampled instruments, 1 that fits:");
     assert_eq!(rows(&piano, "Sampled instruments"), ["felt_piano, soft upright piano, MIDI notes 21-108: track set <track> instrument=plugin:\"sfizz\" preset=\"felt_piano\" (warm, sustains, attack 40 ms, plays notes 24-96)"]);
 }
 

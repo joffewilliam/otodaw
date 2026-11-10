@@ -56,6 +56,10 @@ const RELATED: [&[&str]; 17] = [
     &["synth", "polysynth"],
 ];
 
+/// Words of `RELATED` that go with the name of an instrument and name none themselves: an upright
+/// bass is a bass, not a piano. (Each is the form `word` gives it.)
+const GOES_WITH_A_KIND: [&str; 7] = ["upright", "grand", "electric", "orchestral", "nylon", "solo", "ambient"];
+
 /// `RELATED` with every word in the form `word` gives it.
 fn related() -> &'static Vec<Vec<String>> {
     static R: std::sync::OnceLock<Vec<Vec<String>>> = std::sync::OnceLock::new();
@@ -403,7 +407,7 @@ impl Row {
         let asked: Vec<&String> = want.terms.iter().filter(|t| t.kind).filter_map(|t| t.name.as_ref()).collect();
         let other_kind = |h: &String| {
             let groups = groups_of(h);
-            !groups.is_empty() && !groups.iter().any(|g| asked.iter().any(|a| g.contains(a)))
+            !groups.is_empty() && !GOES_WITH_A_KIND.contains(&h.as_str()) && !groups.iter().any(|g| asked.iter().any(|a| g.contains(a)))
         };
         if self.kind > 0 && self.own.iter().any(other_kind) {
             self.fit -= 2;
@@ -674,6 +678,7 @@ fn section(title: &str, rest: &str, rows: &[Row], page: usize, per_page: usize) 
     let count = match (rows.len(), shown.len()) {
         (0, _) => String::new(),
         (n, 0) => format!(", no more than the {n} on the pages before"),
+        (1, 1) => ", 1 that fits".to_string(),
         (n, k) if k == n => format!(", {n} that fit"),
         (n, k) => format!(", {}-{} of {n} that fit", from + 1, from + k),
     };
@@ -866,6 +871,13 @@ mod tests {
         let sub = row(&want, "Sub Bass", None);
         assert_eq!(flute.kind, sub.kind);
         assert!(sub.fit > flute.fit);
+        // an upright bass is a bass: `upright` goes with a piano too, but names no instrument
+        let upright = row(&want, "upright_bass", None);
+        assert_eq!((upright.kind, upright.fit), (sub.kind, sub.fit));
+        for w in GOES_WITH_A_KIND {
+            assert_eq!(word(w), w);
+            assert!(!groups_of(w).is_empty(), "{w} is in no group of RELATED");
+        }
     }
 
     #[test]
