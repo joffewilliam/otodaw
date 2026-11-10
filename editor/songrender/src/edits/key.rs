@@ -81,6 +81,8 @@ fn plugin_key(song: &Song, name: &str) -> String {
         out += &format!("{k} {p:?}");
         if let Some(path) = song.state_path(p) {
             if let Ok(bytes) = std::fs::read(path) {
+                // what the plugin is given: for one old kind of state that isn't the file
+                let bytes = crate::plugins::state_as_loaded(&p.name, bytes);
                 out += &format!(" {:x}", Sha256::digest(&bytes));
             }
         }

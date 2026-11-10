@@ -357,6 +357,49 @@ impl Key {
     }
 }
 
+/// Ticks from the start of a note text -> `bar:beat` (1:1 is its start).
+pub fn at_text(t: i64) -> String {
+    let bar = t.div_euclid(TICKS_PER_BAR) + 1;
+    let beat = 1.0 + t.rem_euclid(TICKS_PER_BAR) as f64 / TICKS_PER_BEAT as f64;
+    format!("{bar}:{}", py::g(py::round(beat, 4)))
+}
+
+/// The notes that are not in the key's scale, in time order then low to high: where each starts
+/// (ticks from the start of the note text) and its MIDI number. Muted notes are left out.
+pub fn outside(notes: &[Note], key: &Key, octave: i64) -> Vec<(i64, i64)> {
+    let mut out: Vec<(i64, i64)> = notes.iter().filter(|n| !n.mute).map(|n| (n.start, key.midi(&n.pitch, octave))).filter(|(_, m)| !key.in_scale(*m)).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// How many notes a list of notes outside the key names before it counts the rest.
+pub const OUTSIDE_SHOWN: usize = 8;
+
+/// `F#2 at 1:3, B2 at 2:1 (+3 more)` for `outside`'s list.
+pub fn outside_text(found: &[(i64, i64)]) -> String {
+    let mut bits: Vec<String> = found.iter().take(OUTSIDE_SHOWN).map(|(t, m)| format!("{} at {}", midi_name(*m), at_text(*t))).collect();
+    if found.len() > OUTSIDE_SHOWN {
+        bits.push(format!("(+{} more)", found.len() - OUTSIDE_SHOWN));
+    }
+    let more = found.len() > OUTSIDE_SHOWN;
+    let n = bits.len();
+    if more {
+        format!("{} {}", bits[..n - 1].join(", "), bits[n - 1])
+    } else {
+        bits.join(", ")
+    }
+}
+
+/// The line a command adds when a note text has notes outside its key (None when it has none, or
+/// the text or key does not read): `outside C minor: F#2 at 1:3, B2 at 2:1`.
+pub fn outside_line(text: &str, key_text: &str, octave: i64) -> Option<String> {
+    let key = Key::parse(key_text).ok()?;
+    let r = parse(text).ok()?;
+    let found = outside(&r.notes, &key, octave);
+    (!found.is_empty()).then(|| format!("outside {key_text}: {}", outside_text(&found)))
+}
+
 /// A MIDI number as a note name: 39 -> D#2.
 pub fn midi_name(m: i64) -> String {
     format!("{}{}", theory::NOTE_NAMES[m.rem_euclid(12) as usize], m.div_euclid(12) - 1)
@@ -630,6 +673,27 @@ mod tests {
         assert_eq!(parse_name("C-1"), Some(0));
         assert_eq!(parse_name("d2"), None);
         assert_eq!(midi_name(39), "D#2");
+    }
+
+    #[test]
+    fn notes_outside_the_key() {
+        let k = key("C minor");
+        // b2 is C#, n3 is E, #4 is F#: none is in C minor. b3 and 5 are.
+        let r = parse("1 b2 b3 5 | n3 . #4m #4").unwrap();
+        assert_eq!(outside(&r.notes, &k, 2), [(48, 37), (192, 40), (336, 42)]);
+        assert_eq!(outside_line("1 b2 b3 5 | n3 . #4m #4", "C minor", 2).unwrap(), "outside C minor: C#2 at 1:2, E2 at 2:1, F#2 at 2:4");
+        assert_eq!(outside_line("1 2 3 4 | 5 6 7 8", "F# phrygian", 2), None);
+        // the same degree is in one mode and outside another
+        assert_eq!(outside_line("b3", "A minor", 3), None);
+        assert_eq!(outside_line("b3", "A major", 3).unwrap(), "outside A major: C4 at 1:1");
+        // a chord: both notes at the same place, low to high
+        assert_eq!(outside_line("b2 ; n7", "C minor", 1).unwrap(), "outside C minor: C#1 at 1:1, B1 at 1:1");
+        // a long list names the first 8 and counts the rest
+        let many = "b2 b2 b2 b2 b2 b2 b2 b2 b2 b2 b2 b2";
+        let line = outside_line(many, "C minor", 1).unwrap();
+        assert!(line.ends_with("C#1 at 1:3.3333 (+4 more)"), "{line}");
+        assert_eq!(line.matches(" at ").count(), 8);
+        assert_eq!(at_text(192 + 72), "2:2.5");
     }
 
     #[test]

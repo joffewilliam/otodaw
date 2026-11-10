@@ -3,7 +3,7 @@
 //! automation, and the plugin list. The installed plugins come from the `Plugins` seam.
 
 use super::*;
-use crate::seams::{PluginDesc, PluginParamDesc};
+use crate::seams::{PluginDesc, PluginParamDesc, SoundFacts};
 use crate::song::{plugin_key_of, AutoPoint, FxRef, Num, PluginInst, INSTRUMENT_FX};
 use super::cmds::LfoText;
 
@@ -379,6 +379,9 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
                 let song = s.need_mut()?;
                 let f = set_state(song, &path, dry, &key, &bytes)?;
                 notes.push(format!("  preset \"{val}\" loaded ({} bytes, {f})", bytes.len()));
+                if i.is_none() {
+                    notes.extend(silent_note(s, &p.id, &p.name, &val));
+                }
             }
             "state" => {
                 if !crate::song::state_name_ok(&val) && !val.is_empty() {
@@ -514,7 +517,10 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         }
     }
     let mut out = vec![format!("{track} instrument: {}", desc_text(&song.plugins[&key])), format!("  {line}")];
-    out.extend(loaded);
+    if let (Some(line), Some(p)) = (loaded, &preset) {
+        out.push(line);
+        out.extend(silent_note(s, &d.id, &d.name, p));
+    }
     if cleared > 0 {
         out.push(format!("  {cleared} note clip{} now play it (their samples are off)", if cleared == 1 { "" } else { "s" }));
     }
@@ -722,8 +728,92 @@ pub(super) fn list_lines(s: &Session, words: &[String]) -> CR<Vec<String>> {
     Ok(out)
 }
 
+/// The preset's name as the plugin lists it. `name` may be in another case or the last part of
+/// a listed name, as `preset=` takes it; a name that fits none or several comes back as given.
+fn listed_preset(s: &Session, id: &str, name: &str) -> String {
+    let mut all = s.plugins.borrow_mut().presets(id).unwrap_or_default();
+    all.extend(s.plugins.borrow_mut().sampled().unwrap_or_default().into_iter().filter(|d| d.plugin_id == id).map(|d| d.name));
+    if all.iter().any(|n| n == name) {
+        return name.to_string();
+    }
+    let lo = lower(name);
+    let fits: Vec<&String> = all.iter().filter(|n| lower(n) == lo || n.rsplit('/').next().map(|b| lower(b) == lo).unwrap_or(false)).collect();
+    match fits.as_slice() {
+        [one] => (*one).clone(),
+        _ => name.to_string(),
+    }
+}
+
+/// What the sound test found about the pitch, or nothing when it left that open.
+fn pitch_text(f: &SoundFacts) -> Option<String> {
+    Some(match f.pitch.as_str() {
+        "follows" => {
+            // the words the instruments search uses for the same fact
+            let way = if f.off_semis > 0 { "higher" } else { "lower" };
+            let mut t = match (f.off_semis.abs(), f.off_semis % 12 == 0) {
+                (0, _) => "sounds the note written".to_string(),
+                (12, _) => format!("sounds an octave {way} than written"),
+                (n, true) => format!("sounds {} octaves {way} than written", n / 12),
+                (1, _) => format!("sounds 1 semitone {way} than written"),
+                (n, false) => format!("sounds {n} semitones {way} than written"),
+            };
+            if f.off_cents.abs() >= 10.0 {
+                t.push_str(&format!(", {} cents {}", f.off_cents.abs().round(), if f.off_cents > 0.0 { "sharp" } else { "flat" }));
+            }
+            t
+        }
+        "fixed" => "the same pitch on every key".to_string(),
+        "many" => "more than one pitch on a key".to_string(),
+        "none" => "no clear pitch".to_string(),
+        _ => return None,
+    })
+}
+
+/// What the sound test found, in the words `instruments` uses.
+fn sound_text(f: &SoundFacts) -> String {
+    if !f.sounds {
+        return "no sound".to_string();
+    }
+    let mut t = format!("{}, {}, attack {} ms, plays notes {}-{}", f.tone, if f.sustains { "sustains" } else { "fades" }, f.attack_ms, f.low, f.high);
+    if let Some(p) = pitch_text(f) {
+        t.push_str(&format!(", {p}"));
+    }
+    t
+}
+
+/// The line under a loaded preset when the kept sound test found it silent.
+fn silent_note(s: &Session, d_id: &str, plugin: &str, preset: &str) -> Option<String> {
+    let name = listed_preset(s, d_id, preset);
+    let f = s.plugins.borrow_mut().kept_sound(d_id, Some(&name))?;
+    (!f.sounds).then(|| format!("  this preset made no sound in the sound test (plugins \"{plugin}\" test \"{name}\" tests it again)"))
+}
+
+/// `plugins <name or id> test "<preset>" ...`: test those sounds now, whatever is kept.
+/// `plugins <name or id> test`: drop the plugin's kept results, so its sounds are tested again.
+fn test_sounds(s: &mut Session, d: &PluginDesc, presets: &[String]) -> CR<Vec<String>> {
+    if d.kind != "instrument" {
+        return bad(format!("{} is an effect; the sound test is for instruments", d.name));
+    }
+    if s.dry {
+        return Ok(vec![format!("{}: the sound test runs when this command does", d.name)]);
+    }
+    if presets.is_empty() {
+        let n = s.plugins.borrow_mut().forget_sounds(&d.id)?;
+        return Ok(vec![format!("{}: {n} kept test result{} dropped; its sounds are tested again in the background while the editor is open", d.name, if n == 1 { "" } else { "s" })]);
+    }
+    let mut out = vec![];
+    for p in presets {
+        let name = listed_preset(s, &d.id, p);
+        let Some(f) = s.plugins.borrow_mut().test_sound(&d.id, Some(&name))? else {
+            return bad("this program can't test sounds");
+        };
+        out.push(format!("{} preset \"{name}\": {}", d.name, sound_text(&f)));
+    }
+    Ok(out)
+}
+
 /// `plugins`, `plugins <words>`, `plugins <name or id> [format=] [<words>]` (its parameters),
-/// `plugins <name or id> presets`.
+/// `plugins <name or id> presets`, `plugins <name or id> test ["<preset>" ...]`.
 pub(super) fn c_plugins(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(a, &[], Some(&["format"]))?;
     let fmt = x.kv.get("format").map(|f| f.as_str());
@@ -741,6 +831,9 @@ pub(super) fn c_plugins(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let mut out = vec![format!("{}: {} factory preset{}", desc_line(&d), ps.len(), if ps.len() == 1 { "" } else { "s" })];
         out.extend(ps.iter().map(|p| format!("  {p}")));
         return Ok(out);
+    }
+    if rest.first().map(|w| w == "test").unwrap_or(false) {
+        return test_sounds(s, &d, &rest[1..]);
     }
     let ps = params_of(s, &d.id)?;
     let ws: Vec<String> = rest.iter().map(|w| lower(w)).collect();

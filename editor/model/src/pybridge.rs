@@ -283,13 +283,20 @@ impl Library for Py {
             _ => Ok(IndexMap::new()),
         }
     }
-    fn find(&mut self, query: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
+    fn search(&mut self, query: &IndexMap<String, PyVal>) -> SR<Found> {
         let q = Value::Object(query.iter().map(|(k, x)| (k.clone(), raw_json(x))).collect());
-        let v = self.call("lib_find", None, m(&[("query", q)]))?;
-        Ok(match val(&v) {
-            PyVal::List(l) => l,
+        let v = self.call("lib_search", None, m(&[("query", q)]))?;
+        let PyVal::Dict(mut d) = val(&v) else { return Ok(Found::default()) };
+        let rows = match d.shift_remove("rows") {
+            Some(PyVal::List(l)) => l,
             _ => vec![],
-        })
+        };
+        let total = d.get("total").and_then(PyVal::as_num).map_or(rows.len(), |n| n.max(0.0) as usize);
+        let unused = match d.get("unused") {
+            Some(PyVal::List(l)) => l.iter().map(PyVal::str).collect(),
+            _ => vec![],
+        };
+        Ok(Found { rows, total, unused })
     }
     fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String> {
         let r = Value::Array(rows.iter().map(raw_json).collect());

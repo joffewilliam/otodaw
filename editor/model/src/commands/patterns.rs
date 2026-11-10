@@ -356,7 +356,12 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 }
                 Ok(())
             })?;
-            Ok(vec![line])
+            // a pattern's notes read against the song key: say which are outside it
+            let mut out = vec![line];
+            if let Some(n) = song.patterns[i].notes.iter().find(|n| n.track == track).filter(|n| crate::render_check::plays_pitches(song, &n.track)) {
+                out.extend(crate::roll::outside_line(&n.notes, &song.info.key, n.octave).map(|l| format!("  {l}")));
+            }
+            Ok(out)
         }
         "clip" => {
             need(3, "pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]")?;

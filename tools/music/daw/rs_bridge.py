@@ -9,7 +9,7 @@ commands.py shows with the command's usage (ValueError, KeyError, FileNotFoundEr
 "internal" ones read "<Type>: <message> (at <file>:<line>)".
 
 The ops are the seams of editor/model (src/seams.rs): build, root_midi, chroma_key, write_wav
-(SampleBuilder); render, sounding, measure (Renderer); lib_parse_query, lib_find, lib_table,
+(SampleBuilder); render, sounding, measure (Renderer); lib_parse_query, lib_search, lib_table,
 lib_get, lib_ids (Library). One memory cache of built samples and tracks is shared by every
 request, as one commands.py Session shares it between its commands.
 
@@ -151,9 +151,9 @@ def op_lib_parse_query(req):
     return L.parse_cli_query(req["args"])
 
 
-def op_lib_find(req):
+def op_lib_search(req):
     from daw import library as L
-    return L.find(**req["query"])
+    return L.search(**req["query"])
 
 
 def op_lib_table(req):

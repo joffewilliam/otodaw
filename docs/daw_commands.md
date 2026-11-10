@@ -47,11 +47,11 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `song [bpm=] [key=] [bars=] [genre=]` | `song bars=96` | Shows or changes the song. An empty value (`key=`) clears BPM or key; a song with clips keeps its BPM. If BPM or key is empty, set it when the song needs it. If the user set it by hand, work to it. |
 | `genre`, `genre show <id>`, `genre template`, `genre check <id>` | `genre show deep_house` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. |
 | `section <name> <bars> [key=] ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `key="E major"` gives a section its own key for the note clips that start in it; `section <name> key=<key>` or `key=none` sets or clears it on a section that exists. `section remove <name>`. |
-| `find <words> [key=] [bpm=] [length<] [loop] [n=]` | `find 808` | Lists library samples, best first, in the song key (`key=any` for all). `tune` is the semitones to the key. |
-| `favourite <library id> [off]` | `favourite sparky_808_eb` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
-| `tag add\|remove <library id> <word> ...` | `tag add sparky_808_eb punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. `daw-rs` only. |
+| `find <words> [key=] [bpm=] [length<] [attack<] [tail>] [bright=] [pack=] [loop] [n=] [page=]` | `find punchy kick` | Lists the library samples that fit, in the song key (`key=any` for all). Describe the sound; see "Choosing a sample". `tune` is the semitones to the key. |
+| `favourite <library id> [off]` | `favourite <id from find>` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
+| `tag add\|remove <library id> <word> ...` | `tag add <id from find> punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. `daw-rs` only. |
 | `audition <sample or id>` | `audition bass.3` | Measures a song sample after its edits and writes a WAV to listen to; or shows a library sample's tags. |
-| `sample <name> <id or file> [edits]` | `sample 808 sparky_808_eb tune D#1 fade out 20ms` | Adds or replaces a song sample. |
+| `sample <name> <id or file> [edits]` | `sample 808 <id from find> tune D#1 fade out 20ms` | Adds or replaces a song sample. |
 | `sample <name> + <edits>` | `sample 808 + drive 6dB` | Adds edits to the end. `sample <name> edits ...` replaces them. |
 | `sample <new> <song sample> [edits]` | `sample bass_lo bass pitch -12` | Copies a song sample with more edits. |
 | `sample <name> resample track\|group <name> <bars>` | `sample bassbus resample group bass 25-26 chop beats 1` | Renders a track or group (after its effects, before its fader) to a new sample. |
@@ -137,7 +137,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
-| `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
+| `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project, and checks the key of the samples, the written notes and each track's sound (Staying in key). Lists plain problems. |
 | `undo [<n>]` | `undo 3` | Steps back n changes, yours or the user's. |
 | `redo [<n>]` | `redo` | Steps forward again after `undo`, until the next new change. |
 | `changes` | `changes` | What the user (or another agent) changed since your last `changes`. |
@@ -146,7 +146,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `offer`, `option`, `offer end` | see below | Offers 2 to 6 versions of a sound for the user to pick. `offer remove <name>` takes one back. |
 | `picks` | `picks` | Reads the user's picks. |
 | `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering (Finding repeats, below). |
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved (see Balance rules). |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved (see Balance rules). The same goes for key problems on tracks whose pitch this turn changed, and for a key that was not checked since those changes (see Staying in key). |
 | `help [<command>]` | `help pattern` | Usage, options and examples. |
 
 ### Sample edits
@@ -185,6 +185,11 @@ so the song file and the piano roll treat it like any other note clip.
 `repeats` compares what each track plays, bar by bar, against every earlier part of the song. It
 reads the song only, so it needs no render. Run it before `done` on a song that has `clip copy` in
 it, because a copied section doesn't sound wrong in a report.
+
+This checks repetition inside the current song, not resemblance to other songs. Use it to find
+accidental duplication; keep a recurring hook, ostinato or groove when it serves the music.
+Zero repeats is not a creative goal. Transposing, changing octaves or deleting notes can develop
+a motif, but passing this check does not establish a distinct melodic rhythm or musical identity.
 
 ```
 chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, bobobo, chops, shaker
@@ -468,33 +473,121 @@ rows = [
 ]
 ```
 
+### Composing a distinct song
+
+Start from the user's scene, style and emotional direction. Decide what will make this piece
+recognizable: a characteristic timbre, a rhythmic gesture, and how its tension develops. Make
+these choices yourself and get to writing; they are not a questionnaire or an approval gate.
+For an edit to an existing song, preserve its identity unless the user asks to change it.
+
+- When recent song details are already available in the session or supplied references, compare
+  the lead sound, hook rhythm and contour, harmonic movement and arrangement. Avoid falling back
+  on the same combination. Don't claim a cross-song comparison when that information is absent,
+  or open unrelated projects just to satisfy this step. An intentional sequel may share a motif.
+- For a new hook, sketch a couple of short ideas with different rhythms or contours and develop
+  the one that best fits the brief. Think about entrances, rests, note lengths, accents and phrase
+  endings before filling a grid with pitches. Even eighth notes and ascending triads followed by
+  descending scales are options, not a default melody template. A sparse repeated note can have
+  more character than a busy run. Examples in this guide teach syntax, not melodies to reuse.
+- Give each part a job and a relationship to the others: an answer in the lead's gaps, a sustained
+  voice against short attacks, or a bass rhythm that changes the feel. Don't automatically double
+  the lead with the same preset or a continuous root-third-fifth arpeggio. Shared sounds, unison
+  and arpeggios are welcome when they express the brief.
+- Keep memorable motifs and useful repetition. Make contrasting sections change the musical
+  argument through rhythm, phrasing, harmony, register, texture or instrumentation. Choose what
+  the song needs; don't force odd meters, constant fills, new instruments or surprise chords just
+  to seem original. Octave shifts and thinning alone don't turn an old hook into a new one.
+- Before finishing, review the actual note patterns and sound choices against the brief. Is the
+  hook identifiable, does the groove have a purpose, and do the sections create the intended arc?
+  Check this separately from render levels. Neither a clean mix nor zero detected repeats proves
+  originality or emotional impact, and measurements aren't listening.
+
 ### Choosing an instrument
 
 Choose each part's sound before you write its notes. The genre file's `[layers]` list the parts.
-Run `instruments <the part's role>` once per part, with the genre's words for the sound:
+Run `instruments` for each part. Name the instrument and describe the sound this part of this
+song needs:
 
 ```
-instruments warm electric piano
+instruments bright plucked lead
+instruments dark sub bass
+instruments warm electric piano with a slow attack
+instruments airy pad long tail
 ```
 
-It lists only what this computer has, in the order to prefer: plugins and their presets, sampled
-instruments, then the built-in instruments. Each result is the command that loads it. Replace
-`<track>` with the track's name:
+The search compares the describing words with what a test note of each sound measured, not with
+the sounds' names. It reads bright, dark and warm; plucked and held; short and long; noisy and
+clean; a slow or fast attack; a long or short tail. So a different description lists different
+sounds, and the same instrument name alone lists the same ones every time.
+
+It lists only what this computer has: plugins and their presets, sampled instruments and the
+built-in instruments. Sounds that fit equally come in turn from each plugin and preset folder and
+from dark to bright, so the first rows are different sounds. Each list says how many fit
+(`Plugins, 1-10 of 44 that fit:`). When the rows shown miss the sound, run the last line's
+command for the next rows (`instruments lead page=2`) or describe the sound another way. A word
+that matched no name and no measurement is named at the end. Each result is the command that
+loads it. Replace `<track>` with the track's name:
 
 | Command | Does |
 |---|---|
 | `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
 | `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
 | `plugins "<name>" presets` | Every preset the search can see for a plugin. |
+| `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
 
 - Use a plugin or sampled instrument when one fits.
 - Use a built-in instrument only when nothing else fits, and say why in `done`.
+- For a new lead or signature sound, compare a few suitable candidates with different attacks,
+  sustain or textures. Refine the query or inspect a plugin's presets if the results miss the
+  intended sound; a generic pad match for an organ request is not enough. Choose a strong default
+  without asking the user to do the search. Reuse a known sound when continuity is wanted.
+- Judge the actual timbre and role, not the plugin brand or preset name. One synth can make many
+  distinct sounds, while several presets can sound alike. Effects can shape a good choice, but
+  adding reverb or bitcrushing to a habitual lead doesn't by itself make a new musical identity.
 - Stay inside a sampled instrument's MIDI notes.
 - Every plugin and sampled result has been played with a test note, and silent ones are left out.
   The note after each result says how it sounds: dark, warm or bright; whether a held note
-  sustains or fades; how fast it starts; and the lowest and highest test notes that played. Pick
-  from these. You don't need the user to choose a sound. Write notes inside the range it plays.
-- For one-shot drums and loops, `find` searches the sample library.
+  sustains or fades; how fast it starts; the lowest and highest test notes that played; and when
+  its pitch isn't the written note. Choose by these and by what the part needs. You don't need
+  the user to choose a sound. Write notes inside the range it plays.
+- The rows shown are one page of what fits, not all of it and not a ranking of taste. If none of
+  them is the sound you described, look at the next page or say it another way before you settle.
+- A preset that made no sound in the test says so when you load it: `this preset made no sound in
+  the sound test`. Choose another sound, or run `plugins "<name>" test "<preset>"` to test it again.
+  The test also shows the pitch against the note written, such as `sounds an octave lower than
+  written`, `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or
+  a sequence). When a sound is whole octaves off, write its notes that much higher or lower.
+
+### Choosing a sample
+
+For one-shot drums and loops, `find` searches the sample library. Say the type and describe the
+sound the part needs:
+
+```
+find punchy kick
+find bright clap length<1
+find 808 long tail
+find dark snare attack<0.01
+find bass loop bpm=140-150
+```
+
+- A describing word is compared with what each sample measures, not with its name: bright, dark,
+  warm (how bright it is among samples of its type), short, long (its length), punchy, soft (its
+  attack), tight (its tail), noisy, clean, and the pairs slow or fast attack, long or short tail.
+  Any other word must be in the sample's name or tags.
+- The table has the measurements: `len`, `attack` (seconds to the loudest point), `tail` (seconds
+  the sound takes to fade), `peak` and `hz` (brightness). Filter by them with `length<2`,
+  `attack<0.02`, `tail>1`, `bright=bright` (or `dark`, `mid`, `2000-6000`), and by pack with
+  `pack=<part of a pack's name>`.
+- With a type, a sample named for the type comes before one that has the type from another word
+  (a clap called `clap` before one called `snap`). A sample far longer than is usual for the type
+  comes after the rest. To get the long ones, say a length: `long`, `short`, `length>5`.
+- The first line says how many samples fit (`1-10 of 93 samples that fit:`). Samples that fit
+  equally come in turn from each pack and from dark to bright, short to long, so the first rows
+  are different sounds. `page=2` lists the next rows; the last line gives the command.
+- A word that fits no sample is left out and named under the table. Say it another way.
+- Choose by the measurements and by what the part needs. If none of the rows is the sound you
+  described, look at the next page or describe it another way before you settle.
 
 ### Built-in instruments
 
@@ -503,7 +596,7 @@ instrument instead of their samples (`docs/instruments.md`, "In songs").
 
 | Command | Does |
 |---|---|
-| `instruments <what the part needs>` | Finds what can play a part; see "Choosing an instrument". |
+| `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument". |
 | `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
@@ -614,6 +707,9 @@ You can't hear, so you check a render with numbers. After `render`, call `levels
 - After the figures, `levels` lists problems in the render, one line each: bars, the worst track
   when the render has stems, and the cause. If there are none it prints `no problems found`. See
   "Problems in a render".
+- Then come the key lines of the render and, under `key problems`, each sound that is out of key
+  or out of tune. A render with no stems prints `key: not checked on this render`. See "Staying in
+  key".
 - Use it with `measure`, which says what to change. `levels` says how much: a track that peaks near
   0 dBFS or clips needs `track set <t> vol=`; a bass with little energy in `sub` and `bass` has lost
   its low end; a master with a low correlation may not hold in mono.
@@ -764,8 +860,8 @@ ended.
   the range; a held word's strong syllable lands late by what the limit kept back. `fit=start`
   starts each clip on its step.
 
-`words find <word>` lists a word's takes, best first, with id, source, time, length, pitch and
-confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
+`words find <word>` lists a word's takes, the most confident first (clean edges count a little),
+with id, source, time, length, pitch and confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
 `words remove <source>` deletes a source.
 <!-- /word-bank -->
 
@@ -797,8 +893,11 @@ the new ones and marks them read:
   [3] (bars 33-40; hat) hats too loud in the drop
 ```
 
-**Offers.** When a sound is a matter of taste, offer 2 to 6 versions in one batch. The user hears
-each one in the editor and picks one, or None. Each `option` line holds one command; repeat the
+**Offers.** When offering alternatives, make 2 to 6 versions with meaningfully different choices
+around the relevant musical decision. Keep a strong default and continue working. A reverb or
+level comparison is useful for ambience or balance, but doesn't demonstrate a distinct lead or
+composition. The user hears each version in the editor and picks one, or None. Each `option` line
+holds one command; repeat the
 number for an option with several commands (the label can be left off on the repeats). `current`
 means the song as it is now.
 
@@ -843,6 +942,55 @@ try plays alone; `clip set ... unmute` brings one back.
    The user decides how it sounds, so ask them to listen.
 
 The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
+
+## Staying in key
+
+Every pitched sound stays in the song's key, or in the key of its section or clip. You can't hear a
+wrong note, so read the key lines. `measure` and `levels render=<bars>` check the key and print
+three lines (`render <bars> stems` checks it too and prints only the key problems):
+
+- `key of the samples:` each audio clip's sample as the clip plays it, with its `pitch`, its
+  `transpose` and a pattern's `t`. A sound up to 4 seconds shows its root note; a longer one shows
+  the notes it holds. `OUT` marks one that is out of key or out of tune. `no pitch read` and
+  `no clear pitch` mean it could not be checked. A sample named as a drum or an effect is listed
+  only when it holds a clear, steady note (an 808, a tom).
+- `notes outside the key:` how many written notes on each track are outside the key. The replies of
+  `clip ... notes`, `clip set`, `roll` and `pattern notes` list such notes when you write them. The
+  commands still write them. A drum track's notes choose the drum, so they are not listed.
+- `key of the stems:` each track's rendered sound: `in key`, `OUT (bars)`, `no clear pitch`
+  (drums, noise, risers) or `SILENT` (it has notes and the render has no sound). It is read from
+  the sound, after the instrument and the effects.
+
+Each `OUT` has a line under `problems` in `measure` and under `key problems` in `levels` and
+`render ... stems`. The line names the bars and the track:
+
+| Line | What it means | What to do |
+|---|---|---|
+| `notes outside the key` | Notes you wrote are not in the scale. The line lists them with their place in the clip. | Change them with `roll` or `clip set <track> <bar> notes=`. If the key changes there, say so with `section <name> key=<key>`, or `key=` on the clip, and write the notes in that key: the same note text plays other pitches in another key. Keep a note that is meant (a passing note, a borrowed chord) and say so in `done`. |
+| `out of key`, with a sample name | A short sample's root is not in the scale, or 20% or more of a longer sample's tones are outside it. | Retune it: the line gives the semitones for `clip set <track> <bar> transpose=` or for the sample's `pitch` edit. Or use another sample; `find` lists samples in the key. |
+| `out of key`, with `it sounds` | 20% or more of the track's tones are outside the key and are not notes you wrote. | Audio: transpose the clips as the line says, or use another sample. An instrument: choose another preset. |
+| `not the notes written` | The track sounds other notes than its clips say. The line lists the notes written and the notes heard. `N semitones higher` or `lower` is a transposed preset, or a sample read at the wrong note. `more notes than written` is a chord, an arpeggio or a sequence in the preset. `other notes than written` is a preset that plays its own notes. A note that sounds below C3 can have overtones (a fifth or a major third above it) louder than itself, as a cello or a tuba does; those count as the note. | Choose another preset, or turn the transpose, chord or sequence off in the plugin. Or write the notes the other way: `roll <track> <bar> transpose all pitch=<n>`. For a sample, use another one. |
+| `no sound` | The track has notes in these bars and its render is silent: the plugin's preset is silent, it did not load, or the instrument has no sample on those notes. A track that is muted, or whose fader is automated, is not listed. | Test the preset with `plugins "<name>" test "<preset>"`, or choose another sound with `instruments`. |
+| `out of tune` | The sound sits 25 cents or more off concert pitch (35 for a short sample). | Audio: `clip set <track> <bar> transpose=<n>` with the value in the line. A sample that notes play: add `tune <note>` to its edits. A plugin: set its tuning to 440 Hz and its fine tune to 0, or choose another preset. |
+
+Fix every key problem before `done`. The first `done` stops when a track whose notes, sample,
+instrument or plugin you changed this turn has a key problem, when one of them has notes outside
+the key, or when the key was not checked since those changes. Send `levels render=all` (or
+`measure all`), fix what it lists and check again. A new song key or section key checks every
+track again. If a line is meant, say why in the next `done`'s summary; the next `done` goes
+through and says what is still unresolved.
+
+What the check allows, so it doesn't flag a sound that is right:
+
+- A bar may hold the notes and the key of the two bars before it, so a reverb or delay tail over a
+  chord change or a key change passes.
+- An overtone a fifth or a major third above a note of the key is not a note of its own.
+- A glide between notes and vibrato are not notes. A bar under a pitch bend curve is not checked.
+- A note that is a whole multiple of a lower note on the same track (an octave and a fifth above it,
+  two octaves and a major third) reads as that note's overtone.
+
+What it can't read: notes shorter than about a quarter of a second below C2, and audio made of
+short hits with no held tone. Those show as `no clear pitch`.
 
 ## Balance rules
 
@@ -943,20 +1091,25 @@ To compare a step with and without its effect, use `fx vox bypass <n>` and `fx v
 
 ## Worked example: an 8-bar riddim drop
 
-This batch was run as written (song `guide_drop`, 34 commands, 7 seconds with the samples cached).
+This batch was run on one computer with ids its `find` listed (song `guide_drop`, 7 seconds with
+the samples cached). Each `<... id from find>` stands for one of those ids: put in an id from
+your own `find`, chosen for this song.
 
 ```
 new key="D# minor" bpm=140 bars=8
 section drop 1-8
 
 # find, then change the samples for the song
-find 808
-sample 808 sparky_808_eb tune D#1 fade out 20ms
+find 808 long tail
+sample 808 <808 id from find> tune D#1 fade out 20ms
 find bass loop bpm=140-150
-sample growl 3_150_asharp/chorus_saw_bass stretch 150 140 pitch -7 chop beats 1
-sample kick kick_56
-sample clap drums/clap_1
-sample hat casiotone_mt_70/hats
+sample growl <bass loop id from find> stretch 150 140 pitch -7 chop beats 1
+find punchy kick
+sample kick <kick id from find>
+find tight clap
+sample clap <clap id from find>
+find short bright hat
+sample hat <hat id from find>
 
 # tracks and buses: one bass sound on several tracks with different chains
 group drums vol=-3
@@ -997,11 +1150,11 @@ measure
 - the mix peaks +1.2 dBFS before the master (over 0 dBFS): it arrives too hot; loudest is drums ...
 - the bus clipper cuts 13.9 dB on 10.6% of samples: the peaks are too high for the loudness ...
 - too few layers in drop: median 6 per bar, the reference drop sections have 7.5 to 10
-- growl.0 (on growl_a) measures C1 +11c: not in D# minor: pitch -1.11 puts it on B
+- out of key: bar 25: growl_a: growl.0 measures C1 +11c: not in D# minor: pitch -1.11 puts it on B ...
 - clip [84] on sub play 808 at +0.3 dBFS: lower their gain= or add normalize to 808
 ```
 
-Fix them, then measure again (also run as written):
+Fix them, then measure again (run the same way):
 
 ```
 sample 808 + normalize -1
@@ -1011,7 +1164,8 @@ audition growl.5                       # listen to a slice and read its pitch
 sample growl_up growl pitch -1         # shift the whole bass towards the key
 pattern growl_a 1-8 growl_up "0 - 1 2 | 0 - 3 ."
 pattern growl_a 8 growl_up "0 1 2 3 4 5 6 7"
-sample amb 3_150_asharp/chorus_verse_ambiance stretch 150 140 pitch -7
+find texture loop bpm=140-150            # a quiet layer under the drop
+sample amb <texture loop id from find> stretch 150 140 pitch -7
 track add texture
 clip texture 1-8 amb loop              # a 7th layer
 measure drop
@@ -1024,6 +1178,13 @@ measured G. Keep going until `measure` lists no problems, then move to the next 
 ## Genres
 
 Use the genre the user asks for. Never use another genre in its place.
+
+Keep reusable genre guidance separate from individual composition choices. A previous project's
+key, preset, exact progression or melody shape is not a rule for every future song. If an existing
+file mixes them, treat the project-specific details as examples unless the current brief calls for
+them. When writing a genre file, record supported stylistic habits and their flexibility; keep
+this song's decisions in the song and turn summary. Do not fill research gaps with personal
+defaults that later become mandatory. The user's requested blend takes precedence.
 
 1. Run `genre` to see which genres have a file. Run `genre show <id>` before you write any parts,
    and follow that file's tempo, drums, bass, harmony, layers, arrangement and mix.

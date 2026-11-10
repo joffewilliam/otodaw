@@ -62,6 +62,11 @@ pub fn search(lib: &Library, text: &str, scope: Option<&str>, song_key: Option<&
     }
     let scope = Scope { id_prefix: scope.filter(|s| !s.is_empty()).map(String::from), restricted: true };
     let mut r = find_command_in(lib, &args, song_key, 0, &scope)?;
+    // The `find` command leaves out a word that fits no sample and says so. The list has no place
+    // to say it, so here a word that fits nothing finds nothing.
+    if !r.unused.is_empty() {
+        r.hits.clear();
+    }
     if starred || !tags.is_empty() {
         r.hits.retain(|h| {
             let rec = lib.record(h);
@@ -127,12 +132,13 @@ mod tests {
         assert!(all.rows.iter().any(|r| r.id == "p/b" && r.fav && r.tags == ["mine"]));
         assert!(all.rows.iter().any(|r| r.id == "p/a" && !r.fav && r.tags.is_empty()));
         let stars = search(&lib, "", None, None, 10, &u, true).unwrap();
-        assert_eq!((stars.total, ids(stars)), (2, vec!["p/b".to_string(), "q/c".to_string()]));
+        // the three fit equally, so the packs take turns (p/a, q/c, p/b) and the stars keep that order
+        assert_eq!((stars.total, ids(stars)), (2, vec!["q/c".to_string(), "p/b".to_string()]));
         // the total counts every match, the rows stop at the limit
         let one = search(&lib, "", None, None, 1, &u, true).unwrap();
         assert_eq!((one.total, one.rows.len()), (2, 1));
         // tag= reads the user's tags and the library's, with the scope and the other words
-        assert_eq!(ids(search(&lib, "tag=mine", None, None, 10, &u, false).unwrap()), ["p/b", "q/c"]);
+        assert_eq!(ids(search(&lib, "tag=mine", None, None, 10, &u, false).unwrap()), ["q/c", "p/b"]);
         assert_eq!(ids(search(&lib, "tag=MINE", Some("q/"), None, 10, &u, false).unwrap()), ["q/c"]);
         assert_eq!(ids(search(&lib, "tag=dark", None, None, 10, &u, false).unwrap()), ["p/a"]);
         assert_eq!(search(&lib, "tag=mine tag=dark", None, None, 10, &u, false).unwrap().total, 0);
@@ -140,5 +146,17 @@ mod tests {
         // a rescan that drops a sample leaves the others starred
         let lib2 = Library::new(vec![rec("p/b", &[])], String::new());
         assert_eq!(ids(search(&lib2, "", None, None, 10, &u, true).unwrap()), ["p/b"]);
+    }
+
+    #[test]
+    fn a_word_that_fits_no_sample_finds_nothing() {
+        let lib = Library::new(vec![rec("p/a", &["dark"]), rec("p/b", &[])], String::new());
+        let u = UserLib::default();
+        let total = |text: &str| search(&lib, text, None, None, 10, &u, false).unwrap().total;
+        assert_eq!(total("kick"), 2);
+        assert_eq!(total("kick dark"), 1);
+        // the `find` command would list both kicks and name the word; the list shows none
+        assert_eq!(total("kick glassy"), 0);
+        assert_eq!(total("glassy"), 0);
     }
 }

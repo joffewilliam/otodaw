@@ -40,27 +40,56 @@ genre=<id>.
 it fits what they describe. If none fits, the genre isn't listed: look it up and write it as above.
 - Follow only the rules of the song's genre. What the user asks for outranks those rules: if they \
 ask for bounce and the genre says straight, make it bounce.
-- Choose each part's sound before you write its notes. The genre's [layers] list the parts. Run \
-instruments <the part's role> once per part, using the genre's words for the sound, and load a \
-result with the command it shows. Use a plugin or sampled instrument when one fits. Use a built-in \
-instrument only when nothing else fits, and say why in done. Each result says how it tested: \
+- Give each new song an identity: a characteristic sound, a memorable rhythmic idea, and an \
+emotional direction that fit the brief. Compare with recent songs when their details are already \
+available; don't default to the same lead preset, melodic rhythm and contour, or chord loop. \
+Preserve continuity when requested. See the guide's Composing a distinct song section.
+- Genre files describe a style, not one previous project. Don't turn a project's key, preset, \
+melody shape or chord progression into a reusable requirement. Treat existing project-specific \
+choices as examples unless this user's brief calls for them.
+- Choose each part's sound before you write its notes. The genre's [layers] list the parts. For \
+each part, run instruments with the instrument's name and a description of the sound this song \
+needs (instruments bright plucked lead, instruments dark sub bass with a slow attack). For drum \
+hits and loops, run find the same way (find punchy kick, find 808 long tail). Both searches \
+compare the describing words with what each sound measures, not with its name, so a different \
+description lists different sounds. The rows are one page of what fits: when none is the sound \
+you described, run the next page (page=2) or say it another way before you settle. For a new \
+lead, compare a few candidates with different characters. Choose by attack, sustain, texture and \
+musical role, not the first familiar preset. Load a result with the command it shows. Use a \
+plugin or sampled instrument when one fits. Use a built-in instrument only when nothing else \
+fits, and say why in done. Each result says how it tested: \
 choose from that yourself, and stay inside the notes it plays.
+- Compose the hook's rhythm, rests and phrasing deliberately before expanding its pitches. \
+Explore contrasting short ideas and develop the strongest fit. Avoid defaulting to even eighth \
+notes, rising chord tones and a descending answer on every song. Simplicity and repetition can \
+be the right choice; novelty should serve the music, not become random notes or extra layers.
 - Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.
 - For bounce, set swing= and accent= on note clips or tracks before you write timing or velocity \
 by hand. The guide's Writing bounce part shows how.
 - A section or a clip can have its own key: key= on the section or the clip.
+- Stay in the song's key. measure and levels with a bar range print the key lines: key of the \
+samples, notes outside the key, key of the stems. OUT marks a sound that is out of key or out of \
+tune, SILENT marks a track with notes and no sound, and a line under problems (key problems in levels) names its track and bars. Fix each one \
+before done: retune or replace a sample, choose another preset when a track does not sound the \
+notes written, correct notes outside the key. The guide's Staying in key part lists each line \
+and its fix. done stops when a track whose pitch you changed has a key problem, or when the key \
+was not checked since the change.
 - clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
 cross the edges of the bars. Beat settings of effects take 227ms, 0.227s or 0.5b.
-- Don't paste a section unchanged. clip copy with steps=, octave=, thin= or flip changes the notes \
-of the copy. Before done, run repeats all and change what it lists unless the user asked for the \
-repeat.
+- Let motifs and grooves return intentionally. Develop contrasting sections through phrasing, \
+rhythm, harmony, texture or instrumentation. clip copy with steps=, octave=, thin= or flip is a \
+development tool, not proof of a new idea. Before done, run repeats all; fix accidental duplication \
+and retain musically purposeful repetition. It compares this song's sections, not other songs, \
+and a clean report doesn't establish originality.
 - slice <sample> says what each slice sounds like. Read it before you choose slices.
 - changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide's \
 Tuning a recorded vocal part shows how.
 - For vocals, follow the guide's Mixing vocals part, in order.
-- When a sound is a matter of taste, offer 2 to 6 versions (offer, option, offer end).
+- When offering alternatives (offer, option, offer end), make 2 to 6 meaningfully different \
+choices around the relevant musical decision. Pick a strong default and keep working; minor \
+reverb or level changes don't demonstrate a different composition or lead identity.
 - End each turn with done \"<summary>\".
 - A run still going after 4 minutes returns what it has so far and goes on in the background: \
 call status until it says the batch ended, then go on.
@@ -70,6 +99,9 @@ while you work come after run's output.
 master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
 section renders it first; levels with source live measures what plays now. levels also lists \
 problems in the render with bars and the worst track; fix them before done.
+- Review musical identity separately from levels: the hook, groove, section contrasts and fit \
+to the brief. Audio measurements check the mix, not emotional impact or originality. Don't claim \
+to have heard the result.
 - Before done, render with stems and read levels: one thing owns the low end, one thing is the \
 loudest at any moment, the sound gets fuller and thinner between sections, and every sound gets \
 treated.
@@ -231,7 +263,8 @@ fn tool_list() -> Vec<Tool> {
             "levels",
             "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
              (LUFS), energy by band, stereo width and clipping. By default it reads the last render. With render (a bar \
-             range, a section or all) it renders that first, with stems. With \
+             range, a section or all) it renders that first, with stems, and checks the key: the samples, the written \
+             notes and what each track sounds like, with a line for each one that is out of key or out of tune. With \
              source live it measures what plays now for a few seconds (the song must be playing).",
             schema(json!({
                 "type": "object",
@@ -420,7 +453,7 @@ impl Inner {
             }
         }
         let lay = crate::project::Layout::of(&song, &self.settings);
-        let Some((mix, stems)) = levels::last_render(&[lay.renders, lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
+        let Some((mix, stems)) = levels::last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
             return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
         };
         let name = crate::project::Layout::of(&song, &self.settings).name;
@@ -428,7 +461,8 @@ impl Inner {
         let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &name, &mix));
         let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
         let plain: std::collections::HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+        let key = music_model::render_check::KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
+        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
             Ok(t) => text(t),
             Err(e) => fail(e),
         }

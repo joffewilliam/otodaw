@@ -87,6 +87,11 @@ pub trait SampleBuilder {
     fn slice_facts(&mut self, _song: &Song, _name: &str) -> SR<Vec<SliceFacts>> {
         Ok(vec![])
     }
+    /// The pitch classes of the sound's steady tones, for checking a long sound against a
+    /// scale. None when this backend doesn't measure them.
+    fn pitch_classes(&mut self, _song: &Song, _name: &str) -> SR<Option<crate::theory::PitchRead>> {
+        Ok(None)
+    }
 }
 
 /// The figures of one render.
@@ -118,6 +123,12 @@ pub trait Renderer {
     fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SR<IndexMap<String, Vec<bool>>>;
     /// The measure report's lines (measure.py: layers, levels, key, clipping, gain staging).
     fn measure(&mut self, song: &Song, first: i64, last: i64) -> SR<Vec<String>>;
+    /// The key check of the last `measure` or the last `render` with stems: the key lines and
+    /// the problems among them, with their tracks. Its `time` and `mix` are left for the command
+    /// to fill. None when this renderer has no key check.
+    fn key_check(&mut self) -> Option<crate::render_check::KeyCheck> {
+        None
+    }
     /// Export audio (`export.rs`): render the range once and write the mix, the stems and the
     /// measure report to `spec.dir`. Files appear under their final names only when the whole
     /// export worked; a cancel or an error leaves none.
@@ -126,13 +137,26 @@ pub trait Renderer {
     }
 }
 
+/// What a library search found, as library.search returns it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// One page of the records that fit, ordered by how well they fit. Records that fit equally
+    /// come in a fixed order that spreads them over the packs and over dark and bright, short
+    /// and long.
+    pub rows: Vec<PyVal>,
+    /// How many records fit, on all pages.
+    pub total: usize,
+    /// The search words that fit no record and were left out.
+    pub unused: Vec<String>,
+}
+
 /// The sample library. Queries and records are the library's own fields (`library.py`), held
 /// as Python-style values so the command layer can read and print them.
 pub trait Library {
     /// `find` words -> query fields (`type`, `words`, `key`, `limit` ...), as library.parse_cli_query.
     fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>>;
-    /// Records best first, as library.find(**query).
-    fn find(&mut self, query: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>>;
+    /// The records that fit, as library.search(**query).
+    fn search(&mut self, query: &IndexMap<String, PyVal>) -> SR<Found>;
     /// The result table, as library.table(rows, show_tune).
     fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String>;
     /// One record by its full id, as library.get(id).
@@ -192,7 +216,7 @@ impl Library for NoAudio {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
         no()
     }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> {
         no()
     }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
@@ -238,7 +262,7 @@ pub struct PluginParamDesc {
 }
 
 /// What a test note showed about a sound.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SoundFacts {
     pub sounds: bool,
     /// The lowest and highest test notes that played.
@@ -253,6 +277,25 @@ pub struct SoundFacts {
     pub load_ms: u64,
     /// The same for two sounds of a plugin that play the same audio.
     pub fingerprint: String,
+    /// The mean frequency of the test note in Hz: higher is brighter. 0 = not measured.
+    pub mean_hz: f64,
+    /// Milliseconds a held note takes to fall to a tenth of its peak. 0 = it holds, or not measured.
+    pub decay_ms: i64,
+    /// How much like noise the sound is: 0 is a pure tone, 1 is noise. 0 also when not measured.
+    pub noise: f64,
+    /// How the pitch heard relates to the key played. "" = not measured. "follows" = one clear
+    /// pitch that moves with the key. "fixed" = the same pitch on every key. "many" = more than one
+    /// pitch on one key, or a pitch that changes (a chord, an arpeggio, a sequence). "none" = no
+    /// clear pitch.
+    pub pitch: String,
+    /// For "follows": whole semitones the sound is above the key played (12 = an octave up).
+    pub off_semis: i64,
+    /// For "follows": the cents left after `off_semis`, -50 to 50.
+    pub off_cents: f64,
+    /// The test heard nothing before its wait ran out: the sound may still have been loading.
+    /// `sounds` is false, nothing else is measured and no result is kept, so the sound is tested
+    /// again later.
+    pub not_loaded: bool,
 }
 
 /// A sampled instrument on this computer that a plugin plays: `track set <t>
@@ -302,6 +345,35 @@ pub trait Plugins {
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
         let _ = (id, preset);
         false
+    }
+    /// The kept results of `check_sound` for these sounds (plugin id, preset), in the same order,
+    /// without playing anything. None for a sound with no kept result, and for every sound when
+    /// this program keeps none.
+    fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<SoundFacts>> {
+        sounds.iter().map(|_| None).collect()
+    }
+    /// `check_sound` for the background tests: a sound that didn't load in time the last time
+    /// (`SoundFacts::not_loaded`) is tested again with a longer wait, where `check_sound` leaves
+    /// it. After a few tests without a sound it is kept as silent.
+    fn check_sound_again(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+        self.check_sound(id, preset)
+    }
+    /// Test the sound now, whatever is kept, and keep the new result. None when this program
+    /// can't test sounds.
+    fn test_sound(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+        let _ = (id, preset);
+        Ok(None)
+    }
+    /// The kept result of `check_sound` for this sound. Tests nothing.
+    fn kept_sound(&mut self, id: &str, preset: Option<&str>) -> Option<SoundFacts> {
+        let _ = (id, preset);
+        None
+    }
+    /// Drop the kept results of every sound of the plugin, so they are tested again. The number
+    /// of sounds that had one.
+    fn forget_sounds(&mut self, id: &str) -> SR<usize> {
+        let _ = id;
+        Ok(0)
     }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {

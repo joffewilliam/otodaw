@@ -9,22 +9,21 @@
 
 pub mod fft;
 pub mod genre;
+pub mod keys;
 
 use crate::master::MasterInfo;
 use crate::render::Rendered;
 use crate::samples::{SampleSource, SR};
 use indexmap::IndexMap;
 use music_model::py;
+use music_model::render_check::KeyCheck;
 use music_model::song::{Song, Track};
 use music_model::timing::Timing;
-use music_model::theory::{key_fits, key_note, note_name, NOTE_NAMES};
+use music_model::theory::names_drum;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub const LAYER_FLOOR_DB: f64 = -60.0;
-const DRUM_WORDS: [&str; 18] = [
-    "kick", "clap", "snare", "hat", "perc", "drum", "cymbal", "crash", "ride", "shaker", "tom", "fx", "noise", "riser", "impact", "sweep", "zap", "fill",
-];
 const KIND_WORDS: [(&str, &str); 10] = [
     ("false_drop", "false_drop"),
     ("falsedrop", "false_drop"),
@@ -163,11 +162,6 @@ fn rng(v: &[f64]) -> String {
     }
 }
 
-fn drumish(names: &[&str]) -> bool {
-    let t = names.iter().filter(|n| !n.is_empty()).map(|n| n.to_lowercase()).collect::<Vec<_>>().join(" ");
-    DRUM_WORDS.iter().any(|w| t.contains(w))
-}
-
 fn leaves<'a>(song: &'a Song, group: &str) -> Vec<&'a Track> {
     let mut out = vec![];
     for t in song.children(group) {
@@ -247,6 +241,18 @@ fn grid_cell(t: &Timing, a: i64, secs: f64) -> i64 {
 /// The `measure` report lines of bars first..=last, from a render of that range (`res`, with
 /// every track's stem and the master stage), as `measure.py` prints them.
 pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples: &mut dyn SongSamples, cfg: &MeasureCfg) -> Result<Vec<String>, String> {
+    measure_report(song, first, last, res, samples, cfg).map(|(lines, _)| lines)
+}
+
+/// The key check of a render of bars first..=last that kept its stems: what `measure` reports
+/// about the key, for a render that prints no report.
+pub fn key_check_of(song: &Song, first: i64, last: i64, res: &Rendered, samples: &mut dyn SongSamples) -> Result<KeyCheck, String> {
+    let flat = music_model::pattern::flat(song)?;
+    keys::key_check(&flat, first, last, &res.stems, &bar_starts(&flat, first, last), samples)
+}
+
+/// `measure_lines`, and the key check its key lines and key problems come from.
+pub fn measure_report(song: &Song, first: i64, last: i64, res: &Rendered, samples: &mut dyn SongSamples, cfg: &MeasureCfg) -> Result<(Vec<String>, KeyCheck), String> {
     // a pattern clip has no sample of its own: measure the plain clips it plays
     let flat = music_model::pattern::flat(song)?;
     let s: &Song = &flat;
@@ -446,7 +452,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
     }
 
     // ------------------------------------------------ bass slices in drops
-    let bass_tracks: HashSet<&str> = s.tracks.iter().filter(|t| t.kind == "track" && !drumish(&[&t.name, &t.group])).map(|t| t.name.as_str()).collect();
+    let bass_tracks: HashSet<&str> = s.tracks.iter().filter(|t| t.kind == "track" && !names_drum(&[&t.name, &t.group])).map(|t| t.name.as_str()).collect();
     for (name, a, b, kind) in &secs_in {
         if *kind != Some("drop") {
             continue;
@@ -526,51 +532,9 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
     }
 
     // ------------------------------------------------ key
-    let mut seen: IndexMap<String, (String, String)> = IndexMap::new();
-    if s.info.key.is_empty() {
-        body.push("key: not checked, the song has no key".into());
-    } else {
-        for c in &s.clips {
-            // a section with its own key: the sample is checked against that key
-            let want = s.clip_key(c);
-            let label = if want == s.info.key { c.sample.clone() } else { format!("{} in {want}", c.sample) };
-            if c.is_note() || c.sample.is_empty() || !(first <= c.bars[0] && c.bars[0] <= last) || seen.contains_key(&label) {
-                continue;
-            }
-            let t = s.track(&c.track)?;
-            let sd = s.sample(&c.sample)?;
-            let leaf = sd.from.rsplit('/').next().unwrap_or("");
-            if drumish(&[&c.track, &t.group, &c.sample, leaf]) {
-                continue;
-            }
-            let smp = samples.get(s, &c.sample)?;
-            let secs = smp.data.frames() as f64 / sr;
-            if secs < 0.09 {
-                continue;
-            }
-            let (found, kn) = if secs <= 4.0 {
-                let Some(root) = samples.root(s, &c.sample)? else { continue };
-                let kn = key_note(Some(root), want)?;
-                (note_name(Some(root), true), kn)
-            } else {
-                let k = samples.chroma_key(s, &c.sample)?;
-                let Some(pc) = k.pc else { continue };
-                if k.corr < 0.6 {
-                    continue;
-                }
-                let kn = if key_fits(pc, &k.mode, want)? { String::new() } else { format!("reads as {} {}, not {want}", NOTE_NAMES[pc as usize], k.mode) };
-                (format!("{} {}", NOTE_NAMES[pc as usize], k.mode), kn)
-            };
-            if !kn.is_empty() {
-                flags.push(format!("{} (on {}) measures {found}: {kn}", c.sample, c.track));
-            }
-            seen.insert(label, (found, kn));
-        }
-    }
-    if !seen.is_empty() {
-        let shown: Vec<String> = seen.iter().take(12).map(|(k, v)| format!("{k} {}{}", v.0, if v.1.is_empty() { "" } else { " OUT" })).collect();
-        body.push(format!("key: {}{}", shown.join(", "), if seen.len() > 12 { format!(" (+{} more)", seen.len() - 12) } else { String::new() }));
-    }
+    let key = keys::key_check(s, first, last, &res.stems, &starts, samples)?;
+    body.extend(key.lines.iter().cloned());
+    flags.extend(key.problems.iter().map(|p| p.line.clone()));
 
     // ------------------------------------------------ clipping
     let mut peaks: IndexMap<String, f64> = IndexMap::new();
@@ -639,7 +603,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         out.push(format!("problems ({}):", flags.len()));
         out.extend(flags.iter().map(|t| format!("  - {t}")));
     }
-    Ok(out)
+    Ok((out, key))
 }
 
 #[cfg(test)]
@@ -722,10 +686,4 @@ bars = 8
         assert_eq!(grid_cell(&t, 3, 2.0 * s.bar_s() + s.beat_s()), 4);
     }
 
-    #[test]
-    fn drum_words_match_the_names() {
-        assert!(drumish(&["kick_a", ""]));
-        assert!(drumish(&["bass", "drums"]));
-        assert!(!drumish(&["bass", "", "pad.wav"]));
-    }
 }

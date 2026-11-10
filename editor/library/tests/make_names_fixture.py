@@ -230,6 +230,21 @@ def main():
         ("edmprod_edm_starter", "/lib/edm", "One Shot/Bell F#.wav"),
         ("mck_drum_machines", "/lib/mck", "TR8/BD/Kick 1.wav"),
         ("mck_drum_machines", "/lib/mck", "RD6/hats/CH.wav"),
+        # SD and BD are a snare and a kick only in a short name; a lone last letter is a key only
+        # for a sound that has a pitch
+        ("mck_drum_machines", "/lib/mck", "TR8/x/011_909_AttackSD_1.wav"),
+        ("mck_drum_machines", "/lib/mck", "TR8/x/012_909_AttackBD_1.wav"),
+        ("sound_library", "/lib/sl", "Sonniss/Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav"),
+        ("sound_library", "/lib/sl", "Sonniss/Gentle Wind/EFX SD Wind Soft Whistling Gusts 04.wav"),
+        ("sound_library", "/lib/sl", "Sonniss/Mini Countryman F60 SD/idle 03.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "808s/Clean 808 F.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Drums/Snare A.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Drums/Snare (A).wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Kit G/Clap 2.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Kit Gm/Clap 2.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Loops/Hat Loop 120 B.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "Loops/Bass Loop 120 B.wav"),
+        ("edmprod_edm_starter", "/lib/edm", "F# Bass 01 A.wav"),
     ]
     syn_m = [
         {"length_s": 2.0, "peak_db": -1.0, "f0_midi": 44.2, "f0_conf": 0.8, "centroid_hz": 900.0, "stereo": "mono", "width": 0.0},
@@ -316,7 +331,9 @@ def main():
             "Vocal Chop", "chop vox", "Vox Phrase Chop", "demo", "Demo Song", "song demo", "DEMO", "demos", "mydemo", "my.demo.wav",
             "Stick Drop", "Foley Footsteps", "Hats", "Bongo", "WoodBlock", "e piano", "E Piano", "Rhodes Chord", "Wurlitzer", "Pizz", "Synth Lead",
             "Atmos", "Glitch FX", "Reverse", "Reversed Cymbal", "China", "Splash", "Crash", "Ride", "Rim Shot", "Sidestick", "Bass Drum",
-            "BD", "SD", "kck", "Reese Bass", "Basses", "Screech", "ooh", "Aah", "ahhs", "Adlib", "ad lib", "Words", "Orchestral Strings"]
+            "BD", "SD", "kck", "909 AttackSD 1", "012_909_AttackBD_1", "BD Long Tail 2", "SD one two three",
+            "EFX SD Wind Soft Whistling Gusts 04", "Mini Countryman F60 SD 03", "Neumann KMR 81+SD 702", "SD Snare BD",
+            "Ring Out 02 A", "Clean 808 F", "F# Bass 01 A", "Bb Pad A", "Pad (C) A", "Lead C3 A", "Take B dry", "Reese Bass", "Basses", "Screech", "ooh", "Aah", "ahhs", "Adlib", "ad lib", "Words", "Orchestral Strings"]
     for t in hand:
         add(t)
     text_cases = []
@@ -375,7 +392,8 @@ def main():
         "TYPES": L.TYPES, "EXCLUDED_LIBS": L.EXCLUDED_LIBS, "ONLY_DIRS": {k: sorted(v) for k, v in L.ONLY_DIRS.items()},
         "PACK_HINT": L.PACK_HINT, "PACK_FORCE": {k: [v[0], sorted(v[1])] for k, v in L.PACK_FORCE.items()},
         "FOLDER_FIRST": sorted(L.FOLDER_FIRST), "NOTE_PC": L.NOTE_PC, "PC_NAMES": L.PC_NAMES,
-        "TYPE_RULES": L.TYPE_RULES, "FOLDER_RULES": L.FOLDER_RULES, "GENERIC_DIRS": sorted(L._GENERIC_DIRS),
+        "TYPE_RULES": L.TYPE_RULES, "SHORT_NAME_RULES": L.SHORT_NAME_RULES, "SHORT_NAME_WORDS": L.SHORT_NAME_WORDS,
+        "NO_KEY_LOOPS": sorted(L.NO_KEY_LOOPS), "FOLDER_RULES": L.FOLDER_RULES, "GENERIC_DIRS": sorted(L._GENERIC_DIRS),
         "LOOP_AS_DRUM": sorted(L.LOOP_AS_DRUM), "LOOP_AS_TOP": sorted(L.LOOP_AS_TOP), "NO_LOOP_TYPES": sorted(L.NO_LOOP_TYPES),
         "LOOP_GUESS_TYPES": sorted(t for t in L.LOOP_GUESS_TYPES if t is not None), "LOOP_GUESS_HAS_NONE": None in L.LOOP_GUESS_TYPES,
         "KEY_TYPES": sorted(L.KEY_TYPES), "STOP_TAGS": sorted(L.STOP_TAGS), "DESCRIPTORS": sorted(L.DESCRIPTORS),

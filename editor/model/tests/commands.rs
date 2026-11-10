@@ -157,12 +157,34 @@ impl SampleBuilder for Fake {
     }
 }
 
+thread_local! {
+    /// The key check of this test's last fake `measure` or stems render.
+    static KEY: RefCell<Option<music_model::render_check::KeyCheck>> = const { RefCell::new(None) };
+}
+
+/// The fake key check: every plain track whose name starts with `sour` is out of key.
+fn fake_key_check(song: &Song) {
+    use music_model::render_check::{KeyCheck, KeyProblem};
+    let sour: Vec<&str> = song.tracks.iter().filter(|t| t.name.starts_with("sour")).map(|t| t.name.as_str()).collect();
+    let rows: Vec<String> = song.tracks.iter().filter(|t| t.kind == "track").map(|t| format!("{} {}", t.name, if sour.contains(&t.name.as_str()) { "OUT (bars 1-2)" } else { "in key" })).collect();
+    let k = KeyCheck {
+        checked: true,
+        lines: vec![format!("key of the stems: {}", rows.join(", "))],
+        problems: sour.iter().map(|n| KeyProblem { track: n.to_string(), line: format!("out of key: bars 1-2: {n}: it sounds C#, not in C minor (40% of its tones); use another sample") }).collect(),
+        ..KeyCheck::default()
+    };
+    KEY.with(|c| *c.borrow_mut() = Some(k));
+}
+
 impl Renderer for Fake {
-    fn render(&mut self, _: &Song, first: i64, last: i64, out: &Path, mp3: bool, _: bool) -> SR<RenderReport> {
+    fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SR<RenderReport> {
         std::fs::create_dir_all(out.parent().unwrap()).unwrap();
         std::fs::write(out, b"RIFF").unwrap();
         if mp3 {
             std::fs::write(out.with_extension("mp3"), b"ID3").unwrap();
+        }
+        if stems {
+            fake_key_check(song);
         }
         Ok(RenderReport { bars: (first..=last).map(|b| (b, -12.0)).collect(), target_lufs: -7.0, ..Default::default() })
     }
@@ -182,8 +204,12 @@ impl Renderer for Fake {
         }
         Ok(out)
     }
-    fn measure(&mut self, _: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+    fn measure(&mut self, song: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+        fake_key_check(song);
         Ok(vec![format!("measure bars {first}-{last}")])
+    }
+    fn key_check(&mut self) -> Option<music_model::render_check::KeyCheck> {
+        KEY.with(|c| c.borrow().clone())
     }
 }
 
@@ -2511,7 +2537,7 @@ fn song_with_raw_track() -> T {
 fn done_stops_once_then_goes_through_and_says_what_is_left() {
     let mut e = song_with_raw_track();
     let text = e.fails("done \"first go\"", "no effects: pad");
-    assert!(text.contains("fx <track> add") && text.contains("raw=") && !text.contains("kick,"), "{text}");
+    assert!(text.contains("fx <track> add") && text.contains("raw=") && text.contains("no effects: pad play"), "{text}");
     assert!(text.contains("no stems newer"), "{text}");
     let out = e.run("done \"first go\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");
@@ -2520,6 +2546,103 @@ fn done_stops_once_then_goes_through_and_says_what_is_left() {
     // the next turn starts over
     e.run("clip pad 3 pad");
     e.fails("done \"more pad\"", "no effects: pad");
+}
+
+/// A song whose `sour` track the fake key check finds out of key. Both tracks have an effect, so
+/// the only lines `done` has are about the render and the key.
+fn song_with_sour_track() -> T {
+    let mut e = T::new("sourdone").basic(8);
+    e.run("track add sour");
+    e.run("clip kick 1 hit");
+    e.run("clip sour 1-2 pad");
+    e.run("fx kick add eq lowcut 30Hz");
+    e.run("fx sour add eq lowcut 120Hz");
+    e
+}
+
+fn key_file(e: &T) -> PathBuf {
+    e.s.layout().outputs.join(music_model::render_check::KEY_CHECK_FILE)
+}
+
+#[test]
+fn measure_and_a_render_with_stems_keep_their_key_check() {
+    let mut e = song_with_sour_track();
+    assert!(!key_file(&e).exists());
+    // a render without stems checks no key
+    e.run("render all nomp3");
+    assert!(!key_file(&e).exists());
+    e.run("measure 1-4");
+    let k = music_model::render_check::KeyCheck::load(&key_file(&e)).unwrap();
+    assert_eq!((k.first, k.last, k.mix.as_str(), k.checked), (1, 4, "", true));
+    assert_eq!(k.problems.len(), 1);
+    assert_eq!(k.problems[0].track, "sour");
+    assert!(!k.time.is_empty());
+    // a render with stems lists the key problems and names its file
+    let out = e.run("render all nomp3 stems");
+    let at = out.iter().position(|l| l == "key problems (1):").unwrap_or_else(|| panic!("{out:?}"));
+    assert_eq!(out[at + 1], "  - out of key: bars 1-2: sour: it sounds C#, not in C minor (40% of its tones); use another sample");
+    let k = music_model::render_check::KeyCheck::load(&key_file(&e)).unwrap();
+    assert_eq!((k.first, k.last, k.mix.as_str()), (1, 8, "t_all.wav"));
+}
+
+#[test]
+fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
+    let mut e = song_with_sour_track();
+    // nothing measured since the clips went in
+    let text = e.fails("done \"built\"", "key not checked since this turn's changes to kick, sour (bars 1-2): send levels render=all (or measure all), then done");
+    assert!(!text.contains("out of key"), "{text}");
+    let out = e.run("done \"built\"");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: key not checked since")), "{out:?}");
+
+    // the next turn changes the sour track and measures: the key problem stops done once
+    e.run("clip set sour 1 transpose=1");
+    e.run("measure all");
+    let text = e.fails("done \"moved\"", "out of key: bars 1-2: sour: it sounds C#, not in C minor");
+    assert!(!text.contains("key not checked"), "{text}");
+    let out = e.run("done \"moved\"");
+    assert!(out[0].starts_with("turn done:"), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: out of key: bars 1-2: sour")), "{out:?}");
+
+    // a change after the measure: the check is old again. One second apart, as the log counts
+    e.run("measure all");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    e.run("clip set sour 1 transpose=2");
+    e.fails("done \"again\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("done \"again\"");
+
+    // a check of other bars does not cover the track
+    e.run("clip set sour 1 transpose=0");
+    e.run("measure 5-8");
+    e.fails("done \"part\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("done \"part\"");
+
+    // a turn that changes no pitch is not asked for anything, and one that changes only the
+    // kick is not told about the sour track
+    e.run("track set sour vol=-3");
+    let out = e.run("done \"level\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
+    e.run("clip set kick 1 transpose=1");
+    e.run("measure all");
+    let out = e.run("done \"kick\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
+}
+
+#[test]
+fn done_lists_the_notes_a_turn_left_outside_the_key() {
+    let mut e = T::new("outsidedone").basic(8);
+    e.run("fx pad add eq lowcut 120Hz");
+    e.run("clip pad 1-2 pad notes=\"1 . n3 . | 5 . . .\"");
+    e.run("measure all");
+    let text = e.fails("done \"line\"", "notes outside the key: bars 1-2: pad: E1 at 1:3 in the clip at bar 1 is not in C minor");
+    assert!(text.contains("roll pad 1 ...") && text.contains("keep them if they are meant"), "{text}");
+    // the notes are meant: the next done goes through and still names them
+    let out = e.run("done \"line\"");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: notes outside the key: bars 1-2: pad")), "{out:?}");
+    // fixed notes leave nothing
+    e.run("clip set pad 1 notes=\"1 . 3 . | 5 . . .\"");
+    e.run("measure all");
+    let out = e.run("done \"fixed\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
 }
 
 #[test]
@@ -2920,6 +3043,55 @@ fn roll_lists_and_edits_notes() {
     e.run("pattern kick 1 hit \"x - - -\"");
     e.fails("roll kick 1", "audio clip");
     e.fails("roll pad 5", "no pad clip starts at bar 5");
+}
+
+// notes outside the clip's key are written, and the reply says which and where
+#[test]
+fn replies_list_the_notes_outside_the_key() {
+    let mut e = T::new("outside").basic(8);
+    // all in C minor: no extra line
+    let out = e.run("clip pad 1-2 bass notes \"1 . . - | 3 . 5, .\"");
+    assert_eq!(out.len(), 2, "{out:?}");
+    // #4 is F#, n3 is E: neither is in C minor
+    let out = e.run("clip pad 3-4 bass notes \"1 #4 . - | n3 . 5 .\" octave=2");
+    assert_eq!(out.last().unwrap(), "  outside C minor: F#2 at 1:2, E2 at 2:1");
+    assert_eq!(e.clips("pad")[1].notes.as_deref(), Some("1 #4 . - | n3 . 5 ."));
+    // clip set: new notes, and the same notes read in another key
+    let out = e.run("clip set pad 1 notes=\"1 b2 . -\"");
+    assert_eq!(out.last().unwrap(), "  outside C minor: C#1 at 1:2");
+    let out = e.run("clip set pad 1 notes=\"1 b3 . -\"");
+    assert_eq!(out.len(), 1, "{out:?}");
+    let out = e.run("clip set pad 1 key=\"C major\"");
+    assert_eq!(out.last().unwrap(), "  outside C major: D#1 at 1:2");
+    e.run("clip set pad 1 key=none");
+    // a change that sets no pitch says nothing
+    let out = e.run("clip set pad 3 gain=-3");
+    assert_eq!(out.len(), 1, "{out:?}");
+    // roll: add, move, set note=, transpose and flip say it; the note still goes in
+    let out = e.run("roll pad 1 add 1:4 F#1 len=1");
+    assert_eq!(out, ["clip [0] on pad: added F#1 at 1:4 (1 beat); 3 notes", "  outside C minor: F#1 at 1:4"]);
+    let out = e.run("roll pad 1 move 3 pitch=1");
+    assert_eq!(out.len(), 1, "G1 is in the key: {out:?}");
+    let out = e.run("roll pad 1 set 3 note=A1");
+    assert_eq!(out[1], "  outside C minor: A1 at 1:4");
+    let out = e.run("roll pad 1 set 3 vel=90");
+    assert_eq!(out.len(), 1, "no pitch was set: {out:?}");
+    let out = e.run("roll pad 1 transpose 3 pitch=-2");
+    assert_eq!(out.len(), 1, "G1 is in the key: {out:?}");
+    let out = e.run("roll pad 1 transpose all pitch=1");
+    assert_eq!(out[1], "  outside C minor: C#1 at 1:1, E1 at 1:2");
+    // a muted note does not sound, so it is not listed
+    e.run("roll pad 1 set 1 mute");
+    let out = e.run("roll pad 1 transpose 3 oct=1");
+    assert_eq!(out[1], "  outside C minor: E1 at 1:2");
+    // a pattern's notes read against the song key
+    e.run("pattern new verse bars=1");
+    let out = e.run("pattern notes verse pad sample=bass \"1 . b5 .\" octave=2");
+    assert_eq!(out.last().unwrap(), "  outside C minor: F#2 at 1:3");
+    let out = e.run("pattern notes verse pad \"1 . 5 .\"");
+    assert_eq!(out.len(), 1, "{out:?}");
+    let out = e.run("roll pad pattern:verse add 1:2 A2 len=1");
+    assert_eq!(out[1], "  outside C minor: A2 at 1:2");
 }
 
 #[test]
@@ -3982,8 +4154,8 @@ impl music_model::seams::Library for TwoSamples {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
         Err(SeamError::User("no query".into()))
     }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
-        Ok(vec![])
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> {
+        Ok(Found::default())
     }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
         Ok(String::new())
@@ -3994,6 +4166,86 @@ impl music_model::seams::Library for TwoSamples {
     fn ids(&mut self) -> SR<Vec<String>> {
         Ok(vec!["packa/kick_one".into(), "packa/kick_two".into(), "packb/snare_x".into()])
     }
+}
+
+/// A library of 23 claps for the `find` command's own lines. It reads `n=`, `page=` and `key=`,
+/// gives the page asked for, fits no sample to the word "glassy", and finds nothing for "nothing"
+/// or in the key of C.
+struct Claps;
+
+impl music_model::seams::Library for Claps {
+    fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>> {
+        let mut q = IndexMap::new();
+        let mut words = vec![];
+        for a in args {
+            if let Some(v) = a.strip_prefix("n=") {
+                q.insert("limit".to_string(), PyVal::Int(v.parse().unwrap()));
+            } else if let Some(v) = a.strip_prefix("page=") {
+                q.insert("page".to_string(), PyVal::Int(v.parse().unwrap()));
+            } else if let Some(v) = a.strip_prefix("key=") {
+                q.insert("key".to_string(), PyVal::Str(v.to_string()));
+            } else {
+                words.push(PyVal::Str(a.clone()));
+            }
+        }
+        q.insert("words".to_string(), PyVal::List(words));
+        Ok(q)
+    }
+    fn search(&mut self, q: &IndexMap<String, PyVal>) -> SR<Found> {
+        let words: Vec<String> = match q.get("words") {
+            Some(PyVal::List(l)) => l.iter().map(PyVal::str).collect(),
+            _ => vec![],
+        };
+        let unused: Vec<String> = words.iter().filter(|w| *w == "glassy").cloned().collect();
+        let in_c = matches!(q.get("key"), Some(PyVal::Str(k)) if k.starts_with('C'));
+        if in_c || words.iter().any(|w| w == "nothing") {
+            return Ok(Found { rows: vec![], total: 0, unused });
+        }
+        let num = |k: &str, or: usize| q.get(k).and_then(PyVal::as_num).map_or(or, |v| v as usize);
+        let (limit, page) = (num("limit", 20), num("page", 1));
+        let all: Vec<PyVal> = (0..23).map(|i| PyVal::Dict(IndexMap::from([("id".to_string(), PyVal::Str(format!("pack/clap_{i:02}")))]))).collect();
+        let rows = if limit == 0 { all } else { all.into_iter().skip((page - 1) * limit).take(limit).collect() };
+        Ok(Found { rows, total: 23, unused })
+    }
+    fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String> {
+        let ids: Vec<String> = rows.iter().map(|r| if let PyVal::Dict(d) = r { d["id"].str() } else { String::new() }).collect();
+        Ok(format!("{}{}", if show_tune { "tune\n" } else { "" }, ids.join("\n")))
+    }
+    fn get(&mut self, _: &str) -> SR<Option<PyVal>> {
+        Ok(None)
+    }
+    fn ids(&mut self) -> SR<Vec<String>> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn find_says_how_many_samples_fit_the_next_rows_and_the_words_it_left_out() {
+    let mut e = T::new("find_lines").basic(4);
+    e.s.backends.borrow_mut().library = Box::new(Claps);
+    let ids = |from: usize, to: usize| (from..to).map(|i| format!("pack/clap_{i:02}")).collect::<Vec<_>>();
+    let with = |first: &str, rows: Vec<String>, last: &[&str]| [vec![first.to_string()], rows, last.iter().map(|s| s.to_string()).collect()].concat();
+    // the first line counts every sample that fits, and the last names the command for the next rows
+    assert_eq!(e.run("find clap key=any"), with("1-10 of 23 samples that fit:", ids(0, 10), &["Next rows: find clap key=any page=2"]));
+    assert_eq!(e.run("find clap key=any page=2"), with("11-20 of 23 samples that fit:", ids(10, 20), &["Next rows: find clap key=any page=3"]));
+    assert_eq!(e.run("find clap key=any page=3"), with("21-23 of 23 samples that fit:", ids(20, 23), &[]));
+    assert_eq!(e.run("find clap key=any n=5 page=2"), with("6-10 of 23 samples that fit:", ids(5, 10), &["Next rows: find clap key=any n=5 page=3"]));
+    // every sample on one page: no range and no next rows
+    assert_eq!(e.run("find clap key=any n=30"), with("23 samples that fit:", ids(0, 23), &[]));
+    assert_eq!(e.run("find clap key=any n=0"), with("23 samples that fit:", ids(0, 23), &[]));
+    // a page after the last one
+    assert_eq!(e.run("find clap key=any page=4"), ["no rows on page 4: the last page is 3"]);
+    // a word that fits no sample is named under the table
+    let left_out = "No name and no measurement matched: glassy. Say it another way.";
+    assert_eq!(e.run("find glassy clap key=any"), with("1-10 of 23 samples that fit:", ids(0, 10), &[left_out, "Next rows: find glassy clap key=any page=2"]));
+    assert_eq!(e.run("find nothing glassy key=any"), ["no match", left_out]);
+    assert_eq!(e.run("find nothing key=any"), ["no match; try fewer words"]);
+    // the song's key (C minor) is tried first; with nothing in it, the samples of every key
+    // are listed and the first line says so
+    let out = e.run("find clap");
+    assert_eq!(out[0], "1-10 of 23 samples that fit (none in C minor; these are in other keys: tune or pitch them):");
+    assert_eq!(out.last().unwrap(), "Next rows: find clap page=2");
+    assert_eq!(e.run("find nothing"), ["no match (none in C minor; these are in other keys: tune or pitch them); try fewer words"]);
 }
 
 #[test]

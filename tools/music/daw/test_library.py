@@ -42,6 +42,11 @@ def test_parse_key():
         assert k is not None, f"no key in {text!r}"
         assert (k["pc"], k["mode"]) == (pc, mode), f"{text!r}: got {k}"
     assert lib.parse_key("Brass A#2")["octave"] == 2
+    # a lone last letter is weak (it may be a take); a key written any other way is not
+    for text, weak in {"clean 808 F": True, "Ring Out 02 A": True, "Kick (A)": False, "4 150 B": False,
+                       "Brass A2": False, "Bb": False, "F# Bass 01 A": False}.items():
+        assert lib.parse_key(text)["weak"] is weak, text
+    assert lib.parse_key("F# Bass 01 A")["pc"] == 6
     for text in ["A Bit Not Stable", "Bass Drum", "Deep Bass 3", "Dry Vox", "Hat 10", "Kick 11", "Snare Roll"]:
         assert lib.parse_key(text) is None, f"false key in {text!r}: {lib.parse_key(text)}"
 
@@ -98,6 +103,10 @@ def test_type_from_names():
         "Chorus High Pluck 145 Gm": "pluck", "Chorus Wobble Chords 140 G#m": "growl", "Chorus Brass": "brass",
         "Vinyl Noise 4": "noise", "Metal Perc 13": "perc", "AnthemChordsHigh": "chord", "Dry Vox +12": "vocal",
         "Kick (A)": "kick", "Weird Thing": None,
+        # SD and BD are a snare and a kick in a short drum machine name only
+        "011_909_AttackSD_1": "snare", "012_909_AttackBD_1": "kick", "SD": "snare",
+        "EFX SD Wind Soft Whistling Gusts 04": None, "EFX SD Fire in Metal Stove 03": None,
+        "Mini Countryman F60 SD 03 - EXT DRY - start drive away": None, "EFX SD Flash 24 Ride Rivets 02": "ride",
     }
     for name, want in cases.items():
         got = lib.type_from_text(name)
@@ -124,6 +133,19 @@ def test_make_record_sources():
     assert (r["kind"], r["bpm"], r["bpm_source"], r["bars"]) == ("loop", 140.0, "measured", 4)
     r = lib.make_record("p", root, root / "FX" / "8 Bar Riser.wav", dict(m, length_s=13.714), None)
     assert (r["kind"], r["type"], r["bpm_source"], round(r["bpm"])) == ("one_shot", "riser", "name_bars", 140)
+    # a lone last letter is a key only for a sound that has a pitch, or when the measured pitch agrees
+    quiet = dict(m, f0_midi=None, f0_conf=0.0, chroma_root=None, chroma_conf=0.0, length_s=0.3)
+    key = lambda rel, mm=quiet: (lambda r: (r["type"], r["key"], r["key_source"]))(lib.make_record("p", root, root / rel, mm, None))  # noqa: E731
+    assert key("Drums/Snare A.wav") == ("snare", None, None)
+    assert key("Drums/Snare (A).wav") == ("snare", "A", "name")
+    assert key("Drums/Snare F#.wav") == ("snare", "F#", "name")
+    assert key("Kit G/Clap 2.wav") == ("clap", None, None)
+    assert key("Kit Gm/Clap 2.wav") == ("clap", "Gm", "folder")
+    assert key("4 150 B/Chorus Hats.wav")[1:] == ("B", "folder")
+    assert key("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav")[1] is None
+    assert key("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav")[0] != "snare"
+    assert key("One-Shots/Cowbell - Layer 1 - A.wav", dict(quiet, f0_midi=69.2, f0_conf=0.8)) == ("perc", "A", "name")
+    assert key("One-Shots/Cowbell - Layer 1 - A.wav", dict(quiet, f0_midi=62.0, f0_conf=0.8)) == ("perc", None, None)
 
 
 # ------------------------------------------------------------------------------- measurement
@@ -230,9 +252,11 @@ class FakeLib:
 
     def __enter__(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="libtest_"))
-        self.saved = (lib.LIBS, lib.INDEX_PATH, lib.CACHE, lib.instrument_records, lib._CACHE.copy())
+        self.saved = (lib.LIBS, lib.INDEX_PATH, lib.CACHE, lib.instrument_records, lib._CACHE.copy(), lib.SAMPLE_FOLDERS)
         build_fake(self.tmp / "libs")
         lib.LIBS, lib.CACHE = self.tmp / "libs", self.tmp / "cache"
+        # not this computer's sample folders (the settings): only the invented library
+        lib.SAMPLE_FOLDERS = []
         lib.INDEX_PATH = lib.CACHE / "library_index.json"
         lib.instrument_records = lambda: {}
         lib._CACHE.clear()
@@ -247,6 +271,7 @@ class FakeLib:
 
     def __exit__(self, *a):
         lib.LIBS, lib.INDEX_PATH, lib.CACHE, lib.instrument_records = self.saved[:4]
+        lib.SAMPLE_FOLDERS = self.saved[5]
         lib._CACHE.clear()
         lib._CACHE.update(self.saved[4])
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -304,8 +329,30 @@ def test_fake_library_index_and_find():
         assert lib.find(kind="loop", bpm=(70, 80))[0]["id"] == lib.find(kind="loop", bpm=(70, 80))[0]["id"]
         # find: pack, words, aliases, tags
         assert {x["pack"] for x in lib.find(pack="plainlib", limit=0)} == {"plainlib"}
-        assert lib.find(words="tight")[0]["id"].endswith("tight_808_f")
+        assert lib.find(words="impact")[0]["id"].endswith("big_impact_1")
         assert lib.find(type="hat") == []
+        # find: a describing word is read from the measurements; the word in a name counts too
+        tight = lib.find(words="tight", limit=0)
+        assert any(x["id"].endswith("tight_808_f") for x in tight), [x["id"] for x in tight]
+        assert all(x["tail_s"] <= 0.3 or "tight" in x["tags"] for x in tight), [(x["id"], x["tail_s"]) for x in tight]
+        assert any(x["id"].endswith("kick_1") for x in tight), [x["id"] for x in tight]
+        assert lib.find(type="808", words="long")[0]["id"].endswith("long_808_f")
+        assert all(x["attack_s"] <= 0.08 for x in lib.find(words="punchy", limit=0))
+        # find: how many fit, the next rows, the words left out
+        every = [x["id"] for x in lib.find(type="808", limit=0)]
+        got = lib.search(type="808", limit=3)
+        assert (got["total"], [x["id"] for x in got["rows"]], got["unused"]) == (4, every[:3], []), got
+        assert [x["id"] for x in lib.search(type="808", limit=3, page=2)["rows"]] == every[3:]
+        assert lib.search(type="808", limit=3, page=3)["rows"] == []
+        got = lib.search(type="808", words="glassy long")
+        assert got["unused"] == ["glassy"] and got["rows"][0]["id"].endswith("long_808_f"), got
+        assert lib.search(words="glassy") == {"rows": [], "total": 0, "unused": ["glassy"]}
+        assert lib.search(type="808", words="slow attack")["unused"] == ["slow attack"]
+        # find: attack and tail
+        fast = lib.find(attack_max=0.02, limit=0)
+        assert fast and all(x["attack_s"] <= 0.02 for x in fast)
+        assert all(x["tail_s"] >= 1.0 for x in lib.find(tail_min=1.0, limit=0))
+        assert not any(x["id"].endswith("kick_1") for x in lib.find(tail_min=1.0, limit=0))
         assert lib.find(type="drums", limit=0)
         try:
             lib.find(type="nonsense")
@@ -317,8 +364,136 @@ def test_fake_library_index_and_find():
         assert kw["type"] == "808" and kw["key"] == "F" and kw["length_max"] == 2.0
         kw = lib.parse_cli_query(["loop", "type=choir", "bpm=130-150"])
         assert kw["kind"] == "loop" and kw["type"] == "choir" and kw["bpm"] == "130-150"
+        kw = lib.parse_cli_query(["kick", "attack<0.02", "tail>=1.5s", "page=2", "attack>0.001", "tail=3"])
+        assert (kw["attack_max"], kw["tail_min"], kw["page"], kw["attack_min"], kw["tail_max"]) == (0.02, 1.5, 2, 0.001, 3.0), kw
+        for bad in ("page=0", "page=two", "page=-1"):
+            try:
+                lib.parse_cli_query([bad])
+                raise AssertionError(f"{bad} accepted")
+            except ValueError as e:
+                assert str(e) == f"{bad}: use a number from 1", e
         assert "(no match)" == lib.table([])
         assert lib.table(lib.find(type="808", key="F", limit=3), show_tune=True).count("\n") >= 3
+        assert lib.table(lib.find(type="808", limit=1)).split("\n")[0].split() == \
+            ["id", "kind", "type", "bpm", "key", "len", "attack", "tail", "peak", "hz", "tags"]
+
+
+def test_spread_order():
+    # the packs take turns, the biggest first; inside a pack the sounds take turns
+    items = [("a", 0, "a1"), ("a", 0, "a2"), ("a", 0, "a3"), ("b", 0, "b1"), ("c", 0, "c1"), ("c", 0, "c2")]
+    assert [items[i][2] for i in lib.spread_order(items, 9)] == ["a1", "c1", "b1", "a2", "c2", "a3"]
+    items = [("a", 0, "a-dark-1"), ("a", 0, "a-dark-2"), ("a", 1, "a-bright"), ("b", 0, "b-dark"), ("b", 1, "b-bright")]
+    assert [items[i][2] for i in lib.spread_order(items, 9)] == ["a-dark-1", "b-bright", "a-bright", "b-dark", "a-dark-2"]
+    # the order given doesn't matter
+    items = [("a", 2, "x"), ("b", 1, "y"), ("a", 1, "z"), ("b", 2, "w"), ("c", 0, "v")]
+    first = [items[i][2] for i in lib.spread_order(items, 9)]
+    items.reverse()
+    assert [items[i][2] for i in lib.spread_order(items, 9)] == first
+    assert lib.thirds([5.0, 1.0, None, 3.0, 1.0, 9.0, 7.0]) == [1, 0, 1, 1, 0, 2, 2]
+    assert lib.thirds([2.0, 2.0, 2.0, 2.0, 40.0, 300.0]) == [0, 0, 0, 0, 2, 2]
+    assert sorted(lib.place_of(a, b) for a in range(3) for b in range(3)) == list(range(9))
+
+
+def test_search_order_is_fit_then_spread():
+    """An invented index: what a describing word does to the order, and equal fits spread."""
+    def rec(i, pack, hz, pct, length, attack, tail, tags=()):
+        rid = f"{pack}/clap_{i:02d}"
+        return rid, {"id": rid, "name": f"clap {i:02d}", "pack": pack, "kind": "one_shot", "type": "clap",
+                     "type_source": "name", "length_s": length, "centroid_hz": hz, "bright_pct": pct, "tail_s": tail,
+                     "tags": list(tags), "m": {"attack_s": attack, "flatness": 0.2}, "ai_ok": True}
+    recs = {}
+    for pack, n in (("a_pack", 20), ("b_pack", 8), ("c_pack", 2)):
+        for i in range(n):
+            part = i / n
+            rid, r = rec(i, pack, 1000 + 8000 * part, part, 0.1 + part, 0.01, 0.1)
+            recs[rid] = r
+    index = {"samples": recs}
+    ids = [r["id"] for r in lib.find(type="clap", limit=9, index=index)]
+    assert [i.split("/")[0] for i in ids] == ["a_pack", "b_pack", "c_pack", "a_pack", "b_pack", "c_pack", "a_pack", "b_pack", "a_pack"]
+    assert [i for i in ids if i.startswith("a_pack")] == ["a_pack/clap_00", "a_pack/clap_06", "a_pack/clap_13", "a_pack/clap_01"]
+    assert ids == [r["id"] for r in lib.find(type="clap", limit=9, index={"samples": dict(reversed(list(recs.items())))})]
+    # a describing word: the samples that measure bright, the brightest third first with the full score
+    bright = lib.find(type="clap", words="bright", limit=0, index=index)
+    assert all(r["bright_pct"] >= 0.5 for r in bright) and len(bright) == 15
+    scores = [r["score"] for r in bright]
+    assert scores == sorted(scores, reverse=True) and scores[0] == 1.63 and scores[-1] == 1.48
+    assert all(r["bright_pct"] >= 0.67 for r in bright if r["score"] == 1.63)
+    # a dark sample called bright fits partly, by its name
+    rid, r = rec(99, "a_pack", 800, 0.02, 0.4, 0.01, 0.1, tags=("bright",))
+    named = lib.find(type="clap", words="bright", limit=0, index={"samples": {**recs, rid: r}})
+    assert [x["score"] for x in named if x["id"] == rid] == [1.48]
+    assert named[0]["id"] != rid
+
+
+def shot(rid, ty, length=0.5, kind="one_shot", tags=()):
+    """An invented record with the fields `search` reads. Its type is read from the name."""
+    return {"id": rid, "name": rid.split("/")[-1].replace("_", " "), "pack": rid.split("/")[0], "kind": kind, "type": ty,
+            "type_source": "name", "length_s": length, "centroid_hz": 4000.0, "bright_pct": 0.5, "tail_s": 0.1,
+            "tags": list(tags), "m": {"attack_s": 0.01, "flatness": 0.2}, "ai_ok": True}
+
+
+def index_of(*recs):
+    return {"samples": {r["id"]: r for r in recs}}
+
+
+def scores_of(index, **kw):
+    return {r["id"]: r["score"] for r in lib.find(limit=0, index=index, **kw)}
+
+
+def test_search_a_sample_named_for_the_asked_type_fits_better():
+    index = index_of(shot("kit/clap_a", "clap"), shot("kit/Claps03", "clap"), shot("kit/snap_a", "clap"),
+                     shot("foley/umbrella_fold_snap", "clap"), shot("kit/hat01", "hat_closed"), shot("kit/hh_tight", "hat_closed"),
+                     shot("kit/kick_1", "kick"), shot("kit/bd_1", "kick"), shot("ui/keypad_press", "pad"),
+                     shot("synth/warm_pad", "pad"), shot("basses/reese", "bass"))
+    # the clap called clap comes before the clap that is only called snap
+    assert scores_of(index, type="clap") == {"kit/clap_a": 1.33, "kit/Claps03": 1.33, "kit/snap_a": 1.03, "foley/umbrella_fold_snap": 1.03}
+    assert [r["id"] for r in lib.find(type="clap", index=index)][2:] == ["foley/umbrella_fold_snap", "kit/snap_a"]
+    assert scores_of(index, type="claps") == scores_of(index, type="clap")
+    # an alias: the word that was typed counts, and so does a word of the sample's own type
+    assert scores_of(index, type="hats") == {"kit/hat01": 1.33, "kit/hh_tight": 1.03}
+    assert scores_of(index, type="drums") == {"kit/clap_a": 1.33, "kit/Claps03": 1.33, "kit/snap_a": 1.03, "foley/umbrella_fold_snap": 1.03,
+                                               "kit/hat01": 1.33, "kit/hh_tight": 1.03, "kit/kick_1": 1.33, "kit/bd_1": 1.03}
+    # a whole word, not a part of one; a folder name counts
+    assert scores_of(index, type="pad") == {"synth/warm_pad": 1.33, "ui/keypad_press": 1.03}
+    assert scores_of(index, type="bass") == {"basses/reese": 1.33}
+    # with a name word, the type is one of two things to be named for
+    index = index_of(shot("kit/clap_a", "clap", tags=["dirty"]), shot("kit/snap_dirty", "clap", tags=["dirty"]), shot("kit/clap_dirty_b", "clap"))
+    assert scores_of(index, type="clap", words="dirty") == {"kit/clap_a": 1.33, "kit/snap_dirty": 1.18, "kit/clap_dirty_b": 1.18}
+    # no type asked: nothing changes
+    assert scores_of(index, words="dirty") == {"kit/clap_a": 1.33, "kit/snap_dirty": 1.33, "kit/clap_dirty_b": 1.03}
+    assert lib.typed_types("Claps, open-hat 808s") == ["clap", "open", "hat", "808"]
+    assert [lib.singular(w) for w in ("basses", "bass", "crashes", "fx", "keys", "hats")] == ["bass", "bass", "crash", "fx", "key", "hat"]
+
+
+def test_search_a_sample_far_longer_than_usual_for_its_type_fits_less():
+    claps = [shot(f"kit/clap_{i}", "clap", n) for i, n in enumerate((0.4, 0.5, 0.5, 0.6, 0.7))]
+    long_clap, far_clap = shot("foley/clap_of_hands", "clap", 4.0), shot("field/thunder_clap", "clap", 30.0)
+    index = index_of(*claps, long_clap, far_clap)
+    # the middle length is 0.6 s: over 6 times it a sample loses a little, over 12 times a lot
+    assert lib.usual_lengths(index, {"clap"}) == {("clap", "one_shot"): 0.6}
+    got = scores_of(index, type="clap")
+    assert got["foley/clap_of_hands"] == 1.18 and got["field/thunder_clap"] == 0.88
+    # the samples of a usual length still fit equally
+    assert [got[r["id"]] for r in claps] == [1.33] * 5
+    assert [r["id"] for r in lib.find(type="clap", index=index)][5:] == ["foley/clap_of_hands", "field/thunder_clap"]
+    # a search that says something about length is taken at its word
+    assert scores_of(index, type="clap", length_min=1.0) == {"foley/clap_of_hands": 1.33, "field/thunder_clap": 1.33}
+    assert scores_of(index, type="clap", length_max=60.0)["field/thunder_clap"] == 1.33
+    assert scores_of(index, type="clap", words="long") == {"foley/clap_of_hands": 1.63, "field/thunder_clap": 1.63}
+    assert scores_of(index, type="clap", words="short") == {r["id"]: 1.48 for r in claps}
+    # another describing word leaves the rule on
+    assert scores_of(index, type="clap", words="punchy")["field/thunder_clap"] == 1.18
+    # no type asked: length isn't judged
+    assert scores_of(index, words="clap")["field/thunder_clap"] == 1.0 + 0.03
+    # too few samples of a type to say what is usual
+    few = index_of(*claps[:3], far_clap)
+    assert lib.usual_lengths(few, {"clap"}) == {} and scores_of(few, type="clap")["field/thunder_clap"] == 1.33
+    # a type that is long by nature is judged by its own lengths, and a loop by the loops
+    pads = [shot(f"synth/pad_{i}", "pad", n) for i, n in enumerate((20.0, 30.0, 40.0, 50.0, 100.0, 230.0))]
+    assert set(scores_of(index_of(*pads), type="pad").values()) == {1.33}
+    subs = [shot(f"kit/808_{i}", "808", 1.0) for i in range(5)] + [shot(f"kit/808_loop_{i}", "808", 14.0, kind="loop") for i in range(5)]
+    assert lib.usual_lengths(index_of(*subs), {"808"}) == {("808", "one_shot"): 1.0, ("808", "loop"): 14.0}
+    assert set(scores_of(index_of(*subs), type="808").values()) == {1.33}
 
 
 def test_incremental():

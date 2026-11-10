@@ -14,7 +14,7 @@ pub mod flac;
 pub mod mp3;
 pub mod ogg;
 
-use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
+use crate::measure::{genre, key_check_of, measure_report, MeasureCfg, SongSamples};
 use crate::cache::RenderCache;
 use crate::render::{render_song, render_song_cached, RenderConfig, RenderRequest, Rendered};
 use crate::samples::{write_wav, SR};
@@ -35,13 +35,15 @@ pub struct RustRenderer {
     mcfg: MeasureCfg,
     /// The per-track render cache, kept from one render to the next (None: every render is full).
     cache: Option<RenderCache>,
+    /// The key check of the last `measure` or render with stems.
+    key: Option<music_model::render_check::KeyCheck>,
 }
 
 impl RustRenderer {
     /// `repo` is the repository folder (`docs/music_research` holds the genre files and maps).
     /// Renders keep the per-track cache.
     pub fn new(repo: &Path, samples: Box<dyn SongSamples>) -> RustRenderer {
-        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo), cache: Some(RenderCache::new()) }
+        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo), cache: Some(RenderCache::new()), key: None }
     }
 
     /// Render without the cache: every render runs every track, and no track's signal is kept.
@@ -116,6 +118,7 @@ impl Renderer for RustRenderer {
                 let f = d.join(format!("{name}.wav"));
                 write_wav(&f, [&x[0], &x[1]], 24).map_err(|e| io(&f, e))?;
             }
+            self.key = Some(key_check_of(song, first, last, &r, self.samples.as_mut()).map_err(user)?);
         }
         let m = r.master.clone().unwrap_or_default();
         Ok(RenderReport {
@@ -141,7 +144,13 @@ impl Renderer for RustRenderer {
 
     fn measure(&mut self, song: &Song, first: i64, last: i64) -> SeamResult<Vec<String>> {
         let r = self.run(song, first, last, true, true)?;
-        measure_lines(song, first, last, &r, self.samples.as_mut(), &self.mcfg).map_err(user)
+        let (lines, key) = measure_report(song, first, last, &r, self.samples.as_mut(), &self.mcfg).map_err(user)?;
+        self.key = Some(key);
+        Ok(lines)
+    }
+
+    fn key_check(&mut self) -> Option<music_model::render_check::KeyCheck> {
+        self.key.clone()
     }
 
     fn export(&mut self, song: &Song, spec: &music_model::export::ExportSpec, ctl: &mut dyn music_model::export::ExportCtl) -> Result<music_model::export::ExportReport, music_model::export::ExportError> {
