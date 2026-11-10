@@ -318,6 +318,12 @@ pub trait Plugins {
         let _ = (id, preset);
         false
     }
+    /// The kept results of `check_sound` for these sounds (plugin id, preset), in the same order,
+    /// without playing anything. None for a sound with no kept result, and for every sound when
+    /// this program keeps none.
+    fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<SoundFacts>> {
+        sounds.iter().map(|_| None).collect()
+    }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
         Ok(vec![])

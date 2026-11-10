@@ -119,6 +119,9 @@ impl Plugins for Catalog {
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
         imp::sound_checked(id, preset)
     }
+    fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
+        imp::kept_sounds(sounds)
+    }
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
@@ -639,7 +642,10 @@ mod imp {
     }
 
     fn cached_check(key: &str) -> Option<music_model::seams::SoundFacts> {
-        let all = read_checks();
+        check_in(&read_checks(), key)
+    }
+
+    fn check_in(all: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<music_model::seams::SoundFacts> {
         let v = all.get(key)?;
         Some(music_model::seams::SoundFacts {
             sounds: v["sounds"].as_bool()?,
@@ -768,6 +774,23 @@ mod imp {
             None => state_key(&e, &[]),
         };
         cached_check(&key).is_some()
+    }
+
+    /// The kept results for these sounds, with one read of the file. Nothing is played.
+    pub fn kept_sounds(sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
+        let all = read_checks();
+        let mut entries: HashMap<&str, Option<PluginEntry>> = HashMap::new();
+        sounds
+            .iter()
+            .map(|(id, preset)| {
+                let e = entries.entry(id.as_str()).or_insert_with(|| entry(id).ok()).as_ref()?;
+                let key = match preset {
+                    Some(name) => format!("{}|{}|preset:{name}", e.id, e.version),
+                    None => state_key(e, &[]),
+                };
+                check_in(&all, &key)
+            })
+            .collect()
     }
 
     pub fn check_sound(id: &str, preset: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
@@ -1168,6 +1191,9 @@ mod imp {
     }
     pub fn sound_checked(_: &str, _: Option<&str>) -> bool {
         false
+    }
+    pub fn kept_sounds(sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
+        sounds.iter().map(|_| None).collect()
     }
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {
         Err(NO.into())
