@@ -6,7 +6,7 @@ use crate::fx;
 use crate::py::PyVal;
 use crate::sidefiles::OptionDef;
 use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Lfo, Num, Section, SongInfo, Track, LFO_RATES, LFO_SHAPES, SIDECHAIN_DEFAULTS};
-use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
+use crate::theory::{key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
 use crate::timing::Timing;
 use indexmap::IndexMap;
 
@@ -726,10 +726,19 @@ pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
         let k = be.samples.chroma_key(song, name)?;
         match k.pc {
             Some(pc) if k.corr >= 0.6 => {
-                let fits = if drum || song.info.key.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({} {})", if key_fits(pc, &k.mode, &song.info.key)? { "in" } else { "not" }, song.info.key)
+                // in the song's key or not: by the sound's own notes against the scale
+                let read = if drum || song.info.key.is_empty() { None } else { be.samples.pitch_classes(song, name)? };
+                let fits = match read.filter(|r| r.pitched >= crate::theory::CLEAR_PITCH) {
+                    None => String::new(),
+                    Some(r) => {
+                        let scale = crate::theory::scale_mask(&song.info.key)?;
+                        if crate::theory::outside_share(&r.pcs, &scale) < crate::theory::OUT_OF_KEY {
+                            format!(" (in {})", song.info.key)
+                        } else {
+                            let out = crate::theory::strong_pcs(&crate::theory::unexplained(&r.pcs, &scale), 0.15);
+                            format!(" (not {}: {} {} outside it)", song.info.key, crate::theory::pc_names(&out), if out.len() == 1 { "is" } else { "are" })
+                        }
+                    }
                 };
                 parts.push(format!("key reads {} {}{}", NOTE_NAMES[pc.rem_euclid(12) as usize], k.mode, fits));
             }
@@ -2549,13 +2558,29 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     apply_clip(&mut c, &kw);
     let idx = song.add_clip(c)?;
     let line = format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]));
+    let outside = outside_key_line(song, idx);
     if sample.is_empty() {
         let p = song.instrument(&track).map(super::plugins::desc_text).unwrap_or_default();
-        return Ok(vec![line, format!("  plays {p}")]);
+        let mut out = vec![line, format!("  plays {p}")];
+        out.extend(outside);
+        return Ok(out);
     }
     let info = sample_info(s, &sample)?;
     let extra = info.split_once(": ").map(|x| x.1.to_string()).unwrap_or_default();
-    Ok(vec![line, format!("  {sample}: {extra}")])
+    let mut out = vec![line, format!("  {sample}: {extra}")];
+    out.extend(outside);
+    Ok(out)
+}
+
+/// For a note clip with notes outside its key, the reply line that lists them:
+/// `  outside C minor: F#2 at 1:3`. Places are bar:beat in the clip's note text. A drum track's
+/// notes are not pitches: nothing is listed for them.
+fn outside_key_line(song: &Song, idx: usize) -> Option<String> {
+    let c = song.clips.get(idx)?;
+    if !crate::render_check::plays_pitches(song, &c.track) {
+        return None;
+    }
+    crate::roll::outside_line(c.notes.as_deref()?, song.clip_key(c), c.octave).map(|l| format!("  {l}"))
 }
 
 fn clip_text(c: &Clip) -> String {
@@ -2942,7 +2967,11 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         kw.insert(st("bars"), KV::Bars(place(&tm, c.bars[0], c.bars[0], c.beat.v, Some(b))));
     }
     song.set_clip(idx, |c| apply_clip(c, &kw))?;
-    let lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
+    let mut lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
+    // new notes, or the same notes read in another octave or key: say which are outside the key
+    if ["notes", "octave", "key"].iter().any(|k| kw.contains_key(*k)) {
+        lines.extend(outside_key_line(song, idx));
+    }
     if let Some(sm) = sample {
         if sm.contains('.') {
             sample_info(s, &sm)?;
@@ -3777,7 +3806,11 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         s.renderer()?;
         let be = s.backends.clone();
         let mut be = be.borrow_mut();
-        be.render.render(song, first, last, &f, mp3, stems)?
+        let r = be.render.render(song, first, last, &f, mp3, stems)?;
+        if stems {
+            keep_key_check(s, be.render.key_check(), first, last, &f.file_name().unwrap().to_string_lossy());
+        }
+        r
     };
     let mut lines = vec![
         format!(
@@ -3806,6 +3839,11 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if stems {
         let d = f.parent().unwrap().join(format!("{}_stems", f.file_stem().unwrap().to_string_lossy()));
         lines.push(format!("stems -> {}", d.display()));
+        // the key problems of the stems: the same lines measure lists
+        if let Some(k) = crate::render_check::KeyCheck::load(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE)).filter(|k| k.checked && !k.problems.is_empty()) {
+            lines.push(format!("key problems ({}):", k.problems.len()));
+            lines.extend(k.problems.iter().map(|p| format!("  - {}", p.line)));
+        }
     }
     if !song.plugins.is_empty() {
         lines.extend(s.plugins.borrow_mut().render_notes());
@@ -3819,7 +3857,19 @@ fn c_measure(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.renderer()?;
     let be = s.backends.clone();
     let mut be = be.borrow_mut();
-    Ok(be.render.measure(song, first, last)?)
+    let lines = be.render.measure(song, first, last)?;
+    keep_key_check(s, be.render.key_check(), first, last, "");
+    Ok(lines)
+}
+
+/// Save the key check a `measure` or a render with stems just made, for `done` and `levels`.
+/// A renderer with no key check leaves a note that nothing was checked.
+fn keep_key_check(s: &Session, check: Option<crate::render_check::KeyCheck>, first: i64, last: i64, mix: &str) {
+    let mut k = check.unwrap_or_default();
+    k.time = crate::changes::now();
+    k.mix = mix.to_string();
+    (k.first, k.last) = (first, last);
+    let _ = k.save(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE));
 }
 
 fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -4528,7 +4578,10 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let renders = [s.layout().renders.clone(), s.layout().outputs.join(crate::layout::MEASURED_RENDERS)];
     // only an agent's turn is checked, and one done per turn can stop
     let unresolved = if s.who != USER && !s.dry { s.need().ok().map(|song| (crate::render_check::turn_scope(&s.changes_log(), &s.who), song)) } else { None }
-        .map(|(scope, song)| (crate::render_check::turn_lines(song, &s.name, &renders, &scope), scope.stopped))
+        .map(|(scope, song)| {
+            let key = crate::render_check::KeyCheck::load(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE));
+            (crate::render_check::turn_lines(song, &s.name, &renders, &scope, key.as_ref()), scope.stopped)
+        })
         .unwrap_or_default();
     let (problems, stopped) = unresolved;
     if !problems.is_empty() && !stopped {
@@ -4712,10 +4765,10 @@ pub static COMMANDS: &[Cmd] = &[
          "roll sub 25 set 1-4 vel=110,90,100,80", "roll lead 9 set 2 pan=-40 fine=15 release=64", "roll lead 9 quantize all grid=1/16 strength=50%", "roll lead 9 chop all parts=4", "roll lead 9 arp 1-3 dir=updown rate=1/8", "roll lead 9 strum all by=0.125 dir=down", "roll lead 9 humanize all time=0.0625 vel=8 seed=3", "roll lead 9 transpose all oct=-1", "roll lead 9 flip all pitch", "roll lead 9 bars 4",
          "roll lead 9 bend add 1:1 0", "roll lead 9 bend add 1:2 2 curve=-0.5", "roll lead 9 bend points 0,0 1,-2,hold 2,0", "roll lead 9 bend range=12", "roll lead 9 lane cc1 points 0,0 4,127", "roll lead 9 lane pressure add 1:2 90", "roll lead 9 lane pressure:60 add 1:3 100 curve=0.5"],
         "The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. release is the release velocity, 1 to 127, sent as the note off velocity (release=0 is the default). quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. chop cuts each note into parts= equal parts (2 to 64) or at every grid line it crosses. arp turns each chord (picked notes that start together) into a run of single notes rate= apart over the chord's length: up or down in pitch, updown, or random (the same seed= always gives the same run). strum starts the notes of each chord by= apart, low to high (up) or high to low (down); the notes keep their ends. legato makes each picked note run to the start of the next picked note that starts later. humanize moves each start by up to time= beats and each velocity by up to vel= either way; the same seed= always gives the same result, and the new values are written into the note text. transpose moves notes by pitch= semitones and oct= octaves. flip mirrors the picked notes in pitch (around the middle of their range) or in time (inside the span they cover). Each of these is one undo step. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), release velocities (5r64), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2). The built-in synth and sampler play exactly those semitones, whatever their own Bend range is. A plugin gets MIDI pitch bend with range= as full bend, so set the plugin's own bend range to the same number. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.", true, false, super::roll::c_roll),
-    cmd!("render", ["render [<bars> | <section> | all] [nomp3]"], ["render 9-16", "render drop", "render all"],
+    cmd!("render", ["render [<bars> | <section> | all] [nomp3] [stems]"], ["render 9-16", "render drop", "render all"],
         "Render bars to reports/daw/<song>/ as WAV and MP3 and print the loudness, the master figures and per-bar levels.", false, false, c_render),
     cmd!("measure", ["measure [<bars> | <section> | all]"], ["measure drop", "measure 9-16", "measure all"],
-        "Render and check bars against the genre's measured numbers and the reference project's section map: layers per bar, level per section, bass slices per bar in drops, sounds out of key, clipping, and gain staging (how hot the mix arrives at the master and which tracks are loudest).", false, false, c_measure),
+        "Render and check bars against the genre's measured numbers and the reference project's section map: layers per bar, level per section, bass slices per bar in drops, clipping, and gain staging (how hot the mix arrives at the master and which tracks are loudest). Also the key: each sample as its clip plays it, the notes written outside the key, and what each track's stem sounds like (in key, the notes written, in tune). Each problem names the track, the bars and what to do.", false, false, c_measure),
     cmd!("show", ["show [<bars>|<section>|all] [sound]", "show sections", "show tracks", "show samples"], ["show", "show 9-16 sound", "show sections"],
         "The arrangement as a grid: one row per track (indented under its group), one column per bar. A digit is the number of clips starting in the bar, = a clip still playing, . nothing. The layers row counts sounding tracks per bar. sound renders and marks bars where the track is really audible (# above -60 dBFS). show sections gives one column per section (bars with sound / bars).", false, false, c_show),
     cmd!("undo", ["undo [<n>]"], ["undo", "undo 3"],
@@ -4741,7 +4794,7 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
         "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
-        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited. When this turn added sound to tracks that have no active effect, or the last render shows a track you touched too loud, the first done stops and lists them, with what to do; the next done in the turn goes through and says what is still unresolved.", false, true, c_done),
+        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited. When this turn added sound to tracks that have no active effect, or the last render shows a track you touched too loud, the first done stops and lists them, with what to do; the next done in the turn goes through and says what is still unresolved. The same goes for key problems on tracks whose pitch this turn changed, for notes it left outside the key, and for a key not checked since those changes (measure all, or levels render=all).", false, true, c_done),
     cmd!("genre", ["genre", "genre show <id>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre check dubstep"],
         "List the genres, show one, or write a new one: genre template gives the format and the folder, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command>]"], ["help", "help pattern"], "List the commands, or show one in full.", false, false, c_help),

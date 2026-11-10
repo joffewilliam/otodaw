@@ -7,6 +7,7 @@ use crate::browser::preview::decode_wav;
 use engine::mix_check::{self, Bars};
 pub use engine::mix_check::last_render;
 use engine::stem_balance;
+use music_model::render_check::KeyCheck;
 use std::collections::{HashMap, HashSet};
 use songrender::analysis::{peak_db, rms_db, short_term_lufs};
 use songrender::measure::fft::Rfft;
@@ -177,9 +178,10 @@ pub fn file_report(name: &str, path: &Path) -> Result<Report, String> {
     Ok(analyse(name, &d.left, &d.right, d.sr))
 }
 
-/// The text for a render: the mix as `master`, the problems `mix_check` finds, then each stem as
-/// its track. `bars` places them; without it they are in seconds.
-pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Result<String, String> {
+/// The text for a render: the mix as `master`, the problems `mix_check` finds, the key lines and
+/// key problems of the last key check when it is this render's (`key`), then each stem as its
+/// track. `bars` places them; without it they are in seconds.
+pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>, key: Option<&KeyCheck>) -> Result<String, String> {
     let mut out = vec![format!("render: {}", mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())];
     let d = decode_wav(mix, f64::MAX)?;
     out.push(line(&analyse("master", &d.left, &d.right, d.sr)));
@@ -192,6 +194,12 @@ pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated
     if let Some(s) = stems {
         out.extend(stem_balance::fullness_line(s, bars, stated, plain));
     }
+    let mix_name = mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let written = std::fs::metadata(mix)
+        .and_then(|m| m.modified())
+        .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default();
+    out.extend(KeyCheck::render_lines(key, &mix_name, stems.is_some(), &written));
     match stems {
         None => out.push("no stems with this render; send levels with a bar range, section or all to render them".to_string()),
         Some(d) => {
@@ -268,8 +276,9 @@ mod tests {
             w.write_sample(s).unwrap();
         }
         w.finalize().unwrap();
-        let text = render_text(&p, None, None, &HashMap::new(), &HashSet::new()).unwrap();
+        let text = render_text(&p, None, None, &HashMap::new(), &HashSet::new(), None).unwrap();
         assert!(text.lines().any(|l| l == "no problems found"), "{text}");
+        assert!(text.lines().any(|l| l == "key: not checked on this render; send levels with render: a bar range, a section or all"), "{text}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -294,9 +303,26 @@ mod tests {
         wav(&d.join("a_drop_stems").join("kick.wav"), 0.25);
         let (mix, stems) = last_render(std::slice::from_ref(&d)).unwrap();
         assert_eq!(mix.file_name().unwrap(), "a_drop.wav");
-        let text = render_text(&mix, stems.as_deref(), None, &HashMap::new(), &HashSet::new()).unwrap();
+        let text = render_text(&mix, stems.as_deref(), None, &HashMap::new(), &HashSet::new(), None).unwrap();
         assert!(text.contains("master: peak -6.0"), "{text}");
         assert!(text.contains("kick: peak -12.0"), "{text}");
+        // the key check of this render: its lines and its problems, before the stems
+        let key = KeyCheck {
+            mix: "a_drop.wav".into(),
+            checked: true,
+            lines: vec!["key of the stems: kick OUT (bars 1-2)".into()],
+            problems: vec![music_model::render_check::KeyProblem { track: "kick".into(), line: "out of key: bars 1-2: kick: it sounds F#, not in C minor".into() }],
+            ..KeyCheck::default()
+        };
+        let text = render_text(&mix, stems.as_deref(), None, &HashMap::new(), &HashSet::new(), Some(&key)).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|l| *l == "key of the stems: kick OUT (bars 1-2)").unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(lines[at + 1..at + 3], ["key problems (1):", "  - out of key: bars 1-2: kick: it sounds F#, not in C minor"], "{text}");
+        assert!(lines[at + 3].starts_with("kick: peak"), "{text}");
+        // the check of another render is not shown as this one's
+        let other = KeyCheck { mix: "a_all.wav".into(), ..key.clone() };
+        let text = render_text(&mix, stems.as_deref(), None, &HashMap::new(), &HashSet::new(), Some(&other)).unwrap();
+        assert!(text.contains("key: not checked on this render") && !text.contains("key problems"), "{text}");
         // the newest of either folder, with the stems beside that one
         let measured = d.join("measured");
         std::fs::create_dir_all(measured.join("a_all_stems")).unwrap();
