@@ -8,7 +8,7 @@
 //!
 //! `sweep_every_patch_name` plays every patch file of the library the way a song saved by the
 //! first version now loads it, and writes what it measured to `BBC_SWEEP_OUT` (a JSON file;
-//! default: a file in cargo's test scratch folder). It takes about 15 minutes:
+//! default: a file in cargo's test scratch folder). It takes about 10 minutes:
 //! `cargo test -p music-songrender --test real_bbc sweep_ -- --ignored --nocapture`
 //!
 //! The plugin list, settings and caches are in cargo's test scratch folder; the user's files are
@@ -374,7 +374,7 @@ fn bbc_first_version_states_are_rebuilt() {
 /// Every patch file of the library, loaded the way a song saved by the first version of the patch
 /// chooser now loads it, on every key: which sound, and which play the same audio.
 #[test]
-#[ignore = "about 15 minutes; requires the installed BBC Symphony Orchestra and music-plughost"]
+#[ignore = "about 10 minutes; requires the installed BBC Symphony Orchestra and music-plughost"]
 fn sweep_every_patch_name() {
     let b = bbc();
     let listed = music_model::seams::make_plugins().presets(&b.id).unwrap();

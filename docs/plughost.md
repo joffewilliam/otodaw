@@ -369,7 +369,7 @@ The BBC Symphony Orchestra sound list is tested in `editor/songrender`:
 | --- | --- | --- |
 | Unit tests in `src/spitfire.rs` | Patch names, the vendor's preset files, one sound for each slot, the lengths of a rebuilt state, states from the first version, the fallback to patch files (no plugin) | `cargo test -p music-songrender --lib spitfire` |
 | `tests/real_bbc.rs`, tests named `bbc_` | The installed plugin through the host, no window: the list, each sound on its own keys and silent outside them, articulations and instruments that differ, states from the first version (all ignored) | `cargo test -p music-songrender --test real_bbc bbc_ -- --ignored --nocapture` |
-| `tests/real_bbc.rs`, `sweep_every_patch_name` | Every patch file as a state from the first version, on every key: which sound, and which play the same samples (ignored, about 15 minutes) | `cargo test -p music-songrender --test real_bbc sweep_ -- --ignored --nocapture` |
+| `tests/real_bbc.rs`, `sweep_every_patch_name` | Every patch file as a state from the first version, on every key: which sound, and which play the same samples (ignored, about 10 minutes) | `cargo test -p music-songrender --test real_bbc sweep_ -- --ignored --nocapture` |
 
 The real-time tests in `plugdev/tests/internal.rs` run unpaced, so one late block would make
 the following blocks miss too. Tests that check behavior rather than timing use a 250 ms
