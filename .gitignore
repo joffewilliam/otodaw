@@ -57,3 +57,6 @@ editor/src-tauri/gen/
 
 # scratch output of local runs
 /.scratch/
+
+# Trailer: footage, takes, renders and the app copy it films (trailer/tools has the scripts)
+/trailer/work/

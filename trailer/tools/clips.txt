@@ -1,0 +1,35 @@
+# Stock clips the trailer can cut from. All from Pexels (pexels.com/license: free for commercial
+# use, no attribution needed). One clip per line: <pexels id> <file under videos.pexels.com/video-files/> <what it shows>
+# The page for a clip is https://www.pexels.com/video/<id>/
+11287848 11287848/11287848-uhd_3840_2160_24fps.mp4 dark ocean ripples
+30248500 30248500/12967459_3840_2160_60fps.mp4 dark rolling water
+16764714 16764714/16764714-uhd_3840_2160_60fps.mp4 dark sea under a storm sky
+4933885 4933885/4933885-uhd_4096_2160_30fps.mp4 big green wave rolling
+20363746 20363746/20363746-uhd_3840_2160_60fps.mp4 large wave breaking on a coast
+16449783 16449783/16449783-uhd_3840_2160_60fps.mp4 wave smashing a rock
+26256528 26256528/11943369_3840_2160_25fps.mp4 waves exploding on sea stacks
+15226109 15226109/15226109-uhd_3840_2160_60fps.mp4 aerial wave on a beach
+40200251 40200251/17176116_3840_2160_25fps.mp4 dark aerial of surf on black sand
+40200261 40200261/17176086_3840_2160_25fps.mp4 dark aerial of foam
+40203029 40203029/17176175_3840_2160_25fps.mp4 wave breaking at sunset
+2977311 2977311/2977311-uhd_3840_2160_30fps.mp4 flight up a rocky mountain
+7592910 7592910/7592910-uhd_4096_1974_30fps.mp4 snowy mountain reveal
+32429349 32429349/13831628_3840_2160_60fps.mp4 peak with cloud pouring over it
+35282899 35282899/14947465_3840_2160_30fps.mp4 snowy range
+35837645 35837645/15196306_3840_2160_60fps.mp4 fast flight down a snowy slope
+35837647 35837647/15196348_3840_2160_60fps.mp4 fast low flight along a snowy valley
+35742074 35742074/15150326_3840_2160_60fps.mp4 snowy peaks and a lake
+35488331 35488331/15034420_3840_2160_60fps.mp4 flight up a snowy ridge
+39306853 39306853/16725629_3840_2160_60fps.mp4 flight over a dark ridge to snowy peaks
+40045210 40045210/17090585_3840_2160_30fps.mp4 dark peak above clouds
+40732399 40732399/17398995_3840_2160_30fps.mp4 rocky peak coming out of cloud
+34659069 34659069/14690766_3840_2160_30fps.mp4 flying into cloud
+40193250 40193250/17169758_3840_2160_30fps.mp4 blue clouds from above
+31308456 31308456/13367047_3840_2160_25fps.mp4 storm cloud time-lapse
+34802450 34802450/14756094_3840_2160_25fps.mp4 storm cloud time-lapse
+36012149 36012149/15270511_3840_2160_25fps.mp4 lightning inside a storm front
+36012150 36012150/15270509_3840_2160_25fps.mp4 lightning under a storm cloud
+5116864 5116864/5116864-uhd_3840_2160_30fps.mp4 lightning
+30487402 30487402/13064454_3840_2160_24fps.mp4 lightning
+32132549 32132549/13700239_3840_2160_30fps.mp4 sunrise over the sea
+16518006 16518006/16518006-uhd_3840_2160_30fps.mp4 sunrise over mountains

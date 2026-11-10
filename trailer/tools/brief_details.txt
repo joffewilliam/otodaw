@@ -1,0 +1,18 @@
+Details for the ad cut. The picture is edited to these bars, so keep them exact.
+
+- 128 BPM, 4/4, exactly 32 bars: that is 60 seconds. Hybrid cinematic and electronic. It should feel like something big is coming, and then it arrives. Emotional first, then huge.
+- Bars 1-4: one instrument alone, a piano playing the theme. Sparse. Leave space.
+- Bars 5-8: add a low drone and warm strings under the piano.
+- Bars 9-12: add a pulsing bass and a quiet tick that sets the tempo.
+- Bars 13-16: add a plucked arpeggio and low drum hits on the downbeats. The strings climb.
+- Bars 17-20: the drums come in with a kick, and a second voice takes the theme.
+- Bars 21-24: the build. Snare roll, riser, filters opening. Everything stops for the last beat of bar 24.
+- Bars 25-30: the drop. Everything at once, the theme an octave up on a big lead, the biggest drums, impacts on bars 25 and 29.
+- Bars 31-32: one final hit on 31:1 that rings out. Silent by the end of bar 32.
+
+Rules:
+- Every 4 bars adds a layer you can clearly hear. Nothing drops out before the break in bar 24.
+- The theme is what people remember: a short motif of about 2 bars that works alone on the piano and on the big lead.
+- Use real instruments and plugins where they fit, and samples from the library for drums, impacts and risers.
+- Name the sections, colour the tracks by group, and check levels and key on each section before you start the next.
+- The drop must be clearly the loudest and fullest part. The first 4 bars must be clearly the quietest.

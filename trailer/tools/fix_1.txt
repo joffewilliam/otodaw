@@ -1,0 +1,6 @@
+Two changes, then render the whole song again.
+
+1. The opening is too quiet for an ad. Lift bars 1-4 to about -24 dB, bars 5-8 to about -22.5 dB and bars 9-12 to about -21 dB. Every section must still be louder than the one before it. Leave bars 13 on as they are.
+2. Replace the boom sample. Its library (Sonniss) doesn't allow use with AI tools. Use an impact or sub hit from another library and match its level.
+
+Don't change the notes, the bar plan or the drop.
