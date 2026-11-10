@@ -706,6 +706,83 @@ pub const ASK_RULES: &[(&str, &str, bool, f64, f64)] = &[
 pub const TYPE_SOURCE_BONUS: &[(&str, f64)] = &[("name", 0.03), ("folder", 0.02), ("pack", 0.01), ("catalogue", 0.02)];
 /// When a key is asked: a key written in the name is surer than a measured one.
 pub const KEY_FROM_NAME_BONUS: f64 = 0.02;
+/// When a type is asked and nothing in the search is about length: a sample far longer than is
+/// usual for its type fits less. Over `LONG_TIMES` the middle length of the samples of its type
+/// and kind it loses `LONG_LESS`, over `FAR_TIMES` it loses `FAR_LESS`. A type and kind with fewer
+/// than `USUAL_LENGTH_MIN` samples is not judged.
+pub const LONG_TIMES: f64 = 6.0;
+pub const FAR_TIMES: f64 = 12.0;
+pub const LONG_LESS: f64 = 0.15;
+pub const FAR_LESS: f64 = 0.45;
+pub const USUAL_LENGTH_MIN: usize = 5;
+
+/// `library.singular`: `claps` -> `clap`, `808s` -> `808`, `basses` -> `bass`; `bass` and short
+/// words stay.
+fn singular(w: &str) -> &str {
+    let n = w.chars().count();
+    if n > 4 && ["sses", "shes", "ches", "xes"].iter().any(|e| w.ends_with(e)) {
+        return &w[..w.len() - 2];
+    }
+    if n > 3 && w.ends_with('s') && !w.ends_with("ss") {
+        return &w[..w.len() - 1];
+    }
+    w
+}
+
+/// `library.typed_types`: the words of a type argument as they were typed, each without its
+/// plural ending: `claps, open-hat` -> clap, open, hat.
+fn typed_types(t: &str) -> Vec<String> {
+    t.to_lowercase().split(|c: char| c == ',' || c == '_' || c == '-' || c.is_whitespace()).filter(|p| !p.is_empty()).map(|p| singular(p).to_string()).collect()
+}
+
+/// `library.named_for_type`: the sample's own id or name says the type that was asked: one of its
+/// words is a type word of the search, or a word of the sample's own type. A clap that is only
+/// called `snap` got its type from another word, so it doesn't. Words are runs of letters or of
+/// digits (`Kick01` is `kick` and `01`), each without its plural ending.
+fn named_for_type(rec: &Record, typed: &[String]) -> bool {
+    let text = format!("{} {}", rec.id.to_lowercase(), rec.name.to_lowercase());
+    let mut words: Vec<&str> = vec![];
+    let mut start = 0;
+    let mut run = 0u8; // 0 none, 1 letters, 2 digits
+    for (i, c) in text.char_indices() {
+        let now = if c.is_ascii_lowercase() {
+            1
+        } else if c.is_ascii_digit() {
+            2
+        } else {
+            0
+        };
+        if now != run {
+            if run != 0 {
+                words.push(singular(&text[start..i]));
+            }
+            start = i;
+            run = now;
+        }
+    }
+    if run != 0 {
+        words.push(singular(&text[start..]));
+    }
+    typed.iter().any(|w| words.contains(&w.as_str())) || rec.type_str().split('_').any(|p| !p.is_empty() && words.contains(&singular(p)))
+}
+
+/// `library.length_level`: 0 a usual length for its type, 1 long, 2 far too long. `usual` is the
+/// middle length of the samples of each type and kind.
+fn length_level(rec: &Record, usual: &HashMap<(&str, &str), f64>) -> u8 {
+    match usual.get(&(rec.type_str(), rec.kind.as_str())) {
+        Some(&med) if med > 0.0 => {
+            let len = rec.len_s();
+            if len > FAR_TIMES * med {
+                2
+            } else if len > LONG_TIMES * med {
+                1
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
 
 /// One search word, or two that describe together.
 #[derive(Clone, Debug, PartialEq)]
@@ -858,9 +935,11 @@ impl Library {
         spread::order(&items, 9).into_iter().map(|i| run[i].clone()).collect()
     }
 
-    /// The order: the best fit first (key, tempo, the described sound, words that are tags). Hits
-    /// that fit equally are spread, so the first rows show the range of what fits. The same search
-    /// always gives the same order.
+    /// The order: the best fit first (key, tempo, the described sound, words that are tags). When
+    /// a type is asked, a sample whose own name says the type fits better than one that got the
+    /// type from another word, and a sample far longer than is usual for its type fits less (not
+    /// when the search has a length filter or a length word). Hits that fit equally are spread, so
+    /// the first rows show the range of what fits. The same search always gives the same order.
     pub fn search_in(&self, q: &Query, scope: &Scope) -> Result<Found, String> {
         let types = match q.ty.as_deref() {
             Some(t) => resolve_types(t)?,
@@ -883,6 +962,27 @@ impl Library {
         let wl: Vec<String> = q.words.iter().map(|w| w.to_lowercase()).collect();
         let terms = read_words(&wl);
         let measured_filter = q.length_max.is_some() || q.length_min.is_some() || bright.is_some() || q.attack_max.is_some() || q.attack_min.is_some() || q.tail_max.is_some() || q.tail_min.is_some();
+        // the type words as typed, and the usual length of each asked type and kind
+        let typed: Vec<String> = if types.is_some() { typed_types(q.ty.as_deref().unwrap_or("")) } else { vec![] };
+        let about_length = q.length_max.is_some()
+            || q.length_min.is_some()
+            || terms.iter().any(|t| matches!(t, Term::Ask { ask, .. } if ASK_RULES.iter().any(|r| r.0 == *ask && r.1 == "length_s")));
+        let mut usual: HashMap<(&str, &str), f64> = HashMap::new();
+        if let (Some(ts), false) = (&types, about_length) {
+            let mut by: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
+            for rec in &self.records {
+                if !rec.is_instrument() && rec.ty.as_ref().map_or(false, |t| ts.contains(t)) {
+                    by.entry((rec.type_str(), rec.kind.as_str())).or_default().push(rec.len_s());
+                }
+            }
+            for (k, mut v) in by {
+                let n = v.len();
+                if n >= USUAL_LENGTH_MIN {
+                    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    usual.insert(k, if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 });
+                }
+            }
+        }
         // the records the filters leave, each with the text its name words are looked for in
         let mut base: Vec<(usize, String)> = vec![];
         for (index, rec) in self.records.iter().enumerate() {
@@ -992,12 +1092,22 @@ impl Library {
             if key.is_some() && matches!(rec.key_source.as_deref(), Some("name") | Some("folder")) {
                 score += KEY_FROM_NAME_BONUS;
             }
-            if !names.is_empty() {
-                let n = names.iter().filter(|w| rec.tags.iter().any(|t| t == *w)).count();
-                score += 0.3 * n as f64 / names.len() as f64;
+            // the words that are its tags, and the asked type when its own name says it
+            let n_named = names.len() + usize::from(types.is_some());
+            if n_named > 0 {
+                let mut n = names.iter().filter(|w| rec.tags.iter().any(|t| t == *w)).count();
+                if types.is_some() && named_for_type(rec, &typed) {
+                    n += 1;
+                }
+                score += 0.3 * n as f64 / n_named as f64;
             }
             if !levels.is_empty() {
                 score += 0.3 * levels.iter().sum::<f64>() / levels.len() as f64;
+            }
+            match length_level(rec, &usual) {
+                2 => score -= FAR_LESS,
+                1 => score -= LONG_LESS,
+                _ => {}
             }
             out.push(Hit { index, score: round3(score), tune, note: notes.join(", ") });
         }
@@ -1215,7 +1325,7 @@ mod tests {
         let q = parse_cli_query(&args("bright clap")).unwrap();
         let hits = lib.find(&q).unwrap();
         let got: Vec<(&str, f64)> = hits.iter().map(|h| (lib.record(h).id.as_str(), h.score)).collect();
-        assert_eq!(got, [("p/old_bright_clap", 1.33), ("q/clap_top", 1.33), ("p/bright_clap", 1.18), ("p/clap_mid", 1.18)]);
+        assert_eq!(got, [("p/old_bright_clap", 1.63), ("q/clap_top", 1.63), ("p/bright_clap", 1.48), ("p/clap_mid", 1.48)]);
         // the same samples, described another way, come in another order
         assert_eq!(ids_of(&lib, "dark clap")[..2], ["p/bright_clap", "p/clap_dark"]);
         assert_eq!(ids_of(&lib, "punchy clap").len(), 3);
@@ -1289,6 +1399,102 @@ mod tests {
         bright_by_pack.type_source = Some("pack".into());
         let lib = Library::new(vec![bright_by_pack, shot("p/e", "clap", 4000.0, 0.55, 0.4, 0.01, 0.1)], String::new());
         assert_eq!(ids_of(&lib, "bright clap"), ["p/d", "p/e"]);
+    }
+
+    /// A one-shot of a length, its type read from the name.
+    fn of_length(id: &str, ty: &str, length: f64) -> Record {
+        shot(id, ty, 4000.0, 0.5, length, 0.01, 0.1)
+    }
+
+    fn scores_of(lib: &Library, text: &str) -> Vec<(String, f64)> {
+        let mut q = parse_cli_query(&args(text)).unwrap();
+        q.limit = Some(0);
+        let mut s: Vec<(String, f64)> = lib.find(&q).unwrap().iter().map(|h| (lib.record(h).id.clone(), h.score)).collect();
+        s.sort_by(|a, b| a.0.cmp(&b.0));
+        s
+    }
+
+    fn pairs(want: &[(&str, f64)]) -> Vec<(String, f64)> {
+        let mut s: Vec<(String, f64)> = want.iter().map(|(id, score)| (id.to_string(), *score)).collect();
+        s.sort_by(|a, b| a.0.cmp(&b.0));
+        s
+    }
+
+    #[test]
+    fn a_sample_named_for_the_asked_type_fits_better() {
+        let lib = Library::new(
+            vec![
+                of_length("kit/clap_a", "clap", 0.5),
+                of_length("kit/Claps03", "clap", 0.5),
+                of_length("kit/snap_a", "clap", 0.5),
+                of_length("foley/umbrella_fold_snap", "clap", 0.5),
+                of_length("kit/hat01", "hat_closed", 0.5),
+                of_length("kit/hh_tight", "hat_closed", 0.5),
+                of_length("kit/kick_1", "kick", 0.5),
+                of_length("kit/bd_1", "kick", 0.5),
+                of_length("ui/keypad_press", "pad", 0.5),
+                of_length("synth/warm_pad", "pad", 0.5),
+                of_length("basses/reese", "bass", 0.5),
+            ],
+            String::new(),
+        );
+        // the clap called clap comes before the clap that is only called snap
+        let claps = [("kit/clap_a", 1.33), ("kit/Claps03", 1.33), ("kit/snap_a", 1.03), ("foley/umbrella_fold_snap", 1.03)];
+        assert_eq!(scores_of(&lib, "clap"), pairs(&claps));
+        assert_eq!(ids_of(&lib, "clap")[2..], ["foley/umbrella_fold_snap", "kit/snap_a"]);
+        assert_eq!(scores_of(&lib, "claps"), pairs(&claps));
+        // an alias: the word that was typed counts, and so does a word of the sample's own type
+        let hats = [("kit/hat01", 1.33), ("kit/hh_tight", 1.03)];
+        assert_eq!(scores_of(&lib, "hats"), pairs(&hats));
+        let drums: Vec<(&str, f64)> = claps.iter().chain(&hats).chain(&[("kit/kick_1", 1.33), ("kit/bd_1", 1.03)]).copied().collect();
+        assert_eq!(scores_of(&lib, "drums"), pairs(&drums));
+        // a whole word, not a part of one; a folder name counts
+        assert_eq!(scores_of(&lib, "pad"), pairs(&[("synth/warm_pad", 1.33), ("ui/keypad_press", 1.03)]));
+        assert_eq!(scores_of(&lib, "bass"), pairs(&[("basses/reese", 1.33)]));
+        // with a name word, the type is one of two things to be named for
+        let tagged = |id: &str| Record { tags: vec!["dirty".into()], ..of_length(id, "clap", 0.5) };
+        let lib = Library::new(vec![tagged("kit/clap_a"), tagged("kit/snap_dirty"), of_length("kit/clap_dirty_b", "clap", 0.5)], String::new());
+        assert_eq!(scores_of(&lib, "clap dirty"), pairs(&[("kit/clap_a", 1.33), ("kit/snap_dirty", 1.18), ("kit/clap_dirty_b", 1.18)]));
+        // no type asked: nothing changes
+        assert_eq!(scores_of(&lib, "dirty"), pairs(&[("kit/clap_a", 1.33), ("kit/snap_dirty", 1.33), ("kit/clap_dirty_b", 1.03)]));
+        assert_eq!(typed_types("Claps, open-hat 808s"), ["clap", "open", "hat", "808"]);
+        assert_eq!(["basses", "bass", "crashes", "fx", "keys", "hats"].map(singular), ["bass", "bass", "crash", "fx", "key", "hat"]);
+    }
+
+    #[test]
+    fn a_sample_far_longer_than_usual_for_its_type_fits_less() {
+        let claps: Vec<Record> = [0.4, 0.5, 0.5, 0.6, 0.7].iter().enumerate().map(|(i, n)| of_length(&format!("kit/clap_{i}"), "clap", *n)).collect();
+        let long_clap = of_length("foley/clap_of_hands", "clap", 4.0);
+        let far_clap = of_length("field/thunder_clap", "clap", 30.0);
+        let lib = Library::new(claps.iter().cloned().chain([long_clap, far_clap.clone()]).collect(), String::new());
+        let score = |lib: &Library, text: &str, id: &str| scores_of(lib, text).into_iter().find(|s| s.0 == id).map(|s| s.1);
+        // the middle length is 0.6 s: over 6 times it a sample loses a little, over 12 times a lot
+        assert_eq!(score(&lib, "clap", "foley/clap_of_hands"), Some(1.18));
+        assert_eq!(score(&lib, "clap", "field/thunder_clap"), Some(0.88));
+        // the samples of a usual length still fit equally
+        assert!(scores_of(&lib, "clap").iter().filter(|s| s.0.starts_with("kit/")).all(|s| s.1 == 1.33));
+        assert_eq!(ids_of(&lib, "clap")[5..], ["foley/clap_of_hands", "field/thunder_clap"]);
+        // a search that says something about length is taken at its word
+        assert_eq!(scores_of(&lib, "clap length>1"), pairs(&[("foley/clap_of_hands", 1.33), ("field/thunder_clap", 1.33)]));
+        assert_eq!(score(&lib, "clap length<60", "field/thunder_clap"), Some(1.33));
+        assert_eq!(scores_of(&lib, "long clap"), pairs(&[("foley/clap_of_hands", 1.63), ("field/thunder_clap", 1.63)]));
+        let short = scores_of(&lib, "short clap");
+        assert!(short.len() == 5 && short.iter().all(|s| s.0.starts_with("kit/") && s.1 == 1.48), "{short:?}");
+        // another describing word leaves the rule on
+        assert_eq!(score(&lib, "punchy clap", "field/thunder_clap"), Some(1.18));
+        // no type asked: length isn't judged
+        assert_eq!(score(&lib, "words=clap", "field/thunder_clap"), Some(1.03));
+        // too few samples of a type to say what is usual
+        let few = Library::new(claps[..3].iter().cloned().chain([far_clap]).collect(), String::new());
+        assert_eq!(score(&few, "clap", "field/thunder_clap"), Some(1.33));
+        // a type that is long by nature is judged by its own lengths, and a loop by the loops
+        let pads = Library::new([20.0, 30.0, 40.0, 50.0, 100.0, 230.0].iter().enumerate().map(|(i, n)| of_length(&format!("synth/pad_{i}"), "pad", *n)).collect(), String::new());
+        assert!(scores_of(&pads, "pad").iter().all(|s| s.1 == 1.33));
+        let mut subs: Vec<Record> = (0..5).map(|i| of_length(&format!("kit/808_{i}"), "808", 1.0)).collect();
+        subs.extend((0..5).map(|i| Record { kind: "loop".into(), ..of_length(&format!("kit/808_loop_{i}"), "808", 14.0) }));
+        let subs = Library::new(subs, String::new());
+        let got = scores_of(&subs, "808");
+        assert!(got.len() == 10 && got.iter().all(|s| s.1 == 1.33), "{got:?}");
     }
 
     #[test]

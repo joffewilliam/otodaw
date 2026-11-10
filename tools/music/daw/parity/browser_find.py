@@ -140,6 +140,29 @@ def fixture_index():
             "path": f"C:/invented/{pack}/{folder}/{stem}.wav", "m": m, "ai_ok": ok, "redistribute": None, "licence": None,
             "bright_pct": round(rnd.random(), 2),
         }
+    # Drum hits for the two type rules of find: some are named for their type and some only by
+    # another word (a clap called snap), and a few are far longer than is usual for the type.
+    hits = random.Random(20261111)                       # its own, so the records above stay as they were
+    for i in range(72):
+        pack, ok = packs[i % len(packs)]
+        ty, own, other = [("clap", "Clap", "snap"), ("snare", "Snares", "rimshot"), ("kick", "kick", "bd")][i % 3]
+        said = hits.choice([own, own, other, other, own + f"{i:02d}"])
+        stem = f"{said}_{hits.choice(WORDS)}_{500 + i}"
+        folder = hits.choice(["drums", "hits/claps", "field"])
+        rid = f"{pack}/{folder}/{stem.lower()}"
+        length = round(hits.choice([0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 4.5, 9.0, 30.0]) * (1 + hits.random() * 0.2), 3)
+        recs[rid] = {
+            "pack": pack, "name": stem.replace("_", " "), "id": rid, "kind": "one_shot",
+            "kind_source": "default", "type": ty, "type_source": hits.choice(["name", "name", "folder"]),
+            "bpm": None, "bpm_source": None, "bpm_conf": 0, "bars": None, "key": None, "key_root": None, "key_mode": None,
+            "key_source": None, "key_conf": 0.0, "root_note": None, "root_midi": None, "root_source": None,
+            "length_s": length, "peak_db": -1.0, "loudness": -14.0, "rms_db": -18.0,
+            "centroid_hz": round(hits.uniform(300, 9000), 1), "tail_s": round(hits.choice([0.05, 0.1, 0.2, 0.4, 1.0]), 3),
+            "stereo": "stereo", "width": 0.2, "tags": hits.sample(WORDS, hits.randint(1, 3)),
+            "path": f"C:/invented/{pack}/{folder}/{stem}.wav",
+            "m": {"flatness": hits.choice([0.01, 0.1, 0.3]), "low_frac": 0.5, "attack_s": hits.choice([0.0, 0.01, 0.03, 0.1])},
+            "ai_ok": ok, "redistribute": None, "licence": None, "bright_pct": round(hits.random(), 2),
+        }
     for name, ty, use in [("organ", "keys", "organ (sfz)"), ("surge_kick", "kick", "drums (electronic kick)"),
                           ("choir_pad", "pad", "pad, choir ooh"), ("drumkit", None, "drums (GM map)")]:
         recs[f"instrument/{name}"] = {
