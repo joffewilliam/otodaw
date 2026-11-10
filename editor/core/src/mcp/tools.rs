@@ -65,6 +65,13 @@ the rest again.
 - For bounce, set swing= and accent= on note clips or tracks before you write timing or velocity \
 by hand. The guide's Writing bounce part shows how.
 - A section or a clip can have its own key: key= on the section or the clip.
+- Stay in the song's key. measure and levels with a bar range print the key lines: key of the \
+samples, notes outside the key, key of the stems. OUT marks a sound that is out of key or out of \
+tune, and a line under problems (key problems in levels) names its track and bars. Fix each one \
+before done: retune or replace a sample, choose another preset when a track does not sound the \
+notes written, correct notes outside the key. The guide's Staying in key part lists each line \
+and its fix. done stops when a track whose pitch you changed has a key problem, or when the key \
+was not checked since the change.
 - clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
 cross the edges of the bars. Beat settings of effects take 227ms, 0.227s or 0.5b.
 - Let motifs and grooves return intentionally. Develop contrasting sections through phrasing, \
@@ -252,7 +259,8 @@ fn tool_list() -> Vec<Tool> {
             "levels",
             "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
              (LUFS), energy by band, stereo width and clipping. By default it reads the last render. With render (a bar \
-             range, a section or all) it renders that first, with stems. With \
+             range, a section or all) it renders that first, with stems, and checks the key: the samples, the written \
+             notes and what each track sounds like, with a line for each one that is out of key or out of tune. With \
              source live it measures what plays now for a few seconds (the song must be playing).",
             schema(json!({
                 "type": "object",
@@ -441,7 +449,7 @@ impl Inner {
             }
         }
         let lay = crate::project::Layout::of(&song, &self.settings);
-        let Some((mix, stems)) = levels::last_render(&[lay.renders, lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
+        let Some((mix, stems)) = levels::last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
             return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
         };
         let name = crate::project::Layout::of(&song, &self.settings).name;
@@ -449,7 +457,8 @@ impl Inner {
         let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &name, &mix));
         let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
         let plain: std::collections::HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+        let key = music_model::render_check::KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
+        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
             Ok(t) => text(t),
             Err(e) => fail(e),
         }

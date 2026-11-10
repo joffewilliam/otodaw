@@ -306,10 +306,13 @@ impl KeyCheck {
         })
     }
 
-    /// The lines `levels` prints for the render `mix`: the key lines and the key problems, or
-    /// one line that says the key was not checked on it.
-    pub fn render_lines(check: Option<&KeyCheck>, mix: &str) -> Vec<String> {
-        match check.filter(|c| c.checked && c.mix == mix) {
+    /// The lines `levels` prints for the render file named `mix`, written at `written` (as the
+    /// changes log writes times): the key lines and the key problems, or one line that says the
+    /// key was not checked on it. The check is this render's own (a render with stems), or a
+    /// `measure` that ran after the file was written.
+    pub fn render_lines(check: Option<&KeyCheck>, mix: &str, has_stems: bool, written: &str) -> Vec<String> {
+        let fits = |c: &&KeyCheck| c.checked && if c.mix.is_empty() { c.time.as_str() >= written } else { has_stems && c.mix == mix };
+        match check.filter(fits) {
             None => vec!["key: not checked on this render; send levels with render: a bar range, a section or all".to_string()],
             Some(c) => {
                 let mut out = c.lines.clone();
@@ -630,15 +633,20 @@ mod tests {
         assert_eq!(KeyCheck::load(&d.join("none.json")), None);
         std::fs::write(&f, "{ not json").unwrap();
         assert_eq!(KeyCheck::load(&f), None);
-        assert_eq!(
-            KeyCheck::render_lines(Some(&k), "t_all.wav"),
-            vec!["notes outside the key: none", "key of the stems: lead OUT (bars 1-8)", "key problems (1):", "  - out of key: bars 1-8: lead: it sounds C#"]
-        );
-        // another render, a measure, or a renderer with no key check: one line says so
+        let shown = vec!["notes outside the key: none", "key of the stems: lead OUT (bars 1-8)", "key problems (1):", "  - out of key: bars 1-8: lead: it sounds C#"];
+        let at = "2026-01-02 03:04:05";
+        assert_eq!(KeyCheck::render_lines(Some(&k), "t_all.wav", true, at), shown);
+        // another render, one of the same name without stems, no check at all, or a renderer
+        // with no key check: one line says so
         let not = vec!["key: not checked on this render; send levels with render: a bar range, a section or all".to_string()];
-        assert_eq!(KeyCheck::render_lines(Some(&k), "t_b1-4.wav"), not);
-        assert_eq!(KeyCheck::render_lines(None, "t_all.wav"), not);
-        assert_eq!(KeyCheck::render_lines(Some(&KeyCheck { checked: false, ..k.clone() }), "t_all.wav"), not);
+        assert_eq!(KeyCheck::render_lines(Some(&k), "t_b1-4.wav", true, at), not);
+        assert_eq!(KeyCheck::render_lines(Some(&k), "t_all.wav", false, at), not);
+        assert_eq!(KeyCheck::render_lines(None, "t_all.wav", true, at), not);
+        assert_eq!(KeyCheck::render_lines(Some(&KeyCheck { checked: false, ..k.clone() }), "t_all.wav", true, at), not);
+        // a measure that ran after the render was written counts; one from before it does not
+        let measured = KeyCheck { mix: String::new(), ..k.clone() };
+        assert_eq!(KeyCheck::render_lines(Some(&measured), "t_all.wav", false, "2026-01-02 03:04:00"), shown);
+        assert_eq!(KeyCheck::render_lines(Some(&measured), "t_all.wav", true, "2026-01-02 03:04:06"), not);
         let _ = std::fs::remove_dir_all(&d);
     }
 
