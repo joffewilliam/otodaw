@@ -2549,13 +2549,25 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     apply_clip(&mut c, &kw);
     let idx = song.add_clip(c)?;
     let line = format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]));
+    let outside = outside_key_line(song, idx);
     if sample.is_empty() {
         let p = song.instrument(&track).map(super::plugins::desc_text).unwrap_or_default();
-        return Ok(vec![line, format!("  plays {p}")]);
+        let mut out = vec![line, format!("  plays {p}")];
+        out.extend(outside);
+        return Ok(out);
     }
     let info = sample_info(s, &sample)?;
     let extra = info.split_once(": ").map(|x| x.1.to_string()).unwrap_or_default();
-    Ok(vec![line, format!("  {sample}: {extra}")])
+    let mut out = vec![line, format!("  {sample}: {extra}")];
+    out.extend(outside);
+    Ok(out)
+}
+
+/// For a note clip with notes outside its key, the reply line that lists them:
+/// `  outside C minor: F#2 at 1:3`. Places are bar:beat in the clip's note text.
+fn outside_key_line(song: &Song, idx: usize) -> Option<String> {
+    let c = song.clips.get(idx)?;
+    crate::roll::outside_line(c.notes.as_deref()?, song.clip_key(c), c.octave).map(|l| format!("  {l}"))
 }
 
 fn clip_text(c: &Clip) -> String {
@@ -2942,7 +2954,11 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         kw.insert(st("bars"), KV::Bars(place(&tm, c.bars[0], c.bars[0], c.beat.v, Some(b))));
     }
     song.set_clip(idx, |c| apply_clip(c, &kw))?;
-    let lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
+    let mut lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
+    // new notes, or the same notes read in another octave or key: say which are outside the key
+    if ["notes", "octave", "key"].iter().any(|k| kw.contains_key(*k)) {
+        lines.extend(outside_key_line(song, idx));
+    }
     if let Some(sm) = sample {
         if sm.contains('.') {
             sample_info(s, &sm)?;

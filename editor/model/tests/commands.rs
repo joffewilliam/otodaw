@@ -2922,6 +2922,55 @@ fn roll_lists_and_edits_notes() {
     e.fails("roll pad 5", "no pad clip starts at bar 5");
 }
 
+// notes outside the clip's key are written, and the reply says which and where
+#[test]
+fn replies_list_the_notes_outside_the_key() {
+    let mut e = T::new("outside").basic(8);
+    // all in C minor: no extra line
+    let out = e.run("clip pad 1-2 bass notes \"1 . . - | 3 . 5, .\"");
+    assert_eq!(out.len(), 2, "{out:?}");
+    // #4 is F#, n3 is E: neither is in C minor
+    let out = e.run("clip pad 3-4 bass notes \"1 #4 . - | n3 . 5 .\" octave=2");
+    assert_eq!(out.last().unwrap(), "  outside C minor: F#2 at 1:2, E2 at 2:1");
+    assert_eq!(e.clips("pad")[1].notes.as_deref(), Some("1 #4 . - | n3 . 5 ."));
+    // clip set: new notes, and the same notes read in another key
+    let out = e.run("clip set pad 1 notes=\"1 b2 . -\"");
+    assert_eq!(out.last().unwrap(), "  outside C minor: C#1 at 1:2");
+    let out = e.run("clip set pad 1 notes=\"1 b3 . -\"");
+    assert_eq!(out.len(), 1, "{out:?}");
+    let out = e.run("clip set pad 1 key=\"C major\"");
+    assert_eq!(out.last().unwrap(), "  outside C major: D#1 at 1:2");
+    e.run("clip set pad 1 key=none");
+    // a change that sets no pitch says nothing
+    let out = e.run("clip set pad 3 gain=-3");
+    assert_eq!(out.len(), 1, "{out:?}");
+    // roll: add, move, set note=, transpose and flip say it; the note still goes in
+    let out = e.run("roll pad 1 add 1:4 F#1 len=1");
+    assert_eq!(out, ["clip [0] on pad: added F#1 at 1:4 (1 beat); 3 notes", "  outside C minor: F#1 at 1:4"]);
+    let out = e.run("roll pad 1 move 3 pitch=1");
+    assert_eq!(out.len(), 1, "G1 is in the key: {out:?}");
+    let out = e.run("roll pad 1 set 3 note=A1");
+    assert_eq!(out[1], "  outside C minor: A1 at 1:4");
+    let out = e.run("roll pad 1 set 3 vel=90");
+    assert_eq!(out.len(), 1, "no pitch was set: {out:?}");
+    let out = e.run("roll pad 1 transpose 3 pitch=-2");
+    assert_eq!(out.len(), 1, "G1 is in the key: {out:?}");
+    let out = e.run("roll pad 1 transpose all pitch=1");
+    assert_eq!(out[1], "  outside C minor: C#1 at 1:1, E1 at 1:2");
+    // a muted note does not sound, so it is not listed
+    e.run("roll pad 1 set 1 mute");
+    let out = e.run("roll pad 1 transpose 3 oct=1");
+    assert_eq!(out[1], "  outside C minor: E1 at 1:2");
+    // a pattern's notes read against the song key
+    e.run("pattern new verse bars=1");
+    let out = e.run("pattern notes verse pad sample=bass \"1 . b5 .\" octave=2");
+    assert_eq!(out.last().unwrap(), "  outside C minor: F#2 at 1:3");
+    let out = e.run("pattern notes verse pad \"1 . 5 .\"");
+    assert_eq!(out.len(), 1, "{out:?}");
+    let out = e.run("roll pad pattern:verse add 1:2 A2 len=1");
+    assert_eq!(out[1], "  outside C minor: A2 at 1:2");
+}
+
 #[test]
 fn roll_bend_sets_the_clip_pitch_bend_one_change_each() {
     let mut e = T::new("roll_bend").basic(8);

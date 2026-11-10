@@ -40,12 +40,7 @@ fn clip_at(text: &str, what: &str) -> CR<i64> {
     Ok(k.round() as i64)
 }
 
-/// Ticks from the clip start -> `bar:beat`.
-fn at_text(t: i64) -> String {
-    let bar = t.div_euclid(TICKS_PER_BAR) + 1;
-    let beat = 1.0 + t.rem_euclid(TICKS_PER_BAR) as f64 / TICKS_PER_BEAT as f64;
-    format!("{bar}:{}", py::g(py::round(beat, 4)))
-}
+use crate::roll::at_text;
 
 fn beats_text(t: i64) -> String {
     let b = py::g(py::round(t as f64 / TICKS_PER_BEAT as f64, 4));
@@ -368,6 +363,8 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut notes = list.clone();
     let mut bars = r.bars;
     let what: String;
+    // the action set or moved pitches: the reply lists the notes outside the key
+    let mut pitched = false;
     match action.as_str() {
         "add" => {
             only(&["len", "vel", "pan", "fine", "release"], &["mute", "slide"])?;
@@ -394,6 +391,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 added.push(n);
             }
             notes.extend(added.iter().copied());
+            pitched = true;
             what = format!(
                 "added {} at {} ({})",
                 added.iter().map(|n| roll::midi_name(key.midi(&n.pitch, oct))).collect::<Vec<_>>().join(", "),
@@ -422,6 +420,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad("pitch= is whole semitones, like 2 or -12");
             }
             let semis = semis as i64;
+            pitched = semis != 0;
             let mut moved = vec![];
             for &i in &w {
                 let mut n = notes[i];
@@ -460,6 +459,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let fines = x.kv.get("fine").map(|v| per_note(v, k, "fine", fine_of)).transpose()?;
             let rels = x.kv.get("release").map(|v| per_note(v, k, "release", release_of)).transpose()?;
             let pitches = x.kv.get("note").map(|v| per_note(v, k, "note", |t| pitch_of(t, &key, oct))).transpose()?;
+            pitched = pitches.is_some();
             for (j, &i) in w.iter().enumerate() {
                 let n = &mut notes[i];
                 if let Some(v) = &ats {
@@ -619,6 +619,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     if by == 0 {
                         return bad(usage);
                     }
+                    pitched = true;
                     let mut out = notes.clone();
                     let mut touched = vec![];
                     for &i in &w {
@@ -634,6 +635,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                         "time" => true,
                         _ => return bad("flip takes pitch or time"),
                     };
+                    pitched = !in_time;
                     tools::flip(&notes, &w, in_time, &mid, &|n: &mut Note, m: i64| n.pitch = key.spell(m, oct))?
                 }
             };
@@ -675,6 +677,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let sorted = roll::sorted(&notes, &key, oct);
     let new_text = roll::write_on(bars, &sorted, &floors);
     let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
+    let outside = if pitched { roll::outside_line(&new_text, &key_text, oct) } else { None };
     if new_text != text {
         match part {
             Some((pi, ni)) => {
@@ -684,5 +687,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             None => song.set_clip(idx, |c| c.notes = Some(new_text))?,
         }
     }
-    Ok(vec![format!("{head}: {what}; {count} note{}", if count == 1 { "" } else { "s" })])
+    let mut out = vec![format!("{head}: {what}; {count} note{}", if count == 1 { "" } else { "s" })];
+    out.extend(outside.map(|l| format!("  {l}")));
+    Ok(out)
 }
