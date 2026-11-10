@@ -137,7 +137,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
-| `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
+| `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project, and checks the key of the samples, the written notes and each track's sound (Staying in key). Lists plain problems. |
 | `undo [<n>]` | `undo 3` | Steps back n changes, yours or the user's. |
 | `redo [<n>]` | `redo` | Steps forward again after `undo`, until the next new change. |
 | `changes` | `changes` | What the user (or another agent) changed since your last `changes`. |
@@ -146,7 +146,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `offer`, `option`, `offer end` | see below | Offers 2 to 6 versions of a sound for the user to pick. `offer remove <name>` takes one back. |
 | `picks` | `picks` | Reads the user's picks. |
 | `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering (Finding repeats, below). |
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved (see Balance rules). |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved (see Balance rules). The same goes for key problems on tracks whose pitch this turn changed, and for a key that was not checked since those changes (see Staying in key). |
 | `help [<command>]` | `help pattern` | Usage, options and examples. |
 
 ### Sample edits
@@ -655,6 +655,9 @@ You can't hear, so you check a render with numbers. After `render`, call `levels
 - After the figures, `levels` lists problems in the render, one line each: bars, the worst track
   when the render has stems, and the cause. If there are none it prints `no problems found`. See
   "Problems in a render".
+- Then come the key lines of the render and, under `key problems`, each sound that is out of key
+  or out of tune. A render with no stems prints `key: not checked on this render`. See "Staying in
+  key".
 - Use it with `measure`, which says what to change. `levels` says how much: a track that peaks near
   0 dBFS or clips needs `track set <t> vol=`; a bass with little energy in `sub` and `bass` has lost
   its low end; a master with a low correlation may not hold in mono.
@@ -888,6 +891,53 @@ try plays alone; `clip set ... unmute` brings one back.
 
 The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
 
+## Staying in key
+
+Every pitched sound stays in the song's key, or in the key of its section or clip. You can't hear a
+wrong note, so read the key lines. `measure`, `levels render=<bars>` and `render <bars> stems`
+check the key and print three lines:
+
+- `key of the samples:` each audio clip's sample as the clip plays it, with its `pitch`, its
+  `transpose` and a pattern's `t`. A sound up to 4 seconds shows its root note; a longer one shows
+  the notes it holds. `OUT` marks one that is out of key or out of tune. `no pitch read` and
+  `no clear pitch` mean it could not be checked. A sample named as a drum or an effect is listed
+  only when it holds a clear, steady note (an 808, a tom).
+- `notes outside the key:` how many written notes on each track are outside the key. The replies of
+  `clip ... notes`, `clip set`, `roll` and `pattern notes` list such notes when you write them. The
+  commands still write them. A drum track's notes choose the drum, so they are not listed.
+- `key of the stems:` each track's rendered sound: `in key`, `OUT (bars)` or `no clear pitch`
+  (drums, noise, risers). It is read from the sound, after the instrument and the effects.
+
+Each `OUT` has a line under `problems` in `measure` and under `key problems` in `levels` and
+`render ... stems`. The line names the bars and the track:
+
+| Line | What it means | What to do |
+|---|---|---|
+| `notes outside the key` | Notes you wrote are not in the scale. The line lists them with their place in the clip. | Change them with `roll` or `clip set <track> <bar> notes=`. Keep a note that is meant (a passing note, a borrowed chord) and say so in `done`. |
+| `out of key`, with a sample name | A short sample's root is not in the scale, or 20% or more of a longer sample's tones are outside it. | Retune it: the line gives the semitones for `clip set <track> <bar> transpose=` or for the sample's `pitch` edit. Or use another sample; `find` lists samples in the key. |
+| `out of key`, with `it sounds` | 20% or more of the track's tones are outside the key and are not notes you wrote. | Audio: transpose the clips as the line says, or use another sample. An instrument: choose another preset. |
+| `not the notes written` | The track sounds other notes than its clips say. The line lists the notes written and the notes heard. `N semitones higher` or `lower` is a transposed preset, or a sample read at the wrong note. `more notes than written` is a chord, an arpeggio or a sequence in the preset. `other notes than written` is a preset that plays its own notes. | Choose another preset, or turn the transpose, chord or sequence off in the plugin. Or write the notes the other way: `roll <track> <bar> transpose all pitch=<n>`. For a sample, use another one. |
+| `out of tune` | The sound sits 25 cents or more off concert pitch (35 for a short sample). | Audio: `clip set <track> <bar> transpose=<n>` with the value in the line. A sample that notes play: add `tune <note>` to its edits. A plugin: set its tuning to 440 Hz and its fine tune to 0, or choose another preset. |
+
+Fix every key problem before `done`. The first `done` stops when a track whose notes, sample,
+instrument or plugin you changed this turn has a key problem, when one of them has notes outside
+the key, or when the key was not checked since those changes. Send `levels render=all` (or
+`measure all`), fix what it lists and check again. A new song key or section key checks every
+track again. If a line is meant, say why in the next `done`'s summary; the next `done` goes
+through and says what is still unresolved.
+
+What the check allows, so it doesn't flag a sound that is right:
+
+- A bar may hold the notes and the key of the two bars before it, so a reverb or delay tail over a
+  chord change or a key change passes.
+- An overtone a fifth or a major third above a note of the key is not a note of its own.
+- A glide between notes and vibrato are not notes. A bar under a pitch bend curve is not checked.
+- A note that is a whole multiple of a lower note on the same track (an octave and a fifth above it,
+  two octaves and a major third) reads as that note's overtone.
+
+What it can't read: notes shorter than about a quarter of a second below C2, and audio made of
+short hits with no held tone. Those show as `no clear pitch`.
+
 ## Balance rules
 
 These hold in every genre. `done` and `levels` report the number beside each one. You can't hear,
@@ -1041,7 +1091,7 @@ measure
 - the mix peaks +1.2 dBFS before the master (over 0 dBFS): it arrives too hot; loudest is drums ...
 - the bus clipper cuts 13.9 dB on 10.6% of samples: the peaks are too high for the loudness ...
 - too few layers in drop: median 6 per bar, the reference drop sections have 7.5 to 10
-- growl.0 (on growl_a) measures C1 +11c: not in D# minor: pitch -1.11 puts it on B
+- out of key: bar 25: growl_a: growl.0 measures C1 +11c: not in D# minor: pitch -1.11 puts it on B ...
 - clip [84] on sub play 808 at +0.3 dBFS: lower their gain= or add normalize to 808
 ```
 
