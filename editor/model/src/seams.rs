@@ -268,6 +268,10 @@ pub struct SoundFacts {
     pub off_semis: i64,
     /// For "follows": the cents left after `off_semis`, -50 to 50.
     pub off_cents: f64,
+    /// The test heard nothing before its wait ran out: the sound may still have been loading.
+    /// `sounds` is false, nothing else is measured and no result is kept, so the sound is tested
+    /// again later.
+    pub not_loaded: bool,
 }
 
 /// A sampled instrument on this computer that a plugin plays: `track set <t>
@@ -317,6 +321,29 @@ pub trait Plugins {
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
         let _ = (id, preset);
         false
+    }
+    /// `check_sound` for the background tests: a sound that didn't load in time the last time
+    /// (`SoundFacts::not_loaded`) is tested again with a longer wait, where `check_sound` leaves
+    /// it. After a few tests without a sound it is kept as silent.
+    fn check_sound_again(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+        self.check_sound(id, preset)
+    }
+    /// Test the sound now, whatever is kept, and keep the new result. None when this program
+    /// can't test sounds.
+    fn test_sound(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+        let _ = (id, preset);
+        Ok(None)
+    }
+    /// The kept result of `check_sound` for this sound. Tests nothing.
+    fn kept_sound(&mut self, id: &str, preset: Option<&str>) -> Option<SoundFacts> {
+        let _ = (id, preset);
+        None
+    }
+    /// Drop the kept results of every sound of the plugin, so they are tested again. The number
+    /// of sounds that had one.
+    fn forget_sounds(&mut self, id: &str) -> SR<usize> {
+        let _ = id;
+        Ok(0)
     }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
