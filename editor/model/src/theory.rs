@@ -153,19 +153,37 @@ pub fn pc_names(pcs: &[usize]) -> String {
 pub const FIFTH_OVERTONE: f64 = 0.5;
 pub const THIRD_OVERTONE: f64 = 0.25;
 
+/// A note that sounds under this MIDI note (C3, 131 Hz) is low. A cello, a double bass or a tuba
+/// puts little of a low note's energy on its fundamental: the third harmonic of a cello's C2 is
+/// read five times as strong as the C. So the overtones of a low note that is heard may hold up
+/// to these many times its own energy.
+pub const LOW_NOTE: i64 = 48;
+pub const LOW_FIFTH_OVERTONE: f64 = 8.0;
+pub const LOW_THIRD_OVERTONE: f64 = 2.0;
+
 /// The energy in `heard` that the `allowed` pitch classes do not explain, by pitch class: what
 /// sits outside them, less what the overtones of the allowed notes heard can put there.
 pub fn unexplained(heard: &Pcs, allowed: &[bool; 12]) -> Pcs {
+    unexplained_low(heard, allowed, &[false; 12])
+}
+
+/// `unexplained`, where the `low` pitch classes among the allowed ones are notes written low
+/// (`LOW_NOTE`): their overtones may be stronger than they are.
+pub fn unexplained_low(heard: &Pcs, allowed: &[bool; 12], low: &[bool; 12]) -> Pcs {
     let mut out = [0.0; 12];
     for pc in 0..12 {
         if allowed[pc] || heard[pc] <= 0.0 {
             continue;
         }
-        let from = |down: usize, share: f64| {
+        let from = |down: usize, share: f64, low_share: f64| {
             let src = (pc + 12 - down) % 12;
-            if allowed[src] { share * heard[src] } else { 0.0 }
+            match (allowed[src], low[src]) {
+                (true, true) => low_share * heard[src],
+                (true, false) => share * heard[src],
+                _ => 0.0,
+            }
         };
-        out[pc] = (heard[pc] - from(7, FIFTH_OVERTONE) - from(4, THIRD_OVERTONE)).max(0.0);
+        out[pc] = (heard[pc] - from(7, FIFTH_OVERTONE, LOW_FIFTH_OVERTONE) - from(4, THIRD_OVERTONE, LOW_THIRD_OVERTONE)).max(0.0);
     }
     out
 }

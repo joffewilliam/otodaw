@@ -24,7 +24,7 @@ use indexmap::IndexMap;
 use music_model::py;
 use music_model::render_check::{notes_outside, plays_pitches, KeyCheck, KeyProblem};
 use music_model::song::{Clip, Song, Track};
-use music_model::theory::{best_shift, key_note, names_drum, note_name, outside_share, pc_names, scale_mask, strong_pcs, unexplained, Pcs, CLEAR_PITCH, OUT_OF_KEY};
+use music_model::theory::{best_shift, key_note, names_drum, note_name, outside_share, pc_names, scale_mask, strong_pcs, unexplained, unexplained_low, Pcs, CLEAR_PITCH, LOW_NOTE, OUT_OF_KEY};
 use std::ops::Range;
 
 /// A track is out of tune when its tones sit this many cents off concert pitch and agree on it.
@@ -141,6 +141,9 @@ struct Written {
     pcs: Vec<Pcs>,
     /// Pitch classes of notes that end shortly before the render or run into it.
     before: [bool; 12],
+    /// The pitch classes of the notes that sound under `LOW_NOTE`, per bar and before the render.
+    low: Vec<[bool; 12]>,
+    low_before: [bool; 12],
     /// Any note at all.
     any: bool,
     /// A clip with a pitch bend curve covers the bar: what sounds is not the notes as written.
@@ -153,6 +156,16 @@ struct Written {
     audio_at: Option<i64>,
 }
 
+/// The whole octaves (in semitones) the track's plugin preset sounds away from the notes written,
+/// from its kept sound test; 0 when it has none.
+fn octaves_off(s: &Song, t: &Track) -> i64 {
+    let Some(p) = s.instrument(&t.name).filter(|p| !p.id.starts_with("builtin:")) else { return 0 };
+    match crate::plugins::kept_sound(&p.id, (!p.preset.is_empty()).then_some(p.preset.as_str())) {
+        Some(f) if f.pitch == "follows" && f.off_semis % 12 == 0 => f.off_semis,
+        _ => 0,
+    }
+}
+
 /// The bar of the render (from 0) that holds frame `f`.
 fn bar_of(starts: &[usize], f: i64) -> usize {
     starts.partition_point(|s| (*s as i64) <= f).saturating_sub(1)
@@ -160,11 +173,12 @@ fn bar_of(starts: &[usize], f: i64) -> usize {
 
 fn written_for(s: &Song, t: &Track, first: i64, starts: &[usize]) -> Result<Written, String> {
     let sr = SR as f64;
+    let octaves = octaves_off(s, t);
     let nb = starts.len() - 1;
     let from = (s.bar_time(first as f64) * sr).round() as i64;
     let end = starts[nb] as i64;
     let tail = (TAIL_BARS * (starts[1] - starts[0])) as i64;
-    let mut w = Written { pcs: vec![[0.0; 12]; nb], before: [false; 12], any: false, bent: vec![false; nb], key: vec![None; nb], sample: None, audio_at: None };
+    let mut w = Written { pcs: vec![[0.0; 12]; nb], before: [false; 12], low: vec![[false; 12]; nb], low_before: [false; 12], any: false, bent: vec![false; nb], key: vec![None; nb], sample: None, audio_at: None };
     // the track's own clips, and the note clips of the layer tracks that send it their notes
     let mut sources: Vec<(&Clip, Option<music_model::layer::Link>)> = s.clips.iter().filter(|c| c.track == t.name && !c.mute).map(|c| (c, None)).collect();
     for l in s.tracks.iter().filter(|x| !x.layer.is_empty() && !x.mute) {
@@ -205,9 +219,11 @@ fn written_for(s: &Song, t: &Track, first: i64, starts: &[usize]) -> Result<Writ
         for n in notes {
             let (n0, n1) = (a + n.start as i64, a + (n.start + n.len) as i64);
             let pc = (n.key % 12) as usize;
+            let low = (n.key as i64) + octaves < LOW_NOTE;
             w.any = true;
             if n0 < 0 && n1 > -tail {
                 w.before[pc] = true;
+                w.low_before[pc] |= low;
             }
             if n1 <= 0 || n0 >= end {
                 continue;
@@ -215,6 +231,7 @@ fn written_for(s: &Song, t: &Track, first: i64, starts: &[usize]) -> Result<Writ
             for i in bar_of(starts, n0.max(0))..=bar_of(starts, (n1 - 1).min(end - 1)) {
                 let over = n1.min(starts[i + 1] as i64) - n0.max(starts[i] as i64);
                 w.pcs[i][pc] += over.max(0) as f64 * n.vel as f64;
+                w.low[i][pc] |= low && over > 0;
             }
         }
     }
@@ -324,6 +341,7 @@ fn stretches(s: &Song, stem: &[Vec<f32>; 2], w: &Written, compare: bool, first: 
             let h = tn.read_at(&fr[b], off);
             let mut in_key = scale;
             let mut notes = [false; 12];
+            let mut low = [false; 12];
             for k in b.saturating_sub(TAIL_BARS)..=b {
                 if let Some(m) = &scales[k] {
                     union(&mut in_key, m);
@@ -331,10 +349,15 @@ fn stretches(s: &Song, stem: &[Vec<f32>; 2], w: &Written, compare: bool, first: 
                 for pc in 0..12 {
                     notes[pc] |= w.pcs[k][pc] > 0.0;
                 }
+                union(&mut low, &w.low[k]);
             }
             if b < TAIL_BARS {
                 union(&mut in_key, &before_scale);
                 union(&mut notes, &w.before);
+                union(&mut low, &w.low_before);
+            }
+            if !compare {
+                low = [false; 12];
             }
             let has_notes = notes.iter().any(|x| *x);
             st.all += h.total;
@@ -344,20 +367,22 @@ fn stretches(s: &Song, stem: &[Vec<f32>; 2], w: &Written, compare: bool, first: 
             if compare {
                 union(&mut allowed, &notes);
             }
-            let un = unexplained(&h.pcs, &allowed);
+            let un = unexplained_low(&h.pcs, &allowed, &low);
             for pc in 0..12 {
                 st.heard[pc] += h.pcs[pc];
                 st.out[pc] += un[pc];
             }
             if compare && has_notes {
                 st.cmp += h.pitched();
-                st.unwritten += total(&unexplained(&h.pcs, &notes));
+                st.unwritten += total(&unexplained_low(&h.pcs, &notes, &low));
                 for k in -6i64..=6 {
-                    let mut moved = [false; 12];
+                    let (mut moved, mut moved_low) = ([false; 12], [false; 12]);
                     for pc in 0..12 {
-                        moved[(pc as i64 + k).rem_euclid(12) as usize] = notes[pc];
+                        let to = (pc as i64 + k).rem_euclid(12) as usize;
+                        moved[to] = notes[pc];
+                        moved_low[to] = low[pc];
                     }
-                    st.moved[(k + 6) as usize] += total(&unexplained(&h.pcs, &moved));
+                    st.moved[(k + 6) as usize] += total(&unexplained_low(&h.pcs, &moved, &moved_low));
                 }
                 for pc in 0..12 {
                     st.cmp_heard[pc] += h.pcs[pc];
@@ -782,6 +807,30 @@ group = \"g\"
 {}", note_clip("lead", 2, 3, "1 . . . | 3 . . ."));
         let k = run(&grouped, 4, vec![("lead", vec![])], Fake::default());
         assert!(k.problems.is_empty(), "{}", lines_of(&k));
+    }
+
+    #[test]
+    fn a_low_note_with_a_weak_fundamental_is_the_note_written() {
+        // a cello's low C: most of its energy is on the third harmonic, a G
+        let weak = [0.0, 0.35, 1.0, 0.3, 0.4, 0.2];
+        let mut x = vec![];
+        for i in 0..4 {
+            note(&mut x, i as f64 * 2.0, 1.9, 36.0, &weak, 0.2, 0.0);
+        }
+        let low = format!("{HEAD}{PLUGIN}{}{}", plugin_track("cello"), note_clip("cello", 1, 4, "1 . . . | 1 . . . | 1 . . . | 1 . . ."));
+        let k = run(&low, 4, vec![("cello", x.clone())], Fake::default());
+        assert!(k.problems.is_empty(), "{}", lines_of(&k));
+        assert!(k.lines.contains(&"key of the stems: cello in key".to_string()), "{}", lines_of(&k));
+        // the same sound for a note written two octaves up is a C with a louder G beside it
+        let mid = format!("{low}octave = 3
+");
+        let k = run(&mid, 4, vec![("cello", x)], Fake::default());
+        assert_eq!(k.problems.len(), 1, "{}", lines_of(&k));
+        assert!(k.problems[0].line.starts_with("not the notes written: bars 1-4: cello: written C, heard "), "{}", lines_of(&k));
+        // a low part that sounds a fourth down is still not the notes written
+        let k = run(&low, 4, vec![("cello", bars_of(&[31.0, 31.0, 31.0, 31.0]))], Fake::default());
+        assert_eq!(k.problems.len(), 1, "{}", lines_of(&k));
+        assert!(k.problems[0].line.contains("it sounds 5 semitones lower than written"), "{}", lines_of(&k));
     }
 
     #[test]

@@ -1472,3 +1472,8 @@ mod imp {
 #[cfg(windows)]
 pub use imp::{add_plugins, editor_changes, editor_start, live, registry, value_text, EditorStart, Live};
 
+/// The kept sound test result of one sound of a plugin (`preset` None: its default sound), if any.
+pub(crate) fn kept_sound(id: &str, preset: Option<&str>) -> Option<music_model::seams::SoundFacts> {
+    imp::kept_sounds(&[(id.to_string(), preset.map(str::to_string))]).into_iter().next().flatten()
+}
+
