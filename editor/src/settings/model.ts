@@ -324,15 +324,18 @@ export function builtinModelValue(text: string): { value: string | null } | { er
 export type ModelOption = { id: string; current: string | null; options: { value: string; name: string }[] };
 export type ModelChoice = { value: string; name: string };
 
-/** Claude's models, best first. A chat with no model picked starts on the first. */
+/** Claude's models, best first. */
 export const CLAUDE_MODELS: ModelChoice[] = [
+  { value: "claude-fable-5-2", name: "Fable 5.2" },
   { value: "claude-opus-5-5", name: "Opus 5.5" },
   { value: "claude-sonnet-5-5", name: "Sonnet 5.5" },
   { value: "claude-haiku-5-5", name: "Haiku 5.5" },
 ];
+/** The model a Claude chat starts on when none is picked (settings.rs `default_model`). */
+export const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
 
 /**
- * The model list of an agent. Claude: its three models, then any other the adapter reported.
+ * The model list of an agent. Claude: its models, then any other the adapter reported.
  * Codex: `Default` (the adapter's own pick, the empty value), then what the adapter reported. A
  * saved model that is in neither list stays in it, so the picker shows what the next chat uses.
  */

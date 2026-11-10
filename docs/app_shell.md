@@ -576,7 +576,7 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
   (the `keyring` crate), never in `settings.toml`.
 - Built (2026-11-08): **Model** for Codex and Claude on both paths, saved as `[agent.<agent>]
   model`; the next chat's session starts on it (ACP `session/set_config_option`). Claude defaults
-  to `claude-opus-5-5` and lists Sonnet and Haiku 5.5; Codex lists **Default** plus the models its
+  to `claude-opus-5-5` and lists Fable 5.2, Sonnet 5.5 and Haiku 5.5; Codex lists **Default** plus the models its
   adapter reported in the last session. **Effort** (2026-11-08) is the adapter's effort option
   (ACP category `thought_level`), saved as `[agent.<agent>] effort`. The picker lists **Default**
   (the adapter's own) plus the levels the last session reported, and does not show when the

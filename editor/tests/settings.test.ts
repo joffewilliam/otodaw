@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
-  rowStatus, sameFolder, scanLine, scanFailures, scanProgressLine, scanShare, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
+  rowStatus, sameFolder, scanLine, scanFailures, scanProgressLine, scanShare, updateOffer, wholeNumber, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo, type ScanStep,
   builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
 } from "../src/settings/model.ts";
@@ -218,14 +218,15 @@ test("Surge XT is found by its name, not by Surge XT Effects", () => {
 // ------------------------------------------------------------------ model and spending limit
 
 test("Claude's model list starts on its best model and keeps what the adapter adds", () => {
-  assert.deepEqual(CLAUDE_MODELS.map((m) => m.value), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(CLAUDE_MODELS.map((m) => m.value), ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.ok(CLAUDE_MODELS.some((m) => m.value === CLAUDE_DEFAULT_MODEL));
   assert.deepEqual(modelChoices("claude", null, "claude-opus-5-5"), CLAUDE_MODELS);
   const reported = {
     id: "model",
     current: "default",
     options: [{ value: "default", name: "Default" }, { value: "claude-sonnet-5-5", name: "Sonnet" }, { value: "claude-opus-5-5[1m]", name: "Opus 1M" }],
   };
-  assert.deepEqual(modelChoices("claude", reported, null).map((m) => m.value), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5[1m]"]);
+  assert.deepEqual(modelChoices("claude", reported, null).map((m) => m.value), ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5[1m]"]);
   // a saved model no list has stays, so the picker shows what the next chat uses
   assert.equal(modelChoices("claude", null, "claude-old-1").at(-1)!.value, "claude-old-1");
 });

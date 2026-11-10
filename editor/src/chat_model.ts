@@ -2,7 +2,7 @@
 // tests (tests/chat.test.ts) can run it.
 
 import {
-  CLAUDE_MODELS, builtinModelChoices, effortChoices, isBuiltin, modelChoices,
+  CLAUDE_DEFAULT_MODEL, builtinModelChoices, effortChoices, isBuiltin, modelChoices,
   type AgentId, type BuiltinFacts, type EffortOption, type ModelChoice, type ModelOption, type Settings,
 } from "./settings/model.ts";
 
@@ -144,7 +144,7 @@ export function chatPicks(agent: string, models: ModelOption | undefined, effort
     const f: BuiltinFacts = builtin ?? { kind: agent, name: "", builtin: true, needs_key: false, has_key: false, model: null, models: [], ok: false, line: "", daily_limit: null, spent_today: 0 };
     return { model: { choices: builtinModelChoices({ ...f, model: saved.model }), value: saved.model ?? "" }, text: null, effort: null };
   }
-  const model: Menu = { choices: modelChoices(agent as AgentId, models, saved.model), value: saved.model ?? (agent === "claude" ? CLAUDE_MODELS[0].value : "") };
+  const model: Menu = { choices: modelChoices(agent as AgentId, models, saved.model), value: saved.model ?? (agent === "claude" ? CLAUDE_DEFAULT_MODEL : "") };
   let rows = effortChoices(efforts, null);
   let value = saved.effort ?? "";
   if (!models && !efforts) {

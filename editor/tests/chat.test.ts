@@ -38,9 +38,9 @@ import { chatPicks, effortGone, savedPicks } from "../src/chat_model.ts";
 
 const opts = (...v: string[]) => ({ id: "x", current: v[0], options: v.map((value) => ({ value, name: value })) });
 
-test("Claude's menus match Settings: its three models, and the levels the session reported", () => {
+test("Claude's menus match Settings: its models, and the levels the session reported", () => {
   const p = chatPicks("claude", opts("claude-opus-5-5", "claude-sonnet-5-5"), opts("default", "low", "high"), { model: "claude-sonnet-5-5", effort: "high" }, null);
-  assert.deepEqual(p.model!.choices.map((c) => c.value), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(p.model!.choices.map((c) => c.value), ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
   assert.equal(p.model!.value, "claude-sonnet-5-5");
   assert.deepEqual(p.effort!.choices.map((c) => c.value), ["", "low", "high"]);
   assert.equal(p.effort!.value, "high");
