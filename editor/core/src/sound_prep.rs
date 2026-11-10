@@ -221,7 +221,7 @@ mod tests {
     }
 
     fn facts() -> SoundFacts {
-        SoundFacts { sounds: true, low: 36, high: 84, attack_ms: 5, sustains: true, tone: "warm".into(), load_ms: 10, fingerprint: "f".into() }
+        SoundFacts { sounds: true, low: 36, high: 84, attack_ms: 5, sustains: true, tone: "warm".into(), load_ms: 10, fingerprint: "f".into(), ..Default::default() }
     }
 
     /// A plugin list that records what was tested. `kept` is the kept results, `fail` the

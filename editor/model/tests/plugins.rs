@@ -64,6 +64,7 @@ impl Plugins for FakePlugins {
             tone: "dark".into(),
             load_ms: 0,
             fingerprint: preset.unwrap_or("").replace(" Copy", ""),
+            ..Default::default()
         }))
     }
     fn preset_state(&mut self, _: &str, preset: &str) -> SR<Vec<u8>> {

@@ -238,7 +238,7 @@ pub struct PluginParamDesc {
 }
 
 /// What a test note showed about a sound.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SoundFacts {
     pub sounds: bool,
     /// The lowest and highest test notes that played.
@@ -253,6 +253,21 @@ pub struct SoundFacts {
     pub load_ms: u64,
     /// The same for two sounds of a plugin that play the same audio.
     pub fingerprint: String,
+    /// The mean frequency of the test note in Hz: higher is brighter. 0 = not measured.
+    pub mean_hz: f64,
+    /// Milliseconds a held note takes to fall to a tenth of its peak. 0 = it holds, or not measured.
+    pub decay_ms: i64,
+    /// How much like noise the sound is: 0 is a pure tone, 1 is noise. 0 also when not measured.
+    pub noise: f64,
+    /// How the pitch heard relates to the key played. "" = not measured. "follows" = one clear
+    /// pitch that moves with the key. "fixed" = the same pitch on every key. "many" = more than one
+    /// pitch on one key, or a pitch that changes (a chord, an arpeggio, a sequence). "none" = no
+    /// clear pitch.
+    pub pitch: String,
+    /// For "follows": whole semitones the sound is above the key played (12 = an octave up).
+    pub off_semis: i64,
+    /// For "follows": the cents left after `off_semis`, -50 to 50.
+    pub off_cents: f64,
 }
 
 /// A sampled instrument on this computer that a plugin plays: `track set <t>

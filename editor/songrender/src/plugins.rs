@@ -625,7 +625,7 @@ mod imp {
         let Ok(file) = checks_file() else { return };
         let _one_writer = CHECKS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = read_checks();
-        let v = serde_json::json!({ "sounds": facts.sounds, "low": facts.low, "high": facts.high, "attack_ms": facts.attack_ms, "sustains": facts.sustains, "tone": facts.tone, "load_ms": facts.load_ms, "fingerprint": facts.fingerprint });
+        let v = serde_json::json!({ "sounds": facts.sounds, "low": facts.low, "high": facts.high, "attack_ms": facts.attack_ms, "sustains": facts.sustains, "tone": facts.tone, "load_ms": facts.load_ms, "fingerprint": facts.fingerprint, "mean_hz": facts.mean_hz, "decay_ms": facts.decay_ms, "noise": facts.noise, "pitch": facts.pitch, "off_semis": facts.off_semis, "off_cents": facts.off_cents });
         for k in keys {
             all.insert(k.clone(), v.clone());
         }
@@ -650,6 +650,12 @@ mod imp {
             tone: v["tone"].as_str()?.to_string(),
             load_ms: v["load_ms"].as_u64()?,
             fingerprint: v["fingerprint"].as_str()?.to_string(),
+            mean_hz: v["mean_hz"].as_f64().unwrap_or(0.0),
+            decay_ms: v["decay_ms"].as_i64().unwrap_or(0),
+            noise: v["noise"].as_f64().unwrap_or(0.0),
+            pitch: v["pitch"].as_str().unwrap_or("").to_string(),
+            off_semis: v["off_semis"].as_i64().unwrap_or(0),
+            off_cents: v["off_cents"].as_f64().unwrap_or(0.0),
         })
     }
 
@@ -713,7 +719,7 @@ mod imp {
         if !state.is_empty() {
             p.load_state(state).map_err(|x| format!("{}: {x}", e.name))?;
         }
-        let silent = music_model::seams::SoundFacts { sounds: false, low: 0, high: 0, attack_ms: 0, sustains: false, tone: String::new(), load_ms: 0, fingerprint: String::new() };
+        let silent = music_model::seams::SoundFacts { sounds: false, low: 0, high: 0, attack_ms: 0, sustains: false, tone: String::new(), ..Default::default() };
         // play notes until one sounds: plugins load their samples in the background
         let t0 = std::time::Instant::now();
         let keys: [u8; 7] = [60, 48, 72, 36, 84, 67, 40];
@@ -741,7 +747,7 @@ mod imp {
             return Ok(silent);
         }
         let (attack_ms, sustains, tone, fingerprint) = describe(&a, CHECK_RATE);
-        Ok(music_model::seams::SoundFacts { sounds: true, low, high, attack_ms, sustains, tone, load_ms, fingerprint })
+        Ok(music_model::seams::SoundFacts { sounds: true, low, high, attack_ms, sustains, tone, load_ms, fingerprint, ..Default::default() })
     }
 
     fn checked(e: &PluginEntry, state: &[u8], also: Option<String>) -> Result<music_model::seams::SoundFacts, String> {
