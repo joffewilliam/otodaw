@@ -437,7 +437,7 @@ fn facts_text(f: &SoundFacts) -> String {
     let mut bits = vec![f.tone.clone()];
     bits.push(match (f.sustains, f.decay_ms) {
         (true, _) => "sustains".into(),
-        (false, d) if d > 0 => format!("fades in {d} ms"),
+        (false, d) if d > 0 => format!("fades out in {d} ms"),
         _ => "fades".into(),
     });
     bits.push(format!("attack {} ms", f.attack_ms));
@@ -921,6 +921,6 @@ mod tests {
         assert!(!off_key(&SoundFacts { pitch: "follows".into(), off_semis: -12, ..f.clone() }));
         assert!(!off_key(&SoundFacts { pitch: "many".into(), off_semis: 7, ..f.clone() }));
         let fading = SoundFacts { sustains: false, decay_ms: 400, noise: 0.5, mean_hz: 900.0, ..f };
-        assert_eq!(facts_text(&fading), "warm, fades in 400 ms, attack 5 ms, noisy, plays notes 24-96");
+        assert_eq!(facts_text(&fading), "warm, fades out in 400 ms, attack 5 ms, noisy, plays notes 24-96");
     }
 }

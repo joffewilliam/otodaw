@@ -957,8 +957,9 @@ three lines (`render <bars> stems` checks it too and prints only the key problem
 - `notes outside the key:` how many written notes on each track are outside the key. The replies of
   `clip ... notes`, `clip set`, `roll` and `pattern notes` list such notes when you write them. The
   commands still write them. A drum track's notes choose the drum, so they are not listed.
-- `key of the stems:` each track's rendered sound: `in key`, `OUT (bars)` or `no clear pitch`
-  (drums, noise, risers). It is read from the sound, after the instrument and the effects.
+- `key of the stems:` each track's rendered sound: `in key`, `OUT (bars)`, `no clear pitch`
+  (drums, noise, risers) or `SILENT` (it has notes and the render has no sound). It is read from
+  the sound, after the instrument and the effects.
 
 Each `OUT` has a line under `problems` in `measure` and under `key problems` in `levels` and
 `render ... stems`. The line names the bars and the track:
@@ -969,6 +970,7 @@ Each `OUT` has a line under `problems` in `measure` and under `key problems` in 
 | `out of key`, with a sample name | A short sample's root is not in the scale, or 20% or more of a longer sample's tones are outside it. | Retune it: the line gives the semitones for `clip set <track> <bar> transpose=` or for the sample's `pitch` edit. Or use another sample; `find` lists samples in the key. |
 | `out of key`, with `it sounds` | 20% or more of the track's tones are outside the key and are not notes you wrote. | Audio: transpose the clips as the line says, or use another sample. An instrument: choose another preset. |
 | `not the notes written` | The track sounds other notes than its clips say. The line lists the notes written and the notes heard. `N semitones higher` or `lower` is a transposed preset, or a sample read at the wrong note. `more notes than written` is a chord, an arpeggio or a sequence in the preset. `other notes than written` is a preset that plays its own notes. | Choose another preset, or turn the transpose, chord or sequence off in the plugin. Or write the notes the other way: `roll <track> <bar> transpose all pitch=<n>`. For a sample, use another one. |
+| `no sound` | The track has notes in these bars and its render is silent: the plugin's preset is silent, it did not load, or the instrument has no sample on those notes. A track that is muted, or whose fader is automated, is not listed. | Test the preset with `plugins "<name>" test "<preset>"`, or choose another sound with `instruments`. |
 | `out of tune` | The sound sits 25 cents or more off concert pitch (35 for a short sample). | Audio: `clip set <track> <bar> transpose=<n>` with the value in the line. A sample that notes play: add `tune <note>` to its edits. A plugin: set its tuning to 440 Hz and its fine tune to 0, or choose another preset. |
 
 Fix every key problem before `done`. The first `done` stops when a track whose notes, sample,

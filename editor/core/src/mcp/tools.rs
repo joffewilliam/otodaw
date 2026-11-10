@@ -71,7 +71,7 @@ by hand. The guide's Writing bounce part shows how.
 - A section or a clip can have its own key: key= on the section or the clip.
 - Stay in the song's key. measure and levels with a bar range print the key lines: key of the \
 samples, notes outside the key, key of the stems. OUT marks a sound that is out of key or out of \
-tune, and a line under problems (key problems in levels) names its track and bars. Fix each one \
+tune, SILENT marks a track with notes and no sound, and a line under problems (key problems in levels) names its track and bars. Fix each one \
 before done: retune or replace a sample, choose another preset when a track does not sound the \
 notes written, correct notes outside the key. The guide's Staying in key part lists each line \
 and its fix. done stops when a track whose pitch you changed has a key problem, or when the key \

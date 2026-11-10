@@ -398,6 +398,41 @@ fn fix_tune(src: &Source, track: &str, bar: i64, cents: f64) -> String {
     }
 }
 
+/// What to do about a track that has notes and renders silent.
+fn fix_silent(s: &Song, t: &Track, src: &Source) -> String {
+    match src {
+        Source::Plugin => {
+            let p = s.instrument(&t.name);
+            let (name, preset) = p.map(|p| (p.name.as_str(), p.preset.as_str())).unwrap_or(("", ""));
+            if preset.is_empty() {
+                format!("{name} is silent as it is: choose a preset for it or another instrument (instruments <words>)")
+            } else {
+                format!("the preset is silent or did not load: test it (plugins \"{name}\" test \"{preset}\") or choose another sound (instruments <words>)")
+            }
+        }
+        Source::Synth => "check the synth's oscillator levels and its filter".to_string(),
+        Source::Sample(n) if !n.is_empty() => format!("{n} is silent on these notes: use another sample"),
+        Source::Sample(_) => "its sampler has no sample: give it one".to_string(),
+        Source::Audio => "check that the drum instrument's pads have samples on the notes written".to_string(),
+    }
+}
+
+/// The track's fader, or a group it is in, is automated or muted: silence may be meant.
+fn turned_down(s: &Song, t: &Track) -> bool {
+    let mut name = t.name.clone();
+    for _ in 0..=s.tracks.len() {
+        let Ok(x) = s.track(&name) else { break };
+        if x.mute || s.automation.iter().any(|a| a.track == x.name && a.fx.is_none()) || s.automation_clips.iter().any(|a| a.track == x.name && a.fx.is_none()) {
+            return true;
+        }
+        if x.group.is_empty() {
+            break;
+        }
+        name = x.group.clone();
+    }
+    false
+}
+
 /// The key lines and the key problems of a render of bars first..=last. `s` has no pattern clips
 /// (`pattern::flat`); `starts` are the frames where bars first..=last+1 start in the stems.
 pub fn key_check(s: &Song, first: i64, last: i64, stems: &IndexMap<String, [Vec<f32>; 2]>, starts: &[usize], samples: &mut dyn SongSamples) -> Result<KeyCheck, String> {
@@ -533,10 +568,18 @@ pub fn key_check(s: &Song, first: i64, last: i64, stems: &IndexMap<String, [Vec<
     let mut rows: Vec<String> = vec![];
     for t in s.tracks.iter().filter(|t| t.kind == "track" && !t.mute) {
         let Some(stem) = stems.get(&t.name) else { continue };
+        let w = written_for(s, t, first, starts)?;
         if stem[0].iter().chain(stem[1].iter()).fold(0f32, |m, v| m.max(v.abs())) < STEM_FLOOR {
+            // notes and no sound at all: the instrument is silent or did not load. A track that
+            // is turned down by its group or by automation is left alone.
+            let with_notes: Vec<(i64, i64)> = w.pcs.iter().enumerate().filter(|(_, p)| total(p) > 0.0).map(|(i, _)| (first + i as i64, first + i as i64)).collect();
+            if !with_notes.is_empty() && !turned_down(s, t) {
+                let line = format!("no sound: {}: {}: it has notes and the render is silent; {}", spans_text(&with_notes), t.name, fix_silent(s, t, &source_of(s, t, w.sample.as_deref())));
+                problem(&t.name, line);
+                rows.push(format!("{} SILENT", t.name));
+            }
             continue;
         }
-        let w = written_for(s, t, first, starts)?;
         // notes that are pitches: the sound is held against them, and a short note is enough.
         // Audio and drums are only judged where a tone is held.
         let compare = w.any && plays_pitches(s, &t.name);
@@ -712,6 +755,33 @@ mod tests {
         assert!(k.problems.is_empty(), "{}", lines_of(&k));
         assert!(k.lines.contains(&"key of the stems: lead in key".to_string()), "{}", lines_of(&k));
         assert!(k.lines.contains(&"notes outside the key: none".to_string()), "{}", lines_of(&k));
+    }
+
+    #[test]
+    fn a_track_with_notes_and_no_sound_is_a_problem_and_one_turned_down_is_not() {
+        let text = format!("{HEAD}{PLUGIN}{}{}", plugin_track("lead"), note_clip("lead", 2, 3, "1 . . . | 3 . . ."));
+        let k = run(&text, 4, vec![("lead", vec![])], Fake::default());
+        assert_eq!(k.problems.len(), 1, "{}", lines_of(&k));
+        assert_eq!(k.problems[0].track, "lead");
+        assert_eq!(
+            k.problems[0].line,
+            "no sound: bars 2-3: lead: it has notes and the render is silent; Test sine is silent as it is: choose a preset for it or another instrument (instruments <words>)"
+        );
+        assert!(k.lines.contains(&"key of the stems: lead SILENT".to_string()), "{}", lines_of(&k));
+        // muted by its group, or with its fader automated: silence may be meant
+        let grouped = format!("{HEAD}{PLUGIN}
+[[tracks]]
+name = \"g\"
+kind = \"group\"
+mute = true
+
+[[tracks]]
+name = \"lead\"
+instrument = \"s1\"
+group = \"g\"
+{}", note_clip("lead", 2, 3, "1 . . . | 3 . . ."));
+        let k = run(&grouped, 4, vec![("lead", vec![])], Fake::default());
+        assert!(k.problems.is_empty(), "{}", lines_of(&k));
     }
 
     #[test]
