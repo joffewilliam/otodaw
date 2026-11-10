@@ -894,8 +894,8 @@ The take itself is not changed: `fx vocals remove 1` or Undo gives back the orig
 ## Staying in key
 
 Every pitched sound stays in the song's key, or in the key of its section or clip. You can't hear a
-wrong note, so read the key lines. `measure`, `levels render=<bars>` and `render <bars> stems`
-check the key and print three lines:
+wrong note, so read the key lines. `measure` and `levels render=<bars>` check the key and print
+three lines (`render <bars> stems` checks it too and prints only the key problems):
 
 - `key of the samples:` each audio clip's sample as the clip plays it, with its `pitch`, its
   `transpose` and a pattern's `t`. A sound up to 4 seconds shows its root note; a longer one shows
