@@ -8,6 +8,14 @@ param([double]$Scale = 2, [int]$Width = 1920, [int]$Height = 1080)
 $app = Join-Path $PSScriptRoot "..\work\app" | Resolve-Path
 $exe = "D:\music\editor\target\release\music-editor.exe"
 
+# ask the running copy to close its window first, so it shuts down cleanly
+$old = Join-Path $app "pid.txt"
+if ((Test-Path $old) -and (Get-Process -Id ([int](Get-Content $old)) -ErrorAction SilentlyContinue)) {
+    Push-Location $PSScriptRoot
+    & node cdp.mjs eval "document.getElementById('winclose').click(); 'closing'" | Out-Null
+    Pop-Location
+    Wait-Process -Id ([int](Get-Content $old)) -Timeout 15 -ErrorAction SilentlyContinue
+}
 foreach ($f in "pid.txt", "scale_pid.txt") {
     $p = Join-Path $app $f
     if (Test-Path $p) {

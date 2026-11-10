@@ -224,16 +224,22 @@ class AppShot:
     """A recorded take of the app. `view` is (cx, cy, z) at the start and at the end of the shot:
     the point of the take at the centre of the frame (fractions of the take's picture) and how
     many frame widths the take's full width spans. Below 1 the take sits as a card on `back`
-    (another shot, blurred and darkened); from 1 up it fills the frame as a close-up."""
+    (another shot, blurred and darkened); from 1 up it fills the frame as a close-up. With `crop`
+    the shot uses only that part of the take, and `view` counts in fractions of the part."""
 
-    def __init__(self, take, src=0.0, speed=1.0, view=((0.5, 0.5, 0.9), (0.5, 0.5, 0.93)), back=None, back_dim=0.35, ease=smooth, radius=0.012, until=None):
+    def __init__(self, take, src=0.0, speed=1.0, view=((0.5, 0.5, 0.9), (0.5, 0.5, 0.93)), back=None, back_dim=0.35, ease=smooth, radius=0.012, until=None, crop=None):
         self.take, self.src, self.speed, self.view, self.back, self.back_dim, self.ease, self.radius, self.until = take, src, speed, view, back, back_dim, ease, radius, until
+        self.crop = crop  # (x0, y0, x1, y1) as fractions of the take: the part of it this shot uses
 
     def draw(self, f: Frame, u: float, dur: float):
         t = self.src + u * self.speed
         if self.until is not None:
             t = min(t, self.until)
         img = f.take(self.take).frame(t)
+        if self.crop:
+            h, w = img.shape[:2]
+            x0, y0, x1, y1 = self.crop
+            img = np.ascontiguousarray(img[int(y0 * h) : int(y1 * h), int(x0 * w) : int(x1 * w)])
         h, w = img.shape[:2]
         p = self.ease(u / dur) if dur > 0 else 0
         cx, cy, z = (lerp(a, b, p) for a, b in zip(*self.view))

@@ -14,15 +14,21 @@ await c.invoke("seek", { frame: 0 });
 await c.sleep(1500);
 const bpm = await c.js(`window.__playlist.song().song.bpm`);
 const end = Math.round((bars * 4 * 60 / bpm + tail) * s.sr);
-const log = [];
+const log = [], errors = [];
+const before = s.error;
 await c.invoke("toggle");
 for (;;) {
   s = await c.invoke("state");
-  log.push([Date.now(), s.pos, s.playing]);
-  if (s.pos >= end || (log.length > 20 && !s.playing)) break;
+  // the song loops when it is the loop region: a playhead that jumped back has reached the end
+  const wrapped = log.length > 0 && s.pos < log[log.length - 1][1];
+  if (!wrapped) log.push([Date.now(), s.pos, s.playing]);
+  // a playback error (a plugin that missed its deadline) spoils the take: note where it came up
+  if (s.error && s.error !== before && s.error !== errors[errors.length - 1]?.[1]) errors.push([+(s.pos / s.sr).toFixed(2), s.error]);
+  if (wrapped || s.pos >= end || (log.length > 20 && !s.playing)) break;
   await c.sleep(25);
 }
 if (s.playing) await c.invoke("toggle");
-fs.writeFileSync(new URL(`../work/capture/${name}_sync.json`, import.meta.url), JSON.stringify({ sr: s.sr, bpm, log }));
+fs.writeFileSync(new URL(`../work/capture/${name}_sync.json`, import.meta.url), JSON.stringify({ sr: s.sr, bpm, errors, log }));
+console.log(errors.length ? `errors: ${JSON.stringify(errors)}` : `no new errors (before: ${before || "none"})`);
 console.log(`${log.length} positions, last frame ${s.pos} (${(s.pos / s.sr).toFixed(2)} s)`);
 c.close();

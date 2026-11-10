@@ -16,6 +16,17 @@ const PRESETS = {
   // the agent's thread as the main area
   chat: { main: "chat", bottom: { timeline: 1 }, right: { changes: 1 }, bottom_height: 420, right_width: 470 },
   rack: { main: "timeline", bottom: { rack: 0.5, mixer: 0.5 }, right: { chat: 1 }, bottom_height: 380, right_width: 470 },
+  // close-ups, for a small logical page (1280x720): one panel large, the others small
+  mixer_close: { main: "mixer", bottom: { timeline: 1 }, right: { chat: 1 }, bottom_height: 170, right_width: 280 },
+  piano_close: { main: "piano", bottom: { timeline: 1 }, right: { chat: 1 }, bottom_height: 150, right_width: 280 },
+  browser_close: { main: "browser", bottom: { timeline: 1 }, right: { chat: 1 }, bottom_height: 150, right_width: 280 },
+  chat_close: { main: "timeline", bottom: {}, right: { chat: 1 }, bottom_height: 150, right_width: 520 },
+  // the sample browser as the main area
+  browser: { main: "browser", bottom: { timeline: 1 }, right: { chat: 1 }, bottom_height: 300, right_width: 380 },
+  // the finished song: every track in view, a short mixer, a narrow thread
+  song: { main: "timeline", bottom: { mixer: 1 }, right: { chat: 1 }, bottom_height: 250, right_width: 380 },
+  // the finished song with no mixer: the arrangement at full height and the thread
+  arrange: { main: "timeline", bottom: {}, right: { chat: 1 }, bottom_height: 250, right_width: 380 },
   // the whole arrangement and nothing else
   wide: { main: "timeline", bottom: { mixer: 1 }, right: { chat: 1 }, bottom_height: 240, right_width: 300 },
 };

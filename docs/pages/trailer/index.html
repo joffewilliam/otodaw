@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trailer</title>
+<style>
+  body { margin: 0; padding: 24px 32px 60px; background: #111317; color: #d8dbe2; font: 15px/1.5 "Segoe UI", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  h2 { font-size: 17px; margin: 36px 0 10px; }
+  video { display: block; width: 100%; max-width: 1600px; background: #000; }
+  p { margin: 6px 0; max-width: 900px; }
+  code { background: #1c2027; padding: 1px 5px; border-radius: 3px; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .opt { flex: 1 1 380px; max-width: 520px; border: 2px solid #2a2f39; border-radius: 6px; background: #171a20; cursor: pointer; padding: 0; color: inherit; font: inherit; text-align: left; }
+  .opt img { display: block; width: 100%; border-radius: 4px 4px 0 0; }
+  .opt span { display: block; padding: 8px 12px; }
+  .opt.on { border-color: #4f8cff; }
+  .pair { flex: 1 1 380px; max-width: 760px; }
+  .pair img { display: block; width: 100%; border: 1px solid #2a2f39; border-radius: 4px; }
+  .pair div { color: #9aa1ad; margin: 4px 0 2px; }
+  textarea { width: 100%; max-width: 900px; height: 90px; background: #171a20; color: inherit; border: 1px solid #2a2f39; border-radius: 4px; font: inherit; padding: 8px; box-sizing: border-box; }
+  #saved { color: #9aa1ad; margin-left: 10px; }
+</style>
+</head>
+<body>
+<h1>Trailer, 60 seconds</h1>
+<video controls preload="metadata" src="trailer_1080.mp4"></video>
+<p>The player shows the 1080p copy. The 4K master is <code>D:\music\docs\pages\trailer\trailer_4k.mp4</code>.</p>
+
+<h2>End card</h2>
+<div class="row" id="cards"></div>
+
+<h2>Notes</h2>
+<textarea id="notes"></textarea><span id="saved"></span>
+
+<h2>App changes</h2>
+<div class="row">
+  <div class="pair"><div>Mixer fader, before</div><img src="fader_before.jpg"><div>After</div><img src="fader_after.jpg"></div>
+  <div class="pair"><div>Table in the thread, before</div><img src="table_before.jpg"><div>After</div><img src="table_after.jpg"></div>
+</div>
+
+<script>
+const CARDS = [
+  [1, "No name yet. Coming soon."],
+  [2, "The name comes later. The music is ready."],
+  [3, "Name it yourself. Coming soon."],
+];
+let picks = {};
+const box = document.getElementById("cards"), notes = document.getElementById("notes"), saved = document.getElementById("saved");
+function draw() {
+  box.innerHTML = "";
+  for (const [k, text] of CARDS) {
+    const b = document.createElement("button");
+    b.className = "opt" + (picks.end_card === k ? " on" : "");
+    b.innerHTML = `<img src="end_${k}.jpg"><span>${k}. ${text}</span>`;
+    b.onclick = () => { picks.end_card = k; save(); draw(); };
+    box.append(b);
+  }
+}
+async function save() {
+  picks.notes = notes.value;
+  const r = await fetch("/picks/trailer", { method: "POST", body: JSON.stringify(picks) });
+  saved.textContent = r.ok ? "Saved" : "Not saved";
+}
+notes.addEventListener("input", () => { clearTimeout(notes.t); notes.t = setTimeout(save, 500); });
+fetch("/picks/trailer").then((r) => r.json()).then((p) => { picks = p || {}; notes.value = picks.notes || ""; draw(); }).catch(draw);
+</script>
+</body>
+</html>
