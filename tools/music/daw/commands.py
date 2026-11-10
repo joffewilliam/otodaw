@@ -741,9 +741,19 @@ def _sections_line(song):
 
 
 # ---------------------------------------------------------------- library
-@command("find", "find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]",
-         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
-         "List library samples, best first. Uses the song key unless key= is given (key=any for all). "
+@command("find", "find <type or words> [key=F] [bpm=130-150] [length<2] [attack<0.02] [tail>1] [bright=dark] [pack=] "
+         "[loop|one_shot] [n=10] [page=2]",
+         ["find 808", "find punchy kick", "find bright clap length<1 n=5", "find bass loop bpm=150",
+          "find 808 long tail key=any", "find snare attack<0.01 page=2"],
+         "List the library samples that fit. Say the type and describe the sound: bright, dark, warm, short, long, "
+         "punchy, soft, tight, noisy or clean, a slow or fast attack, a long or short tail. A describing word is "
+         "compared with what each sample measures, not with its name. Any other word must be in its name or tags. "
+         "Samples that fit equally come in turn from each pack and from dark to bright, short to long, so the first "
+         "rows are different sounds. The same search always lists them in the same order. The first line says how "
+         "many fit; page=2 lists the next rows. A word that fits no sample is left out and named under the table: say "
+         "it another way. length, attack and tail are in seconds, with < or >: attack is the time to the loudest "
+         "point, tail the time the sound takes to fade. bright= takes bright, dark, mid, a least Hz or lo-hi Hz. "
+         "pack= takes part of a pack's name. Uses the song key unless key= is given (key=any for all). "
          "The tune column is the semitones to the key.", mutates=False)
 def c_find(s: Session, a):
     from . import library as L
@@ -758,14 +768,28 @@ def c_find(s: Session, a):
         kw["key"] = None
     kw.setdefault("limit", 10)
     kw = {k: v for k, v in kw.items() if v not in (None, [], "")}
-    rows = L.find(**kw)
-    if not rows and note:
+    got = L.search(**kw)
+    if not got["total"] and note:
         kw.pop("key")
-        rows = L.find(**kw)
+        got = L.search(**kw)
         note = f" (none in {s.song.info.key}; these are in other keys: tune or pitch them)"
-    if not rows:
-        return [f"no match{note}; try fewer words"]
-    return [f"{len(rows)} best matches{note}:"] + L.table(rows, show_tune=bool(kw.get("key"))).split("\n")
+    rows, total = got["rows"], got["total"]
+    said = [f"No name and no measurement matched: {', '.join(got['unused'])}. Say it another way."] if got["unused"] else []
+    if not total:
+        return [f"no match{note}" if said else f"no match{note}; try fewer words"] + said
+    limit, page = max(0, kw.get("limit") or 0), kw.get("page", 1)
+    if not rows:                                            # a page after the last one
+        return [f"no rows on page {page}{note}: the last page is {(total + limit - 1) // max(1, limit)}"] + said
+    first = (page - 1) * limit + 1 if limit else 1
+    if len(rows) < total:
+        head = f"{first}-{first + len(rows) - 1} of {total} samples that fit{note}:"
+    else:
+        head = f"1 sample that fits{note}:" if total == 1 else f"{total} samples that fit{note}:"
+    out = [head] + L.table(rows, show_tune=bool(kw.get("key"))).split("\n") + said
+    if limit and page * limit < total:
+        asked = [x for x in a if not x.lower().startswith("page=")]
+        out.append(f"Next rows: find {join_tokens(asked)} page={page + 1}")
+    return out
 
 
 def resolve_library_id(text: str):

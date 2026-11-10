@@ -1,7 +1,7 @@
 //! Adapter from the shared index to the command model's library seam.
 use crate::{Library, Query};
 use indexmap::IndexMap;
-use music_model::{py::{self, PyVal}, seams::{Library as LibrarySeam, SeamError, SR}};
+use music_model::{py::{self, PyVal}, seams::{Found, Library as LibrarySeam, SeamError, SR}};
 use std::path::Path;
 
 pub struct ModelLibrary(pub Library);
@@ -21,7 +21,33 @@ fn query(q: &IndexMap<String, PyVal>) -> Query {
         Some(PyVal::Str(s)) => s.split_whitespace().map(str::to_owned).collect(),
         _ => vec![],
     };
-    Query { ty:s("type"), key:s("key"), bpm:s("bpm"), length_max:n("length_max"), length_min:n("length_min"), kind:s("kind"), pack:s("pack"), bright:s("bright"), words, limit:Some(n("limit").map(|v| v.max(0.0) as usize).unwrap_or(20)) }
+    Query {
+        ty:s("type"), key:s("key"), bpm:s("bpm"), length_max:n("length_max"), length_min:n("length_min"), kind:s("kind"), pack:s("pack"), bright:s("bright"), words,
+        limit:Some(n("limit").map(|v| v.max(0.0) as usize).unwrap_or(20)),
+        attack_max:n("attack_max"), attack_min:n("attack_min"), tail_max:n("tail_max"), tail_min:n("tail_min"),
+        page:n("page").map(|v| v.max(1.0) as usize),
+    }
+}
+/// The row `library.search` gives for a hit: the record without `m`, then its attack, its score
+/// and how it fits the asked key and tempo.
+fn row(lib: &Library, h: &crate::Hit) -> PyVal {
+    let mut v=record(lib.record(h));
+    if let PyVal::Dict(ref mut m)=v {
+        // the attack as the index wrote it; anything that isn't a number counts as not measured
+        let attack=match m.shift_remove("m") {
+            Some(PyVal::Dict(measures)) => match measures.get("attack_s") {
+                Some(PyVal::Int(i)) => PyVal::Int(*i),
+                Some(PyVal::Float(f)) if !f.is_nan() => PyVal::Float(*f),
+                _ => PyVal::None,
+            },
+            _ => PyVal::None,
+        };
+        m.insert("attack_s".into(), attack);
+        m.insert("score".into(), PyVal::Float(h.score));
+        m.insert("tune".into(), h.tune.map(|v| PyVal::Int(v as i64)).unwrap_or(PyVal::None));
+        m.insert("note".into(), PyVal::Str(h.note.clone()));
+    }
+    v
 }
 impl LibrarySeam for ModelLibrary {
     fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>> {
@@ -30,22 +56,14 @@ impl LibrarySeam for ModelLibrary {
         out.insert("type".into(), value(&q.ty));
         out.insert("words".into(), PyVal::List(q.words.into_iter().map(PyVal::Str).collect()));
         for (k,v) in [("key",q.key), ("bpm",q.bpm), ("kind",q.kind), ("pack",q.pack), ("bright",q.bright)] { if let Some(v)=v { out.insert(k.into(), PyVal::Str(v)); } }
-        for (k,v) in [("length_max",q.length_max), ("length_min",q.length_min)] { if let Some(v)=v { out.insert(k.into(), PyVal::Float(v)); } }
+        for (k,v) in [("length_max",q.length_max), ("length_min",q.length_min), ("attack_max",q.attack_max), ("attack_min",q.attack_min), ("tail_max",q.tail_max), ("tail_min",q.tail_min)] { if let Some(v)=v { out.insert(k.into(), PyVal::Float(v)); } }
         if let Some(v)=q.limit { out.insert("limit".into(), PyVal::Int(v as i64)); }
+        if let Some(v)=q.page { out.insert("page".into(), PyVal::Int(v as i64)); }
         Ok(out)
     }
-    fn find(&mut self, q: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
-        let hits=self.0.find(&query(q)).map_err(SeamError::User)?;
-        Ok(hits.iter().map(|h| {
-            let mut v=record(self.0.record(h));
-            if let PyVal::Dict(ref mut m)=v {
-                m.shift_remove("m");
-                m.insert("score".into(), PyVal::Float(h.score));
-                m.insert("tune".into(), h.tune.map(|v| PyVal::Int(v as i64)).unwrap_or(PyVal::None));
-                m.insert("note".into(), PyVal::Str(h.note.clone()));
-            }
-            v
-        }).collect())
+    fn search(&mut self, q: &IndexMap<String, PyVal>) -> SR<Found> {
+        let found=self.0.search(&query(q)).map_err(SeamError::User)?;
+        Ok(Found { rows: found.hits.iter().map(|h| row(&self.0, h)).collect(), total: found.total, unused: found.unused })
     }
     fn get(&mut self, id: &str) -> SR<Option<PyVal>> { Ok(self.0.get(id).map(record)) }
     fn ids(&mut self) -> SR<Vec<String>> { Ok(self.0.records.iter().map(|r| r.id.clone()).collect()) }
@@ -54,7 +72,7 @@ impl LibrarySeam for ModelLibrary {
 
 fn table(rows: &[PyVal], show_tune: bool) -> SR<String> {
     if rows.is_empty() { return Ok("(no match)".into()); }
-    let mut head: Vec<String> = ["id","kind","type","bpm","key","len","peak","hz","tags"].iter().map(|s| s.to_string()).collect();
+    let mut head: Vec<String> = ["id","kind","type","bpm","key","len","attack","tail","peak","hz","tags"].iter().map(|s| s.to_string()).collect();
     if show_tune { head.insert(5,"tune".into()); }
     let mut lines=vec![head];
     for row in rows {
@@ -64,14 +82,16 @@ fn table(rows: &[PyVal], show_tune: bool) -> SR<String> {
         let tags=|n:usize| match get("tags") { PyVal::List(xs)=>xs.iter().take(n).map(PyVal::str).collect::<Vec<_>>().join(" "), _=>String::new() };
         let kind=string("kind");
         let mut vals=if kind=="instrument" {
-            vec![string("id"),"instr".into(),string("type"),"-".into(),"-".into(),"-".into(),"-".into(),"-".into(),format!("{} {} {}",get("engine").str(),get("range").str(),tags(3))]
+            vec![string("id"),"instr".into(),string("type"),"-".into(),"-".into(),"-".into(),"-".into(),"-".into(),"-".into(),"-".into(),format!("{} {} {}",get("engine").str(),get("range").str(),tags(3))]
         } else {
             let bpm=get("bpm").as_num().filter(|v| *v!=0.0).map(|v| format!("{}{}",py::g(v),if get("bpm_source").str()=="measured" {"*"}else{""})).unwrap_or_else(|| "-".into());
             let mut key=string("key");
             if get("key").truthy() && get("key_source").str().starts_with("measured") { key.push('*'); }
             if get("root_note").truthy() && kind=="one_shot" { key.push_str(&format!("({})",get("root_note").str())); }
             let number=|k: &str| get(k).as_num().unwrap_or(0.0);
-            vec![string("id"),if kind=="loop"{"loop"}else{"shot"}.into(),string("type"),bpm,key,py::f(number("length_s"),2),py::f(number("peak_db")+0.0,1).replace("-0.0","0.0"),py::f(number("centroid_hz"),0),tags(4)]
+            // seconds with `n` decimals, "-" when the sample has no such measurement
+            let seconds=|k: &str, n: usize| get(k).as_num().map(|v| py::f(v,n)).unwrap_or_else(|| "-".into());
+            vec![string("id"),if kind=="loop"{"loop"}else{"shot"}.into(),string("type"),bpm,key,py::f(number("length_s"),2),seconds("attack_s",3),seconds("tail_s",2),py::f(number("peak_db")+0.0,1).replace("-0.0","0.0"),py::f(number("centroid_hz"),0),tags(4)]
         };
         if show_tune { let tune=if kind=="instrument" {"-".into()} else {get("tune").as_num().map(|n|format!("{:+}",n as i64)).unwrap_or_else(||"-".into())}; vals.insert(5,tune); }
         lines.push(vals);

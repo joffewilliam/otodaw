@@ -433,19 +433,43 @@ fn c_find(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         kw.insert("limit".into(), PyVal::Int(10));
     }
     kw.retain(|_, v| !empty_val(v));
-    let mut rows = lib.find(&kw)?;
-    if rows.is_empty() && !note.is_empty() {
+    let mut found = lib.search(&kw)?;
+    if found.total == 0 && !note.is_empty() {
         kw.shift_remove("key");
-        rows = lib.find(&kw)?;
+        found = lib.search(&kw)?;
         note = format!(" (none in {}; these are in other keys: tune or pitch them)", song_key.unwrap());
     }
+    let (rows, total) = (&found.rows, found.total);
+    let said: Vec<String> = if found.unused.is_empty() { vec![] } else { vec![format!("No name and no measurement matched: {}. Say it another way.", found.unused.join(", "))] };
+    if total == 0 {
+        let mut out = vec![if said.is_empty() { format!("no match{note}; try fewer words") } else { format!("no match{note}") }];
+        out.extend(said);
+        return Ok(out);
+    }
+    let num = |k: &str| kw.get(k).and_then(PyVal::as_num).map_or(0, |v| v.max(0.0) as usize);
+    let (limit, page) = (num("limit"), num("page").max(1));
     if rows.is_empty() {
-        return Ok(vec![format!("no match{note}; try fewer words")]);
+        // a page after the last one
+        let mut out = vec![format!("no rows on page {page}{note}: the last page is {}", (total + limit - 1) / limit.max(1))];
+        out.extend(said);
+        return Ok(out);
     }
     let show_tune = kw.get("key").map(|v| v.truthy()).unwrap_or(false);
-    let table = lib.table(&rows, show_tune)?;
-    let mut out = vec![format!("{} best matches{note}:", rows.len())];
+    let table = lib.table(rows, show_tune)?;
+    let first = if limit > 0 { (page - 1) * limit + 1 } else { 1 };
+    let mut out = vec![if rows.len() < total {
+        format!("{first}-{} of {total} samples that fit{note}:", first + rows.len() - 1)
+    } else if total == 1 {
+        format!("1 sample that fits{note}:")
+    } else {
+        format!("{total} samples that fit{note}:")
+    }];
     out.extend(table.split('\n').map(|x| x.to_string()));
+    out.extend(said);
+    if limit > 0 && page * limit < total {
+        let asked: Vec<String> = a.iter().filter(|x| !x.to_lowercase().starts_with("page=")).cloned().collect();
+        out.push(format!("Next rows: find {} page={}", super::join_tokens(&asked), page + 1));
+    }
     Ok(out)
 }
 
@@ -4597,9 +4621,9 @@ pub static COMMANDS: &[Cmd] = &[
         "Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. A tempo ramp keeps its start and end BPM: insert inside it stretches it; delete inside it or across its start shrinks it; delete across its end makes it end at the cut, at the tempo after the cut; delete all of it takes it out. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.", true, false, super::time::c_time),
     cmd!("export", ["export midi <file> [<bars>]", "export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]"], ["export midi riddim.mid", "export midi C:/music/drop.mid 9-24", "export flac", "export ogg 9-24 stems=outputs", "export wav16 rate=44100", "export mp3 kbps=192"],
         "Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav16 is 16-bit, wav 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars. rate=44100, 48000, 88200 or 96000 sets the sample rate (default 48000; the render is 48 kHz, so any other rate is the mix and each stem resampled; an MP3 is 44100 or 48000 only). dither=off or tpdf sets the noise added before the cut to 16 bits (wav16 only; default tpdf). kbps=128, 192, 256 or 320 sets the MP3 bit rate (mp3 only; default 320). With none of these the files are as before.", false, true, c_export),
-    cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
-        ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
-        "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),
+    cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [attack<0.02] [tail>1] [bright=dark] [pack=] [loop|one_shot] [n=10] [page=2]"],
+        ["find 808", "find punchy kick", "find bright clap length<1 n=5", "find bass loop bpm=150", "find 808 long tail key=any", "find snare attack<0.01 page=2"],
+        "List the library samples that fit. Say the type and describe the sound: bright, dark, warm, short, long, punchy, soft, tight, noisy or clean, a slow or fast attack, a long or short tail. A describing word is compared with what each sample measures, not with its name. Any other word must be in its name or tags. Samples that fit equally come in turn from each pack and from dark to bright, short to long, so the first rows are different sounds. The same search always lists them in the same order. The first line says how many fit; page=2 lists the next rows. A word that fits no sample is left out and named under the table: say it another way. length, attack and tail are in seconds, with < or >: attack is the time to the loudest point, tail the time the sound takes to fade. bright= takes bright, dark, mid, a least Hz or lo-hi Hz. pack= takes part of a pack's name. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),
     cmd!("favourite", ["favourite <library id> [off]", "favourite"],
         ["favourite sparky_808_eb", "favourite sparky_808_eb off", "favourite"],
         "Star a library sample (or a unique end of its id), or take the star off with off. favourite alone lists the starred samples. Stars are the user's own: they are kept beside the settings file (sample-tags.json), not in the song, and stay across restarts and library rescans. The browser's Favourites list shows them.", false, false, super::samplemarks::c_favourite),
