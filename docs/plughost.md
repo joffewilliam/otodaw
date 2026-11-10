@@ -214,6 +214,78 @@ and buses. `PluginEntry::plugin_ref()` loads one.
 The built-in `internal:delay` test plugin has a `Delay` parameter (0 to 1024 frames). Changing
 it changes the plugin's latency while it plays.
 
+## BBC Symphony Orchestra sounds
+
+BBC Symphony Orchestra (Spitfire Audio, VST3) has no preset files or program list that a host
+can use. The app builds the sound list from the library on disk, and chooses a sound by writing
+the plugin's state. The code is in `editor/songrender/src/spitfire.rs` (no plugin needed) and
+in the Spitfire functions of `editor/songrender/src/plugins.rs`.
+
+**The state.** The plugin's state is a `VC2!` chunk that holds XML: a `<META>` element with the
+preset's family and name, an `<ARTICS>` element with the preset's settings and one `<ARTIC>`
+element for each slot, and the plugin's parameters. A slot names a patch (`a_name`, for example
+`j - Basses - Long`, which is also the end of the patch file's name), says whether it's
+selected (`a_active`: 2 is selected, 0 isn't), and has a key window (`rr_neighbourMin` and
+`rr_neighbourMax`). The plugin plays nothing for a key outside the window of the selected slot,
+and it doesn't correct a window that doesn't fit the patch: it returns the state it was given,
+byte for byte.
+
+**The list.** The vendor's settings file, `%APPDATA%\Spitfire Audio\Settings\Spitfire.properties`,
+names the library's `Patches` folder. The `NKS` folder beside it holds one `.nksf` file for each
+of the vendor's presets, and each file holds the state the vendor made for that preset. Each slot
+of each preset is one sound, if its patch file is installed. The name is the patch folder and
+the patch name, for example `Discover Strings/Basses - Long`. The Discover edition has 19
+presets with 48 slots, so the list has 48 sounds.
+
+**A sound's state.** The state is the plugin's own default state with its XML replaced by the
+vendor preset's XML, cut down to the one slot, selected. The slot keeps the preset's key window
+and settings. The three length fields that count the XML are corrected. The app loads the plugin
+once to get the default state and keeps it in `tools/cache/default_state_<hash>.bin`.
+
+**States from before 2026-11-10.** The first version listed every patch file (467 names) and
+renamed the four slots of the default state, which kept the default key window, 55 to 97. A
+patch with lower keys was silent, and one with a wider range was cut off. When a song loads
+such a state, `plugins::state_as_loaded` rebuilds it; the state file isn't changed. A patch that
+is a listed sound gets exactly the state the list gives. Any other patch keeps its name, gets
+the settings of a preset of the same instrument or family, and plays on every key. A track's
+render key hashes the rebuilt state, so these tracks are rendered again.
+
+**Limits:**
+
+- The Discover edition has samples for 48 sounds. Its other patch files belong to the larger
+  editions. For most of them the plugin plays the samples of one of the 48, and for some it
+  plays nothing. They aren't listed, and `preset_state` refuses a name that isn't listed.
+- A larger edition is listed by its own NKS presets. That hasn't been tried: only the Discover
+  edition is installed.
+- A library with no `NKS` folder falls back to its patch files: each is listed and loaded as
+  one slot on every key. The list then has names that play the same samples.
+- A sound is one slot. The vendor's presets with several slots and key switches aren't offered
+  as one sound.
+- The plugin loads samples in the background, in real time, after it gets a state. A render
+  waits for the time the sound test measured (`load_wait`).
+- The plugin's window isn't used for any of this.
+
+**Measured** on this PC on 2026-11-10 with BBC Symphony Orchestra 1.14.0, Discover edition, at
+48 kHz, offline, one quarter-second note for each key at velocity 0.8, peak level:
+
+| Check | Result |
+| --- | --- |
+| Basses - Long, state from the first version (key window 55 to 97) | Silent (−240 dB) on every key from 24 to 96. The plugin returns the state unchanged. |
+| Basses - Long | Every key from 24 to 54 sounds, −18.2 to −24.3 dB. Keys 21, 23, 55, 57 and 66 are silent (−240 dB). |
+| Violins 1 - Long | Every key from 55 to 97 sounds, −25.3 to −36.6 dB. Keys 52, 54, 98 and 100 are silent. |
+| Tuba - Long | Every key from 26 to 64 sounds, −11.9 to −21.9 dB. Keys 23, 25, 65 and 67 are below −90 dB. |
+| Horns a4 - Long | Every key from 33 to 77 sounds, −8.9 to −25.0 dB. Keys 30, 32, 78 and 80 are silent. |
+| Bassoons a3 - Long | Every key from 34 to 74 sounds, −20.5 to −26.4 dB. Keys 31, 33, 75 and 77 are below −85 dB. |
+| Piccolo - Long | Every key from 74 to 108 sounds, −22.0 to −36.6 dB. |
+| Timpani - Short Hits Discover | Every key from 48 to 74 sounds, −12.4 to −14.9 dB. Keys 45, 47, 75 and 77 are below −90 dB. |
+| Piano | Every key from 21 to 108 sounds, −20.7 to −32.9 dB. |
+| Untuned Percussion - Hits | 15 keys sound above −50 dB, all from 48 to 74: 48, 50, 52, 53, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72 and 74. |
+| Two sounds on one key | Horns a4 Long and Short Staccatissimo, Basses Long and Short Pizzicato, Basses Short Spiccato and Short Pizzicato, Violins 1 Long and Tremolo, Bassoons a3 Long and Short Staccatissimo, Tuba Long and Bass Trombones a2 Long, Violins 1 Long and Violins 2 Long: the difference of the two notes is as loud as the notes (−0.5 to +3.4 dB against the louder one). |
+| Horn - Long (Muted), a patch of a larger edition | The same samples as Horns a4 - Long: the difference is −212 dB. |
+| Contrabassoon - Long, a patch of a larger edition | Keys 22 to 58 sound. Keys 35 to 58 are the samples of Bassoons a3 - Long, and lower keys are its lowest note played slower. |
+| Every listed sound, every key | 48 of 48 sound, and no two play the same samples. |
+| Every patch file as a state from the first version, rebuilt | 459 of 467 sound. They play 117 different sounds: the 47 listed ones with a patch file named this way (278 other names play the same samples as one of them), and 70 that aren't listed (134 names: legato and some trill and harmonics patches, single percussion instruments, and instruments the Discover edition doesn't have, such as contrabassoon and bass clarinet, played with its samples on other keys). 8 are silent: Timpani - Long Rolls, Long Rolls Hotrods and Long Rolls Soft, Glockenspiel, Marimba and Xylophone - Long Trills, Tubular bells - Long Rolls, and Untuned Percussion - Piatti. |
+
 ## Measured
 
 Measured on this PC on 2026-11-06, with tests built by the workspace test profile
@@ -290,6 +362,14 @@ The adapter's tests are in `editor/plugdev`:
 | `tests/internal.rs` | Notes, sample-accurate automation, value cache, plugin edits, delay compensation, latency change while playing, hang, crash, restart, state, control points and live expression events (built-in test plugins) | `cargo test -p music-plugdev --test internal` |
 | `tests/rt_alloc.rs` | No heap use on audio threads, crash, restart and expression events included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
 | `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host; Surge XT pitch bend and note tuning (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
+
+The BBC Symphony Orchestra sound list is tested in `editor/songrender`:
+
+| Test file | Covers | Run |
+| --- | --- | --- |
+| Unit tests in `src/spitfire.rs` | Patch names, the vendor's preset files, one sound for each slot, the lengths of a rebuilt state, states from the first version, the fallback to patch files (no plugin) | `cargo test -p music-songrender --lib spitfire` |
+| `tests/real_bbc.rs`, tests named `bbc_` | The installed plugin through the host, no window: the list, each sound on its own keys and silent outside them, articulations and instruments that differ, states from the first version (all ignored) | `cargo test -p music-songrender --test real_bbc bbc_ -- --ignored --nocapture` |
+| `tests/real_bbc.rs`, `sweep_every_patch_name` | Every patch file as a state from the first version, on every key: which sound, and which play the same samples (ignored, about 10 minutes) | `cargo test -p music-songrender --test real_bbc sweep_ -- --ignored --nocapture` |
 
 The real-time tests in `plugdev/tests/internal.rs` run unpaced, so one late block would make
 the following blocks miss too. Tests that check behavior rather than timing use a 250 ms

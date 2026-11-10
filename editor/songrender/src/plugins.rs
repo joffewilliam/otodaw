@@ -239,6 +239,49 @@ pub fn preset_files(root: &Path, ext: &str) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// The sounds of a Spitfire plugin, from its library on disk: the vendor's presets (the `NKS`
+/// folder beside the patch folder), and with none of those every patch file. Read from disk at
+/// most once in ten seconds: a song with many tracks of the plugin asks once for each.
+fn spitfire_library(plugin: &str) -> SpitfireLibrary {
+    static KEPT: Mutex<Option<(String, std::time::Instant, SpitfireLibrary)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((name, at, library)) = kept.as_ref() {
+        if name == plugin && at.elapsed() < std::time::Duration::from_secs(10) {
+            return library.clone();
+        }
+    }
+    let library = std::sync::Arc::new(read_spitfire_library(plugin));
+    *kept = Some((plugin.to_string(), std::time::Instant::now(), library.clone()));
+    library
+}
+
+type SpitfireLibrary = std::sync::Arc<(Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>)>;
+
+fn read_spitfire_library(plugin: &str) -> (Vec<crate::spitfire::Sound>, Vec<crate::spitfire::Patch>) {
+    let Ok(appdata) = std::env::var("APPDATA") else { return (vec![], vec![]) };
+    let file = Path::new(&appdata).join("Spitfire Audio").join("Settings").join("Spitfire.properties");
+    let (mut files, mut presets) = (vec![], vec![]);
+    for root in crate::spitfire::patch_roots(&file, plugin) {
+        files.extend(preset_files(&root, "zmulti").into_iter().map(|(n, _)| n));
+        if let Some(library) = root.parent() {
+            presets.extend(preset_files(&library.join("NKS"), "nksf").into_iter().filter_map(|(_, f)| std::fs::read(f).ok()).filter_map(|b| crate::spitfire::nks_xml(&b)));
+        }
+    }
+    let sounds = crate::spitfire::sounds(&presets, &files);
+    let patches = if sounds.is_empty() { crate::spitfire::patches(&files) } else { vec![] };
+    (sounds, patches)
+}
+
+/// The state a song's plugin is given: its state file as it is, except a state the first
+/// version of the Spitfire patch chooser made, which is rebuilt so its patch plays its own keys
+/// (`spitfire::repaired`). Renders key on this, so a song with such a state is rendered again.
+pub fn state_as_loaded(plugin: &str, data: Vec<u8>) -> Vec<u8> {
+    if !crate::spitfire::is_first_version(&data) {
+        return data;
+    }
+    crate::spitfire::repaired(&data, &spitfire_library(plugin).0).unwrap_or(data)
+}
+
 /// Plays silence: the stand-in for a plugin that is missing or failed to load.
 pub struct Silent {
     pub name: String,
@@ -569,17 +612,15 @@ mod imp {
     const CHECK_BLOCK: usize = 256;
     const CHECK_RATE: f64 = 48000.0;
 
-    fn spitfire_patches(e: &PluginEntry) -> Vec<crate::spitfire::Patch> {
+    fn spitfire_sounds(e: &PluginEntry) -> super::SpitfireLibrary {
         if e.vendor != "Spitfire Audio" || e.format != Format::Vst3 {
-            return vec![];
+            return Default::default();
         }
-        let Ok(appdata) = std::env::var("APPDATA") else { return vec![] };
-        let file = Path::new(&appdata).join("Spitfire Audio").join("Settings").join("Spitfire.properties");
-        crate::spitfire::patches(&file, &e.name, |root| preset_files(root, "zmulti").into_iter().map(|(n, _)| n).collect())
+        super::spitfire_library(&e.name)
     }
 
     /// The plugin's own state with its default sound loaded, kept so each sound doesn't relaunch
-    /// the plugin and wait for it.
+    /// the plugin and wait for it. A sound's state is this one with its XML replaced.
     fn spitfire_default(e: &PluginEntry) -> Result<Vec<u8>, String> {
         use sha2::{Digest, Sha256};
         let hash: String = Sha256::digest(format!("{}|{}", e.id, e.version)).iter().take(12).map(|b| format!("{b:02x}")).collect();
@@ -866,9 +907,10 @@ mod imp {
         if is_sfizz(&e) {
             return Ok(sfz_instruments()?.into_iter().map(|x| (x.name, x.file)).collect());
         }
-        let patches = spitfire_patches(&e);
-        if !patches.is_empty() {
-            return Ok(patches.into_iter().map(|x| (x.preset, PathBuf::new())).collect());
+        let library = spitfire_sounds(&e);
+        let (sounds, patches) = &*library;
+        if !sounds.is_empty() || !patches.is_empty() {
+            return Ok(sounds.iter().map(|x| &x.preset).chain(patches.iter().map(|x| &x.preset)).map(|n| (n.clone(), PathBuf::new())).collect());
         }
         let mut out = vec![];
         if e.format == Format::Vst3 {
@@ -897,14 +939,18 @@ mod imp {
         if is_sfizz(&e) {
             return sfizz_preset(&e, name);
         }
-        let patches = spitfire_patches(&e);
-        if !patches.is_empty() {
-            let Some(hit) = patches.iter().find(|x| x.preset.eq_ignore_ascii_case(name)) else {
-                let lo = name.to_lowercase();
-                let near: Vec<&str> = patches.iter().map(|x| x.preset.as_str()).filter(|n| n.to_lowercase().contains(&lo)).take(8).collect();
-                return Err(format!("{} has no sound '{name}'{}", e.name, if near.is_empty() { String::new() } else { format!("; near: {}", near.join(", ")) }));
-            };
-            return crate::spitfire::state_with(&spitfire_default(&e)?, hit);
+        let library = spitfire_sounds(&e);
+        let (sounds, patches) = &*library;
+        if !sounds.is_empty() || !patches.is_empty() {
+            if let Some(hit) = sounds.iter().find(|x| x.preset.eq_ignore_ascii_case(name)) {
+                return hit.state(&spitfire_default(&e)?);
+            }
+            if let Some(hit) = patches.iter().find(|x| x.preset.eq_ignore_ascii_case(name)) {
+                return crate::spitfire::patch_state(&spitfire_default(&e)?, hit);
+            }
+            let lo = name.to_lowercase();
+            let near: Vec<&str> = sounds.iter().map(|x| x.preset.as_str()).chain(patches.iter().map(|x| x.preset.as_str())).filter(|n| n.to_lowercase().contains(&lo)).take(8).collect();
+            return Err(format!("{} has no sound '{name}'{}", e.name, if near.is_empty() { String::new() } else { format!("; near: {}", near.join(", ")) }));
         }
         let all = presets(id)?;
         let hit = all.iter().find(|(n, _)| n == name).or_else(|| {
@@ -957,7 +1003,7 @@ mod imp {
         }
         let mut loaded = vec![];
         if let Some(path) = song.state_path(p) {
-            let data = std::fs::read(&path).map_err(|x| format!("its state file {}: {x}", path.display()))?;
+            let data = super::state_as_loaded(&p.name, std::fs::read(&path).map_err(|x| format!("its state file {}: {x}", path.display()))?);
             engine::Device::load_state(&mut dev, &data).map_err(|x| format!("its state didn't load: {x}"))?;
             loaded = data;
         }
