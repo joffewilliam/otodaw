@@ -36,6 +36,7 @@ pub mod seams;
 pub mod settings;
 pub mod sidefiles;
 pub mod song;
+pub mod spread;
 pub mod theory;
 pub mod timing;
 pub mod userlib;
