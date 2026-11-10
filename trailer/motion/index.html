@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="frame">
+  <div id="stage"></div>
+  <div id="flash"></div>
+  <div id="vig"></div>
+  <div id="grain"></div>
+</div>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="bloom" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feComponentTransfer in="SourceGraphic" result="hi">
+      <feFuncR type="linear" slope="2.6" intercept="-1.55"/><feFuncG type="linear" slope="2.6" intercept="-1.55"/><feFuncB type="linear" slope="2.6" intercept="-1.55"/>
+    </feComponentTransfer>
+    <feGaussianBlur in="hi" stdDeviation="26" result="soft"/>
+    <feComponentTransfer in="soft" result="glow">
+      <feFuncR id="bloomR" type="linear" slope="0.6"/><feFuncG id="bloomG" type="linear" slope="0.6"/><feFuncB id="bloomB" type="linear" slope="0.6"/>
+    </feComponentTransfer>
+    <feBlend in="SourceGraphic" in2="glow" mode="screen"/>
+  </filter>
+  <filter id="split" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feOffset id="splitR" in="SourceGraphic" dx="0" dy="0" result="r0"/>
+    <feColorMatrix in="r0" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feOffset id="splitB" in="SourceGraphic" dx="0" dy="0" result="b0"/>
+    <feColorMatrix in="b0" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/>
+    <feBlend in="rg" in2="b" mode="screen"/>
+  </filter>
+</svg>
+<script type="module" src="main.js"></script>
+</body>
+</html>

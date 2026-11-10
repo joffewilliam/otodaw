@@ -61,3 +61,4 @@ editor/src-tauri/gen/
 # Trailer: footage, takes, renders and the app copy it films (trailer/tools has the scripts)
 /trailer/work/
 /docs/pages/trailer/*.mp4
+/docs/pages/trailer-tests/*.mp4
