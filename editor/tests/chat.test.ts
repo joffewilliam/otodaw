@@ -135,3 +135,24 @@ test("a user message shows the text and a chip per sample, escaped; plain text i
   assert.ok(!h.includes(ATTACH_HEAD));
   assert.ok(chipTitle(loop).includes("170 BPM") && chipTitle(loop).includes("D:/samples/amen.wav"));
 });
+
+// ------------------------------------------------------------------ the microphone button
+import { insertDictated, micPress } from "../src/chat_model.ts";
+
+test("a press starts listening, then stops it, and does nothing while the clip is being read", () => {
+  assert.equal(micPress("idle"), "listening");
+  assert.equal(micPress("listening"), "working");
+  assert.equal(micPress("working"), "working");
+});
+
+test("dictated words go in at the caret with a space between them and the word before", () => {
+  assert.deepEqual(insertDictated("", 0, 0, " kick on 1 "), { value: "kick on 1", caret: 9 });
+  assert.deepEqual(insertDictated("add", 3, 3, "a snare"), { value: "add a snare", caret: 11 });
+  assert.deepEqual(insertDictated("add ", 4, 4, "a snare"), { value: "add a snare", caret: 11 });
+  assert.deepEqual(insertDictated("add  now", 4, 4, "a snare"), { value: "add a snare now", caret: 11 });
+});
+
+test("dictated words replace the selection; nothing said leaves the box alone", () => {
+  assert.deepEqual(insertDictated("make the kick louder", 9, 13, "snare"), { value: "make the snare louder", caret: 14 });
+  assert.deepEqual(insertDictated("hello", 5, 5, "  "), { value: "hello", caret: 5 });
+});

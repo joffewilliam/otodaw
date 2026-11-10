@@ -8,7 +8,8 @@ import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
 import { builtinModelValue, effortPatch, isBuiltin, modelPatch, type AgentId, type BuiltinFacts, type EffortOption, type ModelOption, type Settings } from "./settings/model";
 import { loadSettings, onSettings, saveSettings } from "./settings/store";
-import { addAttached, attachedFrom, chatPicks, chipLabel, chipTitle, effortGone, esc, removeAttached, savedPicks, toolHtml, userHtml, withAttached, type Attached, type Menu } from "./chat_model";
+import { addAttached, attachedFrom, chatPicks, chipLabel, chipTitle, effortGone, esc, insertDictated, micPress, removeAttached, savedPicks, toolHtml, userHtml, withAttached, type Attached, type Menu, type MicState } from "./chat_model";
+import { showError } from "./shell";
 import { DRAG_EVENTS, type DragDetail } from "./browser/model";
 import { C } from "./theme";
 
@@ -301,6 +302,52 @@ chatPanel.addEventListener(DRAG_EVENTS.drop, (e) => {
   drawAttached();
   box.focus();
 });
+
+// ------------------------------------------------------------------ the microphone
+const micBtn = el("chatmic");
+let mic: MicState = "idle";
+
+function drawMic() {
+  micBtn.classList.toggle("rec", mic === "listening");
+  micBtn.classList.toggle("busy", mic === "working");
+  (micBtn as HTMLButtonElement).disabled = mic === "working";
+  micBtn.title = mic === "listening" ? "Stop" : "Dictate";
+  micBtn.setAttribute("aria-label", micBtn.title);
+}
+
+invoke<boolean>("dictate_available").then((ok) => (micBtn.hidden = !ok)).catch(() => {});
+
+micBtn.addEventListener("click", async () => {
+  if (mic === "working") return;
+  const next = micPress(mic);
+  if (next === "listening") {
+    mic = next;
+    drawMic();
+    try {
+      await invoke("dictate_start");
+    } catch (err) {
+      mic = "idle";
+      drawMic();
+      showError(String(err));
+    }
+    return;
+  }
+  mic = next;
+  drawMic();
+  try {
+    const said = await invoke<string>("dictate_stop");
+    const r = insertDictated(box.value, box.selectionStart, box.selectionEnd, said);
+    box.value = r.value;
+    box.setSelectionRange(r.caret, r.caret);
+  } catch (err) {
+    showError(String(err));
+  }
+  mic = "idle";
+  drawMic();
+  box.focus();
+});
+// a click that moves focus away from the box would put the caret at the end; keep it where it was
+micBtn.addEventListener("mousedown", (e) => e.preventDefault());
 
 box.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {

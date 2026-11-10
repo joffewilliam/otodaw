@@ -27,6 +27,7 @@ mod sound_prep;
 mod undo;
 mod updates;
 mod versions;
+mod dictation;
 mod word_bank;
 mod midi;
 mod record;
@@ -348,6 +349,7 @@ fn main() {
         .manage(app_state)
         .manage(recovery)
         .manage(chat)
+        .manage(editor_core::dictation::Dictation::default())
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
         .manage(free_instruments::FreeInstruments::default())
@@ -359,7 +361,7 @@ fn main() {
             song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::template_list, projects::template_save, projects::project_save_version, projects::pick_folder,
-            projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import, word_bank::words_available, word_bank::words_import, word_bank::words_add_link, word_bank::words_progress,
+            projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import, word_bank::words_available, word_bank::words_import, word_bank::words_add_link, word_bank::words_progress, dictation::dictate_available, dictation::dictate_start, dictation::dictate_stop, dictation::dictate_cancel,
             projects::project_import_files, projects::project_import_lines, projects::project_render, projects::song_set, projects::edit,
             projects::project_close, projects::open_guide, projects::licences_text, projects::open_logs,
             projects::demo_name, projects::demo_open,

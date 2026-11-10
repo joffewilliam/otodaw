@@ -128,3 +128,14 @@ fn lists_the_devices_and_records_one_second_from_the_default_input() {
     assert!(received >= SR as u64, "the device produced {received} frames in {:.1} s", t0.elapsed().as_secs_f64());
     assert!(stream.stats.callbacks.load(std::sync::atomic::Ordering::Relaxed) > 0);
 }
+
+#[test]
+#[ignore = "needs a sound input device; run it by hand"]
+fn dictation_capture_collects_two_seconds_of_16k_mono_from_the_default_input() {
+    let c = recording::dictate::Capture::start(None).expect("open the default input");
+    std::thread::sleep(Duration::from_secs(2));
+    let s = c.finish();
+    let secs = recording::dictate::seconds(&s);
+    println!("captured {} samples = {secs:.2} s, peak {:.4} ({:.1} dBFS)", s.len(), recording::dictate::peak(&s), dbfs(recording::dictate::peak(&s)));
+    assert!((1.7..2.3).contains(&secs), "two seconds of sound, got {secs:.2} s");
+}

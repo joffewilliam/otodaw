@@ -11,6 +11,7 @@
 //!   `notetext::to_note_text` and `learn::MidiLearn` handle MIDI.
 
 pub mod clock;
+pub mod dictate;
 pub mod input;
 pub mod latency;
 pub mod learn;

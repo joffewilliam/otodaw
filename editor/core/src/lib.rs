@@ -10,6 +10,7 @@ pub mod builtin;
 pub mod changelog;
 pub mod credentials;
 pub mod daw;
+pub mod dictation;
 pub mod engine;
 pub mod export;
 pub mod free_instruments;

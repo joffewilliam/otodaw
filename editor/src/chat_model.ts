@@ -95,6 +95,26 @@ export function userHtml(text: string, i: number): string {
   return `<div class="m user" data-i="${i}">${esc(t)}${chips ? `<div class="chips">${chips}</div>` : ""}</div>`;
 }
 
+// ------------------------------------------------------------------ the microphone button
+
+/** What the button is doing: waiting, listening, or turning the clip into text. */
+export type MicState = "idle" | "listening" | "working";
+
+/** The state after a press: it starts listening from idle, stops from listening, and does nothing while working. */
+export function micPress(s: MicState): MicState {
+  return s === "idle" ? "listening" : s === "listening" ? "working" : s;
+}
+
+/** The message box with `said` put in at the caret (or over the selection), with a space between it and a word before it. */
+export function insertDictated(value: string, start: number, end: number, said: string): { value: string; caret: number } {
+  const text = said.trim();
+  if (!text) return { value, caret: end };
+  const before = value.slice(0, start), after = value.slice(end);
+  const gap = before && !/\s$/.test(before) ? " " : "";
+  const put = gap + text;
+  return { value: before + put + after, caret: before.length + put.length };
+}
+
 // ------------------------------------------------------------------ the model and effort menus
 
 /** One menu: its rows and the row that is picked. */
