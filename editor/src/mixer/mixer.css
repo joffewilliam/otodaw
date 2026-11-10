@@ -58,11 +58,11 @@
 .mx-fm { flex: 1; min-height: 0; display: flex; gap: 6px; justify-content: center; }
 .mx-fader { position: relative; width: 44px; cursor: ns-resize; padding: 9px 0; box-sizing: border-box; }
 .mx-rail { position: relative; width: 100%; height: 100%; }
-.mx-rail::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 4px; border-radius: 2px;
+.mx-rail::before { content: ""; position: absolute; left: 23px; top: 0; bottom: 0; width: 4px; border-radius: 2px;
   background: var(--deep); }
 .mx-tick { position: absolute; left: 0; width: 14px; height: 0; line-height: 0; text-align: right; font-size: 9px;
   color: var(--fg-4); margin-bottom: 0; }
-.mx-fader .mx-thumb { position: absolute; left: 11px; width: 22px; height: 12px; margin-bottom: -6px; border-radius: 2px;
+.mx-fader .mx-thumb { position: absolute; left: 16px; width: 22px; height: 12px; margin-bottom: -6px; border-radius: 2px;
   background: linear-gradient(var(--fg-0), var(--fg-3)); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .mx-fader .mx-thumb::after { content: ""; position: absolute; left: 3px; right: 3px; top: 5px; height: 2px; background: var(--bar); }
 .mx-meter { width: 12px; height: calc(100% - 18px); margin: 9px 0; flex: none; border-radius: 2px; cursor: pointer; }
