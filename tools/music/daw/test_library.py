@@ -42,6 +42,11 @@ def test_parse_key():
         assert k is not None, f"no key in {text!r}"
         assert (k["pc"], k["mode"]) == (pc, mode), f"{text!r}: got {k}"
     assert lib.parse_key("Brass A#2")["octave"] == 2
+    # a lone last letter is weak (it may be a take); a key written any other way is not
+    for text, weak in {"clean 808 F": True, "Ring Out 02 A": True, "Kick (A)": False, "4 150 B": False,
+                       "Brass A2": False, "Bb": False, "F# Bass 01 A": False}.items():
+        assert lib.parse_key(text)["weak"] is weak, text
+    assert lib.parse_key("F# Bass 01 A")["pc"] == 6
     for text in ["A Bit Not Stable", "Bass Drum", "Deep Bass 3", "Dry Vox", "Hat 10", "Kick 11", "Snare Roll"]:
         assert lib.parse_key(text) is None, f"false key in {text!r}: {lib.parse_key(text)}"
 
@@ -98,6 +103,10 @@ def test_type_from_names():
         "Chorus High Pluck 145 Gm": "pluck", "Chorus Wobble Chords 140 G#m": "growl", "Chorus Brass": "brass",
         "Vinyl Noise 4": "noise", "Metal Perc 13": "perc", "AnthemChordsHigh": "chord", "Dry Vox +12": "vocal",
         "Kick (A)": "kick", "Weird Thing": None,
+        # SD and BD are a snare and a kick in a short drum machine name only
+        "011_909_AttackSD_1": "snare", "012_909_AttackBD_1": "kick", "SD": "snare",
+        "EFX SD Wind Soft Whistling Gusts 04": None, "EFX SD Fire in Metal Stove 03": None,
+        "Mini Countryman F60 SD 03 - EXT DRY - start drive away": None, "EFX SD Flash 24 Ride Rivets 02": "ride",
     }
     for name, want in cases.items():
         got = lib.type_from_text(name)
@@ -124,6 +133,19 @@ def test_make_record_sources():
     assert (r["kind"], r["bpm"], r["bpm_source"], r["bars"]) == ("loop", 140.0, "measured", 4)
     r = lib.make_record("p", root, root / "FX" / "8 Bar Riser.wav", dict(m, length_s=13.714), None)
     assert (r["kind"], r["type"], r["bpm_source"], round(r["bpm"])) == ("one_shot", "riser", "name_bars", 140)
+    # a lone last letter is a key only for a sound that has a pitch, or when the measured pitch agrees
+    quiet = dict(m, f0_midi=None, f0_conf=0.0, chroma_root=None, chroma_conf=0.0, length_s=0.3)
+    key = lambda rel, mm=quiet: (lambda r: (r["type"], r["key"], r["key_source"]))(lib.make_record("p", root, root / rel, mm, None))  # noqa: E731
+    assert key("Drums/Snare A.wav") == ("snare", None, None)
+    assert key("Drums/Snare (A).wav") == ("snare", "A", "name")
+    assert key("Drums/Snare F#.wav") == ("snare", "F#", "name")
+    assert key("Kit G/Clap 2.wav") == ("clap", None, None)
+    assert key("Kit Gm/Clap 2.wav") == ("clap", "Gm", "folder")
+    assert key("4 150 B/Chorus Hats.wav")[1:] == ("B", "folder")
+    assert key("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav")[1] is None
+    assert key("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav")[0] != "snare"
+    assert key("One-Shots/Cowbell - Layer 1 - A.wav", dict(quiet, f0_midi=69.2, f0_conf=0.8)) == ("perc", "A", "name")
+    assert key("One-Shots/Cowbell - Layer 1 - A.wav", dict(quiet, f0_midi=62.0, f0_conf=0.8)) == ("perc", None, None)
 
 
 # ------------------------------------------------------------------------------- measurement

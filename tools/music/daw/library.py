@@ -81,6 +81,7 @@ NOTE_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 PC_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _KEY_RE = re.compile(r"(?<![A-Za-z0-9#])([A-G])([#b]?)(?:(m)|[ _-]?([Mm]in(?:or)?|[Mm]aj(?:or)?))?(?![A-Za-z])"
                      r"(?:(\d)(?!\d))?")
+_KEY_AFTER_BPM = re.compile(r"(?<![\d.])(\d{2,3})[ _-]+$")       # the text before a key letter: "150 - "
 _BPM_RES = [re.compile(r"(?<![\d.])(\d{2,3}(?:\.\d+)?)\s*[-_ ]?bpm", re.I),
             re.compile(r"bpm\s*[-_:=]?\s*(\d{2,3}(?:\.\d+)?)", re.I)]
 _KEYTOK = r"[A-G][#b]?(?:m|[ _-]?[Mm]in(?:or)?|[ _-]?[Mm]aj(?:or)?)?(?![A-Za-z#])"
@@ -96,10 +97,14 @@ def pc_name(pc):
 
 
 def parse_key(text):
-    """Key in a name: {"pc", "mode" (major/minor/None), "octave" (or None)} or None.
+    """Key in a name: {"pc", "mode" (major/minor/None), "octave" (or None), "at", "weak"} or None.
 
     Understands F#m, Fmin, F_minor, F minor, C Major, Bb, A#2 and a bare capital letter when it
-    ends the name, sits in parentheses or is followed by an octave digit or a BPM figure."""
+    ends the name, sits in parentheses or is followed by an octave digit or a BPM figure.
+
+    "weak" is true for a bare capital letter that only ends the name: "Clean 808 F" is in F, but
+    "Ring Out 02 A" is take A. make_record takes a weak key only for a sound that has a pitch.
+    After a BPM figure ("4 - 150 - B") the letter is a key and not weak."""
     found = []
     for m in _KEY_RE.finditer(text):
         letter, acc, small_m, word, octave = m.groups()
@@ -107,17 +112,25 @@ def parse_key(text):
                "major" if word and word.lower().startswith("maj") else None
         rest = text[m.end():]
         before = text[:m.start()].rstrip()
+        weak = False
         if not (mode or acc):
-            ok = (octave is not None or re.match(r"^\s*[)\]]?\s*(?:[-_ ]*dry)?\s*$", rest, re.I)
-                  or before.endswith("(") or re.match(r"^\d{2,3}\s*bpm", rest, re.I))
-            if not ok:
+            tempo = _KEY_AFTER_BPM.search(text[:m.start()])
+            sure = bool(octave is not None or before.endswith("(") or re.match(r"^\d{2,3}\s*bpm", rest, re.I)
+                        or (tempo and 40 <= int(tempo.group(1)) <= 220))
+            if not (sure or re.match(r"^\s*[)\]]?\s*(?:[-_ ]*dry)?\s*$", rest, re.I)):
                 continue
+            weak = not sure
         pc = (NOTE_PC[letter] + (1 if acc == "#" else -1 if acc == "b" else 0)) % 12
-        found.append({"pc": pc, "mode": mode, "octave": int(octave) if octave else None, "at": m.start()})
+        found.append({"pc": pc, "mode": mode, "octave": int(octave) if octave else None, "at": m.start(),
+                      "weak": weak})
     if not found:
         return None
     for f in found:
         if f["mode"]:
+            return f
+    # a key that is sure counts before a letter that only ends the name ("F# Bass 01 A" is in F#)
+    for f in reversed(found):
+        if not f["weak"]:
             return f
     return found[-1]
 
@@ -163,8 +176,8 @@ TYPE_RULES = [
     ("sweep", r"\b(sweeps?|whooshe?s?|swooshe?s?|swishe?s?)\b"),
     ("fill", r"\bfills?\b"),
     ("vocal_chop", r"\b(vox|vocals?|voice)\b.*\bchops?\b|\bchops?\b.*\b(vox|vocals?)\b"),
-    ("kick", r"\b(kicks?|kck|bd|bass ?drums?)\b"),
-    ("snare", r"\b(snares?|sd|rim ?shots?|side ?sticks?)\b"),
+    ("kick", r"\b(kicks?|kck|bass ?drums?)\b"),
+    ("snare", r"\b(snares?|rim ?shots?|side ?sticks?)\b"),
     ("clap", r"\b(claps?|snaps?)\b"),
     ("tom", r"\btoms?\b"),
     ("ride", r"\brides?\b"),
@@ -194,6 +207,12 @@ TYPE_RULES = [
     ("foley", r"\b(foley|footsteps?|knocks?|stick drop)\b"),
 ]
 _TYPE_RX = [(t, re.compile(rx)) for t, rx in TYPE_RULES]
+# Drum machine short forms ("909 AttackSD 1"). They count only in a short name, one with at most
+# SHORT_NAME_WORDS words besides numbers: in a long name SD and BD stand for other things ("EFX SD
+# Wind Soft Whistling Gusts 04" is sound design). Tried at the place of the type's own rule.
+SHORT_NAME_RULES = [("kick", r"\bbd\b"), ("snare", r"\bsd\b")]
+SHORT_NAME_WORDS = 3
+_SHORT_RX = {t: re.compile(rx) for t, rx in SHORT_NAME_RULES}
 # folder names that only mean something in the folder pass
 FOLDER_RULES = [
     ("kick", r"^(bd)$"), ("snare", r"^(sd)$"), ("hat_closed", r"^hats$"), ("tom", r"^toms$"),
@@ -211,6 +230,7 @@ NO_LOOP_TYPES = {"fill", "riser", "downlifter", "impact", "sweep", "crash"}
 LOOP_GUESS_TYPES = {None, "bass", "lead", "chord", "keys", "pluck", "guitar", "strings", "brass"}
 KEY_TYPES = {"808", "sub", "bass", "growl", "lead", "pluck", "chord", "pad", "keys", "guitar",
              "strings", "brass", "choir", "vocal", "vocal_chop", "kick", "tom"}
+NO_KEY_LOOPS = {"drum_loop", "top_loop", "noise", "fx", "texture", "foley"}   # loops with no key
 STOP_TAGS = {"the", "and", "for", "with", "sample", "samples", "loop", "loops", "one", "shot", "shots",
              "pack", "kit", "kits", "construction", "musicradar", "layer", "copy", "new", "old", "bpm", "min", "maj", "minor", "major"}
 DESCRIPTORS = {"dirty", "punchy", "dark", "bright", "wide", "clean", "soft", "hard", "heavy", "thick",
@@ -221,7 +241,10 @@ DESCRIPTORS = {"dirty", "punchy", "dark", "bright", "wide", "clean", "soft", "ha
 
 def type_from_text(text):
     n = norm(text)
+    short = sum(1 for w in n.split() if not w.isdigit()) <= SHORT_NAME_WORDS
     for t, rx in _TYPE_RX:
+        if short and t in _SHORT_RX and _SHORT_RX[t].search(n):
+            return t
         if rx.search(n):
             return t
     return None
@@ -454,13 +477,21 @@ def make_record(pack, root, path, m, ctx):
 
     # key and root note
     nk = None
-    for i, t in enumerate(texts):
-        nk = parse_key(t)
-        if nk:
-            nk_from = "name" if i == 0 else "folder"
-            break
     f0, f0c = m.get("f0_midi"), m.get("f0_conf", 0) or 0
     chroma_ok = (m.get("chroma_root") is not None) and m.get("chroma_conf", 0) >= 0.55
+    has_pitch = ty in KEY_TYPES if kind == "one_shot" else ty not in NO_KEY_LOOPS
+    for i, t in enumerate(texts):
+        k = parse_key(t)
+        # a lone letter at the end of a name is a take as often as a key: it counts only for a
+        # sound that has a pitch, or when the measured pitch is the same note
+        if k and k["weak"] and not has_pitch:
+            heard = (f0 is not None and f0c >= 0.5 and int(round(f0)) % 12 == k["pc"]) or \
+                    (chroma_ok and m["chroma_root"] == k["pc"])
+            if not heard:
+                k = None
+        if k:
+            nk, nk_from = k, "name" if i == 0 else "folder"
+            break
     key_pc = key_mode = None
     key_src, key_conf = None, 0.0
     root_midi = None
@@ -472,7 +503,7 @@ def make_record(pack, root, path, m, ctx):
     elif kind == "one_shot" and ty in KEY_TYPES and chroma_ok and ty in ("chord", "pad", "keys", "strings", "brass", "choir", "lead", "guitar"):
         key_pc, key_mode = m["chroma_root"], m["chroma_mode"]
         key_src, key_conf = "measured:chroma", round(m["chroma_conf"], 2)
-    elif kind == "loop" and chroma_ok and ty not in ("drum_loop", "top_loop", "noise", "fx", "texture", "foley"):
+    elif kind == "loop" and chroma_ok and ty not in NO_KEY_LOOPS:
         key_pc, key_mode = m["chroma_root"], m["chroma_mode"]
         key_src, key_conf = "measured:chroma", round(m["chroma_conf"], 2)
     if kind == "one_shot" and key_pc is not None and f0 is not None and f0c >= 0.5:

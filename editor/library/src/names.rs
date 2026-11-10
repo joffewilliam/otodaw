@@ -87,8 +87,8 @@ pub const TYPE_RULES: &[(&str, &str)] = &[
     ("sweep", r"\b(sweeps?|whooshe?s?|swooshe?s?|swishe?s?)\b"),
     ("fill", r"\bfills?\b"),
     ("vocal_chop", r"\b(vox|vocals?|voice)\b.*\bchops?\b|\bchops?\b.*\b(vox|vocals?)\b"),
-    ("kick", r"\b(kicks?|kck|bd|bass ?drums?)\b"),
-    ("snare", r"\b(snares?|sd|rim ?shots?|side ?sticks?)\b"),
+    ("kick", r"\b(kicks?|kck|bass ?drums?)\b"),
+    ("snare", r"\b(snares?|rim ?shots?|side ?sticks?)\b"),
     ("clap", r"\b(claps?|snaps?)\b"),
     ("tom", r"\btoms?\b"),
     ("ride", r"\brides?\b"),
@@ -128,6 +128,13 @@ pub const TYPE_RULES: &[(&str, &str)] = &[
     ),
     ("foley", r"\b(foley|footsteps?|knocks?|stick drop)\b"),
 ];
+
+/// Drum machine short forms ("909 AttackSD 1"). They count only in a short name, one with at most
+/// `SHORT_NAME_WORDS` words besides numbers: in a long name SD and BD stand for other things ("EFX SD
+/// Wind Soft Whistling Gusts 04" is sound design). Tried at the place of the type's own rule.
+pub const SHORT_NAME_RULES: &[(&str, &str)] = &[("kick", r"\bbd\b"), ("snare", r"\bsd\b")];
+/// The most words besides numbers a name may have for `SHORT_NAME_RULES` to count.
+pub const SHORT_NAME_WORDS: usize = 3;
 
 /// Folder names that only mean something in the folder pass.
 pub const FOLDER_RULES: &[(&str, &str)] = &[
@@ -176,6 +183,8 @@ pub const KEY_TYPES: &[&str] = &[
     "808", "sub", "bass", "growl", "lead", "pluck", "chord", "pad", "keys", "guitar", "strings", "brass", "choir", "vocal",
     "vocal_chop", "kick", "tom",
 ];
+/// Loop types that have no key.
+pub const NO_KEY_LOOPS: &[&str] = &["drum_loop", "top_loop", "noise", "fx", "texture", "foley"];
 /// Words never used as tags.
 pub const STOP_TAGS: &[&str] = &[
     "the", "and", "for", "with", "sample", "samples", "loop", "loops", "one", "shot", "shots", "pack", "kit", "kits",
@@ -202,12 +211,17 @@ pub struct NameKey {
     pub octave: Option<u8>,
     /// Character index (not byte index) where the key starts in the text.
     pub at: usize,
+    /// A bare capital letter that only ends the name: "Clean 808 F" is in F, but "Ring Out 02 A" is
+    /// take A. `make_record` takes a weak key only for a sound that has a pitch. After a BPM figure
+    /// ("4 - 150 - B") the letter is a key and not weak.
+    pub weak: bool,
 }
 
 struct Rx {
     key: FancyRegex,
     key_rest_ok: Regex,
     key_rest_bpm: Regex,
+    key_after_bpm: FancyRegex,
     bpm: [FancyRegex; 2],
     bpm_num_key: FancyRegex,
     bpm_key_num: FancyRegex,
@@ -215,6 +229,7 @@ struct Rx {
     bpm_lead: FancyRegex,
     bars: FancyRegex,
     type_rules: Vec<(&'static str, Regex)>,
+    short_name_rules: Vec<(&'static str, Regex)>,
     folder_rules: Vec<(&'static str, Regex)>,
     loop_rx: Regex,
     wrapper_dir: Regex,
@@ -239,6 +254,7 @@ fn rx() -> &'static Rx {
             key: f(r"(?<![A-Za-z0-9#])([A-G])([#b]?)(?:(m)|[ _-]?([Mm]in(?:or)?|[Mm]aj(?:or)?))?(?![A-Za-z])(?:(\d)(?!\d))?"),
             key_rest_ok: Regex::new(&py(r"(?i)^\s*[)\]]?\s*(?:[-_ ]*dry)?\s*$")).unwrap(),
             key_rest_bpm: Regex::new(&py(r"(?i)^\d{2,3}\s*bpm")).unwrap(),
+            key_after_bpm: f(r"(?<![\d.])(\d{2,3})[ _-]+$"),
             bpm: [
                 f(r"(?i)(?<![\d.])(\d{2,3}(?:\.\d+)?)\s*[-_ ]?bpm"),
                 f(r"(?i)bpm\s*[-_:=]?\s*(\d{2,3}(?:\.\d+)?)"),
@@ -249,6 +265,7 @@ fn rx() -> &'static Rx {
             bpm_lead: f(r"^(\d{2,3})[ _-]+(?=[A-Za-z])"),
             bars: f(r"(?i)(?<![\d.])(\d{1,2})[ _-]?bars?\b"),
             type_rules: TYPE_RULES.iter().map(|(t, r)| (*t, Regex::new(r).unwrap())).collect(),
+            short_name_rules: SHORT_NAME_RULES.iter().map(|(t, r)| (*t, Regex::new(r).unwrap())).collect(),
             folder_rules: FOLDER_RULES.iter().map(|(t, r)| (*t, Regex::new(r).unwrap())).collect(),
             loop_rx: Regex::new(r"\b(loops?|drum ?loops?|construction kits?)\b").unwrap(),
             wrapper_dir: Regex::new(r"^(musicradar|sonniss|mck ?sample ?packs|edmprod)").unwrap(),
@@ -395,11 +412,14 @@ pub fn parse_key(text: &str) -> Option<NameKey> {
         };
         let rest = &text[whole.end()..];
         let before = py_rstrip(&text[..whole.start()]);
+        let mut weak = false;
         if mode.is_none() && acc.is_empty() {
-            let ok = octave.is_some() || r.key_rest_ok.is_match(rest) || before.ends_with('(') || r.key_rest_bpm.is_match(rest);
-            if !ok {
+            let tempo = r.key_after_bpm.captures(&text[..whole.start()]).ok().flatten().map(|c| py_int(c.get(1).unwrap().as_str()));
+            let sure = octave.is_some() || before.ends_with('(') || r.key_rest_bpm.is_match(rest) || tempo.is_some_and(|t| (40..=220).contains(&t));
+            if !(sure || r.key_rest_ok.is_match(rest)) {
                 continue;
             }
+            weak = !sure;
         }
         let base = NOTE_PC.iter().find(|(l, _)| *l == letter).map(|(_, p)| *p).unwrap();
         let shift = match acc {
@@ -412,12 +432,17 @@ pub fn parse_key(text: &str) -> Option<NameKey> {
             mode,
             octave: octave.map(|o| py_int(o) as u8),
             at: text[..whole.start()].chars().count(),
+            weak,
         });
     }
     if found.is_empty() {
         return None;
     }
     if let Some(i) = found.iter().position(|f| f.mode.is_some()) {
+        return Some(found.swap_remove(i));
+    }
+    // a key that is sure counts before a letter that only ends the name ("F# Bass 01 A" is in F#)
+    if let Some(i) = found.iter().rposition(|f| !f.weak) {
         return Some(found.swap_remove(i));
     }
     found.pop()
@@ -525,7 +550,13 @@ pub fn is_demo(stem: &str) -> bool {
 /// First matching type rule for a file or folder name.
 pub fn type_from_text(text: &str) -> Option<&'static str> {
     let n = norm(text);
-    rx().type_rules.iter().find(|(_, re)| re.is_match(&n)).map(|(t, _)| *t)
+    let r = rx();
+    // `norm` gives ASCII words with one space between them
+    let short = n.split(' ').filter(|w| !w.is_empty() && !w.bytes().all(|b| b.is_ascii_digit())).count() <= SHORT_NAME_WORDS;
+    r.type_rules
+        .iter()
+        .find(|(t, re)| (short && r.short_name_rules.iter().any(|(st, sre)| st == t && sre.is_match(&n))) || re.is_match(&n))
+        .map(|(t, _)| *t)
 }
 
 /// Type from the folder names, nearest folder first.
@@ -804,17 +835,25 @@ pub fn make_record(pack: &str, root: &Path, path: &Path, m: &Value) -> Record {
     // key and root note
     let mut nk: Option<NameKey> = None;
     let mut nk_from = "";
-    for (i, t) in texts.iter().enumerate() {
-        nk = parse_key(t);
-        if nk.is_some() {
-            nk_from = if i == 0 { "name" } else { "folder" };
-            break;
-        }
-    }
     let f0 = mget(m, "f0_midi").and_then(Value::as_f64);
     let f0c_v = mval_or0(m, "f0_conf");
     let f0c = f0c_v.as_f64().unwrap_or(0.0);
     let chroma_ok = mget(m, "chroma_root").is_some() && mnum(m, "chroma_conf", 0.0) >= 0.55;
+    let has_pitch = if kind == "one_shot" { ty.is_some_and(|t| KEY_TYPES.contains(&t)) } else { !ty.is_some_and(|t| NO_KEY_LOOPS.contains(&t)) };
+    // a lone letter at the end of a name is a take as often as a key: it counts only for a sound
+    // that has a pitch, or when the measured pitch is the same note
+    let heard = |k: &NameKey| {
+        let pc = k.pc as f64;
+        f0.is_some_and(|f| f0c >= 0.5 && (f.round_ties_even() as i64).rem_euclid(12) as f64 == pc)
+            || (chroma_ok && m.get("chroma_root").and_then(Value::as_f64) == Some(pc))
+    };
+    for (i, t) in texts.iter().enumerate() {
+        if let Some(k) = parse_key(t).filter(|k| !k.weak || has_pitch || heard(k)) {
+            nk = Some(k);
+            nk_from = if i == 0 { "name" } else { "folder" };
+            break;
+        }
+    }
     let mut key_pc: Option<i64> = None;
     let mut key_mode = Value::Null;
     let mut key_src: Option<&str> = None;
@@ -839,7 +878,7 @@ pub fn make_record(pack: &str, root: &Path, path: &Path, m: &Value) -> Record {
         key_conf = round_value(m.get("chroma_conf").unwrap_or(&Value::Null), 2);
     } else if kind == "loop"
         && chroma_ok
-        && !ty.is_some_and(|t| matches!(t, "drum_loop" | "top_loop" | "noise" | "fx" | "texture" | "foley"))
+        && !ty.is_some_and(|t| NO_KEY_LOOPS.contains(&t))
     {
         (key_pc, key_mode) = chroma(m);
         key_src = Some("measured:chroma");
