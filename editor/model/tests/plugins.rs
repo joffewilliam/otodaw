@@ -633,10 +633,10 @@ fn a_preset_kept_as_silent_says_so_when_it_loads() {
 #[test]
 fn plugins_test_tests_a_preset_now_or_drops_the_kept_results() {
     let mut e = T::new("sound_test");
-    assert_eq!(e.run("plugins \"Fake Synth\" test \"Bass\""), ["Fake Synth preset \"Bass\": dark, sustains, attack 5 ms, plays notes 36-84, pitch 12 semitones below the key"]);
+    assert_eq!(e.run("plugins \"Fake Synth\" test \"Bass\""), ["Fake Synth preset \"Bass\": dark, sustains, attack 5 ms, plays notes 36-84, sounds an octave lower than written"]);
     // the name as preset= takes it, and several at once
     let out = e.run("plugins \"Fake Synth\" test \"silent bass\" \"Bass Copy\"");
-    assert_eq!(out, ["Fake Synth preset \"Silent Bass\": no sound", "Fake Synth preset \"Bass Copy\": dark, sustains, attack 5 ms, plays notes 36-84, pitch follows the key, 30 cents sharp"]);
+    assert_eq!(out, ["Fake Synth preset \"Silent Bass\": no sound", "Fake Synth preset \"Bass Copy\": dark, sustains, attack 5 ms, plays notes 36-84, sounds the note written, 30 cents sharp"]);
     assert!(TESTED.lock().unwrap().contains(&"Silent Bass".to_string()));
     e.fails("plugins \"Fake Synth\" test \"Nope\"", "no preset 'Nope'");
     assert_eq!(e.run("plugins \"Fake Synth\" test"), ["Fake Synth: 3 kept test results dropped; its sounds are tested again in the background while the editor is open"]);

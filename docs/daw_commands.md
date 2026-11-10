@@ -554,9 +554,9 @@ loads it. Replace `<track>` with the track's name:
   them is the sound you described, look at the next page or say it another way before you settle.
 - A preset that made no sound in the test says so when you load it: `this preset made no sound in
   the sound test`. Choose another sound, or run `plugins "<name>" test "<preset>"` to test it again.
-  The test also shows the pitch against the key, such as `pitch 12 semitones below the key`,
-  `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or a
-  sequence). When a sound is whole octaves off the key, write its notes that much higher or lower.
+  The test also shows the pitch against the note written, such as `sounds an octave lower than
+  written`, `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or
+  a sequence). When a sound is whole octaves off, write its notes that much higher or lower.
 
 ### Choosing a sample
 

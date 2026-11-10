@@ -748,9 +748,14 @@ fn listed_preset(s: &Session, id: &str, name: &str) -> String {
 fn pitch_text(f: &SoundFacts) -> Option<String> {
     Some(match f.pitch.as_str() {
         "follows" => {
-            let mut t = match f.off_semis {
-                0 => "pitch follows the key".to_string(),
-                n => format!("pitch {} semitone{} {} the key", n.abs(), if n.abs() == 1 { "" } else { "s" }, if n > 0 { "above" } else { "below" }),
+            // the words the instruments search uses for the same fact
+            let way = if f.off_semis > 0 { "higher" } else { "lower" };
+            let mut t = match (f.off_semis.abs(), f.off_semis % 12 == 0) {
+                (0, _) => "sounds the note written".to_string(),
+                (12, _) => format!("sounds an octave {way} than written"),
+                (n, true) => format!("sounds {} octaves {way} than written", n / 12),
+                (1, _) => format!("sounds 1 semitone {way} than written"),
+                (n, false) => format!("sounds {n} semitones {way} than written"),
             };
             if f.off_cents.abs() >= 10.0 {
                 t.push_str(&format!(", {} cents {}", f.off_cents.abs().round(), if f.off_cents > 0.0 { "sharp" } else { "flat" }));
