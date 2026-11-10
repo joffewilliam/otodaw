@@ -116,8 +116,24 @@ impl Plugins for Catalog {
     fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
         imp::check_sound(id, preset).map(Some).map_err(user)
     }
+    fn check_sound_again(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        imp::check_sound_again(id, preset).map(Some).map_err(user)
+    }
+    fn test_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        imp::test_sound(id, preset).map(Some).map_err(user)
+    }
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
-        imp::sound_checked(id, preset)
+        imp::kept_sound(id, preset).is_some()
+    }
+    fn kept_sound(&mut self, id: &str, preset: Option<&str>) -> Option<music_model::seams::SoundFacts> {
+        imp::kept_sound(id, preset)
+    }
+    fn forget_sounds(&mut self, id: &str) -> SeamR<usize> {
+        let n = imp::forget_sounds(id).map_err(user)?;
+        if let Some(f) = FORGOTTEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            f();
+        }
+        Ok(n)
     }
     fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
         imp::kept_sounds(sounds)
@@ -125,6 +141,14 @@ impl Plugins for Catalog {
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
+}
+
+static FORGOTTEN: Mutex<Option<Box<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+
+/// Call `f` each time kept sound test results are dropped (`Plugins::forget_sounds`), so the
+/// background tests (`editor_core::sound_prep`) run again.
+pub fn when_sounds_forgotten(f: impl Fn() + Send + Sync + 'static) {
+    *FORGOTTEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
 }
 
 /// Make the next plugin list read the scanner's cache again (after the app scanned the plugin
@@ -653,11 +677,26 @@ mod imp {
         }
     }
 
+    // ------------------------------------------------------------ the sound test
+    // (docs/plughost.md, "Sound test"; the notes and what they measure: `crate::sound_test`)
+    use crate::sound_test;
+    use music_model::seams::SoundFacts;
+
+    const _: () = assert!(CHECK_BLOCK == sound_test::BLOCK && CHECK_RATE == sound_test::RATE);
+
+    /// The number of the sound test that made a kept result. Results without it are from the
+    /// test before: they lack what this one measures, so they count as not tested.
+    const TEST: u64 = 2;
+    /// How many tests of a sound may find no sound before it is kept as silent.
+    const MAX_TRIES: u64 = 3;
+
     fn checks_file() -> Result<PathBuf, String> {
         Ok(settings()?.tools.join("cache").join("sound_checks.json"))
     }
 
-    fn read_checks() -> serde_json::Map<String, serde_json::Value> {
+    type Checks = serde_json::Map<String, serde_json::Value>;
+
+    fn read_checks() -> Checks {
         checks_file().ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
@@ -665,14 +704,12 @@ mod imp {
     /// results, and a read, add, write that overlapped another would lose its entries.
     static CHECKS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn write_check(keys: &[String], facts: &music_model::seams::SoundFacts) {
-        let Ok(file) = checks_file() else { return };
+    /// Read the kept results, change them with `change` and write them back.
+    fn change_checks<T>(change: impl FnOnce(&mut Checks) -> T) -> Option<T> {
+        let file = checks_file().ok()?;
         let _one_writer = CHECKS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = read_checks();
-        let v = serde_json::json!({ "sounds": facts.sounds, "low": facts.low, "high": facts.high, "attack_ms": facts.attack_ms, "sustains": facts.sustains, "tone": facts.tone, "load_ms": facts.load_ms, "fingerprint": facts.fingerprint, "mean_hz": facts.mean_hz, "decay_ms": facts.decay_ms, "noise": facts.noise, "pitch": facts.pitch, "off_semis": facts.off_semis, "off_cents": facts.off_cents });
-        for k in keys {
-            all.insert(k.clone(), v.clone());
-        }
+        let out = change(&mut all);
         let tmp = file.with_extension("tmp");
         if let Some(d) = file.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -680,15 +717,15 @@ mod imp {
         if std::fs::write(&tmp, serde_json::Value::Object(all).to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, &file);
         }
+        Some(out)
     }
 
-    fn cached_check(key: &str) -> Option<music_model::seams::SoundFacts> {
-        check_in(&read_checks(), key)
+    fn facts_json(f: &SoundFacts) -> serde_json::Value {
+        serde_json::json!({ "test": TEST, "sounds": f.sounds, "low": f.low, "high": f.high, "attack_ms": f.attack_ms, "sustains": f.sustains, "tone": f.tone, "load_ms": f.load_ms, "fingerprint": f.fingerprint, "mean_hz": f.mean_hz, "decay_ms": f.decay_ms, "noise": f.noise, "pitch": f.pitch, "off_semis": f.off_semis, "off_cents": f.off_cents })
     }
 
-    fn check_in(all: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<music_model::seams::SoundFacts> {
-        let v = all.get(key)?;
-        Some(music_model::seams::SoundFacts {
+    fn facts_from(v: &serde_json::Value) -> Option<SoundFacts> {
+        Some(SoundFacts {
             sounds: v["sounds"].as_bool()?,
             low: v["low"].as_i64()?,
             high: v["high"].as_i64()?,
@@ -697,19 +734,45 @@ mod imp {
             tone: v["tone"].as_str()?.to_string(),
             load_ms: v["load_ms"].as_u64()?,
             fingerprint: v["fingerprint"].as_str()?.to_string(),
-            mean_hz: v["mean_hz"].as_f64().unwrap_or(0.0),
-            decay_ms: v["decay_ms"].as_i64().unwrap_or(0),
-            noise: v["noise"].as_f64().unwrap_or(0.0),
-            pitch: v["pitch"].as_str().unwrap_or("").to_string(),
-            off_semis: v["off_semis"].as_i64().unwrap_or(0),
-            off_cents: v["off_cents"].as_f64().unwrap_or(0.0),
+            mean_hz: v["mean_hz"].as_f64()?,
+            decay_ms: v["decay_ms"].as_i64()?,
+            noise: v["noise"].as_f64()?,
+            pitch: v["pitch"].as_str()?.to_string(),
+            off_semis: v["off_semis"].as_i64()?,
+            off_cents: v["off_cents"].as_f64()?,
+            not_loaded: false,
         })
+    }
+
+    /// What is kept about one sound.
+    enum Kept {
+        /// Nothing, or a result of the test before this one.
+        No,
+        /// This many tests found no sound: it may not have loaded in time.
+        NotLoaded(u64),
+        Facts(SoundFacts),
+    }
+
+    fn kept_in(all: &Checks, key: &str) -> Kept {
+        let Some(v) = all.get(key).filter(|v| v["test"].as_u64() == Some(TEST)) else { return Kept::No };
+        if let Some(n) = v["not_loaded"].as_u64() {
+            return Kept::NotLoaded(n);
+        }
+        facts_from(v).map(Kept::Facts).unwrap_or(Kept::No)
+    }
+
+    fn not_loaded() -> SoundFacts {
+        SoundFacts { not_loaded: true, ..Default::default() }
     }
 
     fn state_key(e: &PluginEntry, state: &[u8]) -> String {
         use sha2::{Digest, Sha256};
         let hash: String = Sha256::digest(state).iter().take(12).map(|b| format!("{b:02x}")).collect();
         format!("{}|{}|state:{hash}", e.id, e.version)
+    }
+
+    fn preset_key(e: &PluginEntry, name: &str) -> String {
+        format!("{}|{}|preset:{name}", e.id, e.version)
     }
 
     /// Run `blocks` blocks with `events` on the first; every sample of the first channels, mixed.
@@ -731,94 +794,216 @@ mod imp {
         Ok(mixed)
     }
 
-    fn top(a: &[f32]) -> f32 {
-        a.iter().fold(0f32, |m, x| m.max(if x.is_finite() { x.abs() } else { 0.0 }))
+    /// A hosted plugin as the sound test's player. The song position moves on at 120 bpm, as it
+    /// does when a song plays, so sounds that follow the tempo run.
+    struct Hosted {
+        p: Plugin,
+        bufs: Vec<Vec<f32>>,
+        pos: i64,
     }
 
-    fn test_note(p: &mut Plugin, key: u8, blocks: usize) -> Result<Vec<f32>, String> {
-        let a = play(p, &[plughost::Event::note_on(0, key, 0.8)], blocks)?;
-        play(p, &[plughost::Event::note_off(0, key)], 40)?;
-        Ok(a)
-    }
-
-    const AUDIBLE: f32 = 1e-3;
-
-    fn rms(a: &[f32]) -> f32 {
-        (a.iter().map(|x| x * x).sum::<f32>() / a.len().max(1) as f32).sqrt()
-    }
-
-    /// Facts about one note of a sound: how fast it starts, whether it holds and how bright it is.
-    pub fn describe(a: &[f32], rate: f64) -> (i64, bool, String, String) {
-        let peak = top(a);
-        let attack = a.iter().position(|x| x.abs() >= peak * 0.5).unwrap_or(0) as f64 / rate * 1000.0;
-        let at = |s: f64| ((s * rate) as usize).min(a.len());
-        let (early, late) = (rms(&a[at(0.1)..at(0.4)]), rms(&a[at(1.0)..at(1.5)]));
-        // the mean frequency of a signal, from how fast it moves against how big it is
-        let moved = (a.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / a.len().max(1) as f32).sqrt();
-        let mean_hz = (moved / rms(a).max(1e-9)) as f64 * rate / std::f64::consts::TAU;
-        let tone = if mean_hz < 500.0 { "dark" } else if mean_hz < 1800.0 { "warm" } else { "bright" };
-        (attack.round() as i64, late >= early * 0.4, tone.to_string(), format!("{:.5}/{mean_hz:.1}", rms(a)))
-    }
-
-    fn measure(e: &PluginEntry, state: &[u8]) -> Result<music_model::seams::SoundFacts, String> {
+    /// The plugin in its own host process, ready to play, with `state` loaded.
+    fn hosted(e: &PluginEntry, state: &[u8]) -> Result<Hosted, String> {
         let mut p = Plugin::launch(host(), e.plugin_ref()).map_err(|x| format!("{}: failed to load: {x}", e.name))?;
         p.prepare(plughost::ProcessSetup { sample_rate: CHECK_RATE, max_block: CHECK_BLOCK as u32, offline: true, sidechain: false, multi_out: false }).map_err(|x| format!("{}: {x}", e.name))?;
         if !state.is_empty() {
             p.load_state(state).map_err(|x| format!("{}: {x}", e.name))?;
         }
-        let silent = music_model::seams::SoundFacts { sounds: false, low: 0, high: 0, attack_ms: 0, sustains: false, tone: String::new(), ..Default::default() };
-        // play notes until one sounds: plugins load their samples in the background
-        let t0 = std::time::Instant::now();
-        let keys: [u8; 7] = [60, 48, 72, 36, 84, 67, 40];
-        let mut i = 0;
-        let load_ms = loop {
-            if top(&test_note(&mut p, keys[i % keys.len()], 30)?) > AUDIBLE {
-                break t0.elapsed().as_millis() as u64;
+        let (_, outs) = p.channels().ok_or("the plugin isn't ready")?;
+        Ok(Hosted { p, bufs: vec![vec![0f32; CHECK_BLOCK]; outs as usize], pos: 0 })
+    }
+
+    impl sound_test::Player for Hosted {
+        fn play(&mut self, on: &[u8], off: &[u8], blocks: usize) -> Result<Vec<f32>, String> {
+            let events: Vec<plughost::Event> = off.iter().map(|k| plughost::Event::note_off(0, *k)).chain(on.iter().map(|k| plughost::Event::note_on(0, *k, 0.8))).collect();
+            let outs = self.bufs.len().max(1) as f32;
+            let mut mixed = Vec::with_capacity(blocks * CHECK_BLOCK);
+            for i in 0..blocks {
+                let beat = self.pos as f64 / CHECK_RATE * 2.0;
+                let transport = plughost::Transport { playing: 1, tempo: 120.0, sample_pos: self.pos, beat_pos: beat, bar_start: (beat / 4.0).floor() * 4.0, ..plughost::Transport::default() };
+                let mut s: Vec<&mut [f32]> = self.bufs.iter_mut().map(|b| &mut b[..]).collect();
+                let e: &[plughost::Event] = if i == 0 { &events } else { &[] };
+                if self.p.process(&[], &mut s, e, &transport, plughost::Deadline::Offline) != plughost::Status::Ok {
+                    return Err("the plugin stopped".into());
+                }
+                self.pos += CHECK_BLOCK as i64;
+                for f in 0..CHECK_BLOCK {
+                    mixed.push(self.bufs.iter().map(|b| b[f]).sum::<f32>() / outs);
+                }
             }
-            if t0.elapsed() > LOAD_LIMIT {
-                return Ok(silent);
+            Ok(mixed)
+        }
+        fn reset(&mut self) -> Result<(), String> {
+            self.p.reset();
+            Ok(())
+        }
+    }
+
+    /// How long test number `n` of a sound (1 is the first) waits for its first sound. The first
+    /// test waits four times the slowest load among the plugin's kept results that sound, at
+    /// least 5 s and at most 15 s (15 s while fewer than 5 are kept). Each later test waits twice
+    /// as long as the one before it: a sound that had not loaded gets more time, and a sound
+    /// that is silent costs little.
+    fn load_limit(e: &PluginEntry, all: &Checks, n: u64) -> std::time::Duration {
+        let own = format!("{}|", e.id);
+        let loads: Vec<u64> = all.iter().filter(|(k, v)| k.starts_with(&own) && v["sounds"].as_bool() == Some(true)).filter_map(|(_, v)| v["load_ms"].as_u64()).collect();
+        let most = LOAD_LIMIT.as_millis() as u64;
+        let first = if loads.len() < 5 { most } else { (4 * loads.iter().max().copied().unwrap_or(0)).clamp(5000, most) };
+        std::time::Duration::from_millis(first << (n.clamp(1, MAX_TRIES) - 1))
+    }
+
+    /// The keys a catalogue instrument plays and its test note, for the sound test.
+    fn catalogue_keys(spec: &serde_json::Value) -> (Vec<u8>, Option<u8>) {
+        let list = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).filter(|k| *k < 128).map(|k| k as u8).collect::<Vec<u8>>()).unwrap_or_default();
+        let mut keys = list(&spec["keep_keys"]);
+        if keys.is_empty() {
+            if let [lo, hi] = list(&spec["range"]).as_slice() {
+                keys = (*lo..=*hi).collect();
             }
-            i += 1;
-            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        (keys, spec["test_note"].as_u64().filter(|k| *k < 128).map(|k| k as u8))
+    }
+
+    /// When a sound is tested.
+    #[derive(Clone, Copy, PartialEq)]
+    enum When {
+        /// Unless a result is kept. A sound that didn't load in time is left for the background.
+        Search,
+        /// Unless a result is kept. A sound that didn't load in time is tested again.
+        Background,
+        /// Now, whatever is kept.
+        Now,
+    }
+
+    /// The facts about a plugin's sound: the kept ones, or from a test (see `When`).
+    fn sound(id: &str, preset: Option<&str>, when: When) -> Result<SoundFacts, String> {
+        let e = entry(id)?;
+        let all = read_checks();
+        let named = preset.map(|n| preset_key(&e, n));
+        let mut tries = 0;
+        if let (Some(k), true) = (&named, when != When::Now) {
+            match kept_in(&all, k) {
+                Kept::Facts(f) => return Ok(f),
+                Kept::NotLoaded(_) if when == When::Search => return Ok(not_loaded()),
+                Kept::NotLoaded(n) => tries = n,
+                Kept::No => {}
+            }
+        }
+        let (state, keys, held_key) = match preset {
+            Some(name) if is_sfizz(&e) => {
+                let (state, spec) = sfizz_preset(&e, name)?;
+                let (keys, held) = spec.as_ref().map(catalogue_keys).unwrap_or_default();
+                (state, keys, held)
+            }
+            Some(name) => (preset_state(id, name)?, vec![], None),
+            None => (vec![], vec![], None),
         };
-        let mut played = vec![];
-        for key in (24..=96).step_by(12) {
-            if top(&test_note(&mut p, key as u8, 48)?) > AUDIBLE {
-                played.push(key as i64);
+        let by_state = state_key(&e, &state);
+        if when != When::Now {
+            match kept_in(&all, &by_state) {
+                Kept::Facts(f) => {
+                    // another preset with the same state was tested: this one has its result
+                    if let Some(k) = named {
+                        change_checks(|all| all.get(&by_state).cloned().map(|v| all.insert(k, v)));
+                    }
+                    return Ok(f);
+                }
+                Kept::NotLoaded(_) if when == When::Search => return Ok(not_loaded()),
+                Kept::NotLoaded(n) => tries = tries.max(n),
+                Kept::No => {}
             }
         }
-        let (Some(&low), Some(&high)) = (played.first(), played.last()) else { return Ok(silent) };
-        let middle = if played.contains(&60) { 60 } else { played[played.len() / 2] };
-        let a = test_note(&mut p, middle as u8, (1.5 * CHECK_RATE / CHECK_BLOCK as f64) as usize)?;
-        if a.iter().any(|x| !x.is_finite()) || top(&a) <= AUDIBLE {
-            return Ok(silent);
-        }
-        let (attack_ms, sustains, tone, fingerprint) = describe(&a, CHECK_RATE);
-        Ok(music_model::seams::SoundFacts { sounds: true, low, high, attack_ms, sustains, tone, load_ms, fingerprint, ..Default::default() })
+        // a test asked for by name waits as long as the last test of a sound does
+        let n = if when == When::Now { MAX_TRIES } else { tries + 1 };
+        let opt = sound_test::Options { keys, held_key, ..sound_test::Options::new(load_limit(&e, &all, n)) };
+        let out = match sound_test::run(&mut hosted(&e, &state)?, &opt) {
+            Ok(out) => out,
+            // the plugin's process ended (Surge XT's sometimes has by the first block): once
+            // more, in a new one
+            Err(_) => sound_test::run(&mut hosted(&e, &state)?, &opt)?,
+        };
+        let silent = SoundFacts::default();
+        let (facts, mut kept) = match out {
+            sound_test::Outcome::Sound(m) => {
+                let f = SoundFacts {
+                    sounds: true,
+                    low: m.low as i64,
+                    high: m.high as i64,
+                    attack_ms: m.held.attack_ms,
+                    sustains: m.held.sustains,
+                    tone: m.held.tone,
+                    load_ms: m.load_ms,
+                    fingerprint: m.held.fingerprint,
+                    mean_hz: m.held.mean_hz,
+                    decay_ms: m.held.decay_ms,
+                    noise: m.held.noise,
+                    pitch: m.pitch.kind.to_string(),
+                    off_semis: m.pitch.off_semis,
+                    off_cents: m.pitch.off_cents,
+                    not_loaded: false,
+                };
+                let v = facts_json(&f);
+                (f, v)
+            }
+            sound_test::Outcome::Broken => {
+                let v = facts_json(&silent);
+                (silent, v)
+            }
+            sound_test::Outcome::NotLoaded if n >= MAX_TRIES => {
+                let mut v = facts_json(&silent);
+                v["tries"] = n.into();
+                (silent, v)
+            }
+            sound_test::Outcome::NotLoaded => (not_loaded(), serde_json::json!({ "test": TEST, "not_loaded": n })),
+        };
+        change_checks(|all| {
+            for k in [Some(by_state), named].into_iter().flatten() {
+                // a load time a render measured stays until a test has its own
+                if let (true, Some(old)) = (facts.not_loaded, all.get(&k)) {
+                    for field in ["load_ms", "probed"] {
+                        if !old[field].is_null() {
+                            kept[field] = old[field].clone();
+                        }
+                    }
+                }
+                all.insert(k, kept.clone());
+            }
+        });
+        Ok(facts)
     }
 
-    fn checked(e: &PluginEntry, state: &[u8], also: Option<String>) -> Result<music_model::seams::SoundFacts, String> {
-        let key = state_key(e, state);
-        if let Some(f) = cached_check(&key) {
-            return Ok(f);
-        }
-        let f = measure(e, state)?;
-        write_check(&[key].into_iter().chain(also).collect::<Vec<_>>(), &f);
-        Ok(f)
+    /// The facts about a sound, tested now when none are kept. A sound that didn't load in time
+    /// comes back as not loaded (`SoundFacts::not_loaded`) and is not tested again here.
+    pub fn check_sound(id: &str, preset: Option<&str>) -> Result<SoundFacts, String> {
+        sound(id, preset, When::Search)
     }
 
-    /// The result for this sound is in the kept results.
-    pub fn sound_checked(id: &str, preset: Option<&str>) -> bool {
-        let Ok(e) = entry(id) else { return false };
+    /// `check_sound`, but a sound that didn't load in time is tested again, with a longer wait.
+    /// After `MAX_TRIES` tests without a sound it is kept as silent.
+    pub fn check_sound_again(id: &str, preset: Option<&str>) -> Result<SoundFacts, String> {
+        sound(id, preset, When::Background)
+    }
+
+    /// Test the sound now and keep the new result in place of the old one.
+    pub fn test_sound(id: &str, preset: Option<&str>) -> Result<SoundFacts, String> {
+        sound(id, preset, When::Now)
+    }
+
+    /// The kept facts about this sound, if this test made them. Tests nothing.
+    pub fn kept_sound(id: &str, preset: Option<&str>) -> Option<SoundFacts> {
+        let e = entry(id).ok()?;
         let key = match preset {
-            Some(name) => format!("{}|{}|preset:{name}", e.id, e.version),
+            Some(name) => preset_key(&e, name),
             None => state_key(&e, &[]),
         };
-        cached_check(&key).is_some()
+        match kept_in(&read_checks(), &key) {
+            Kept::Facts(f) => Some(f),
+            _ => None,
+        }
     }
 
     /// The kept results for these sounds, with one read of the file. Nothing is played.
-    pub fn kept_sounds(sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
+    pub fn kept_sounds(sounds: &[(String, Option<String>)]) -> Vec<Option<SoundFacts>> {
         let all = read_checks();
         let mut entries: HashMap<&str, Option<PluginEntry>> = HashMap::new();
         sounds
@@ -826,28 +1011,53 @@ mod imp {
             .map(|(id, preset)| {
                 let e = entries.entry(id.as_str()).or_insert_with(|| entry(id).ok()).as_ref()?;
                 let key = match preset {
-                    Some(name) => format!("{}|{}|preset:{name}", e.id, e.version),
+                    Some(name) => preset_key(e, name),
                     None => state_key(e, &[]),
                 };
-                check_in(&all, &key)
+                match kept_in(&all, &key) {
+                    Kept::Facts(f) => Some(f),
+                    _ => None,
+                }
             })
             .collect()
     }
 
-    pub fn check_sound(id: &str, preset: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
+    /// Drop the kept results of every sound of the plugin, so they are tested again. The number
+    /// of sounds that had one.
+    pub fn forget_sounds(id: &str) -> Result<usize, String> {
         let e = entry(id)?;
-        let Some(name) = preset else { return checked(&e, &[], None) };
-        let key = format!("{}|{}|preset:{name}", e.id, e.version);
-        if let Some(f) = cached_check(&key) {
-            return Ok(f);
-        }
-        checked(&e, &preset_state(id, name)?, Some(key))
+        let (own, default) = (format!("{}|", e.id), state_key(&e, &[]));
+        Ok(change_checks(|all| {
+            let n = all.keys().filter(|k| k.starts_with(&own) && (k.contains("|preset:") || **k == default)).count();
+            all.retain(|k, _| !k.starts_with(&own));
+            n
+        })
+        .unwrap_or(0))
     }
 
     /// How long a render waits for this plugin to load its sound: renders don't wait on their
-    /// own, and a plugin still loading plays silence.
+    /// own, and a plugin still loading plays silence. The time is the kept one for this state.
+    /// With none kept, a second copy of the plugin plays notes until one sounds, which is the
+    /// wait itself and no more: the render runs no sound test.
     fn load_wait(e: &PluginEntry, state: &[u8]) -> std::time::Duration {
-        let measured = checked(e, state, None).map(|f| f.load_ms).unwrap_or(0);
+        let key = state_key(e, state);
+        let all = read_checks();
+        let known = all.get(&key).and_then(|v| {
+            let silent = v["test"].as_u64() == Some(TEST) && v["sounds"].as_bool() == Some(false) && v["not_loaded"].is_null();
+            // a silent result of the test before this one may be wrong, so its load time is not used
+            if silent { Some(0) } else if v["sounds"].as_bool() == Some(true) || v["probed"].as_bool() == Some(true) { v["load_ms"].as_u64() } else { None }
+        });
+        let measured = known.unwrap_or_else(|| {
+            let opt = sound_test::Options::new(load_limit(e, &all, 1));
+            let Ok(first) = hosted(e, state).and_then(|mut h| sound_test::first_sound(&mut h, &opt)) else { return 0 };
+            let ms = first.map(|f| f.load_ms).unwrap_or(0);
+            change_checks(|all| {
+                let v = all.entry(key).or_insert_with(|| serde_json::json!({}));
+                v["load_ms"] = ms.into();
+                v["probed"] = true.into();
+            });
+            ms
+        });
         let margin = if measured > 0 { measured + 500 } else { 0 };
         std::time::Duration::from_millis(margin.max(if e.name == "sfizz" { SFIZZ_LOAD_MS } else { 0 }))
     }
@@ -905,8 +1115,9 @@ mod imp {
             .collect())
     }
 
-    /// sfizz with the named instrument loaded, as a preset's state.
-    fn sfizz_preset(e: &PluginEntry, name: &str) -> Result<Vec<u8>, String> {
+    /// sfizz with the named instrument loaded, as a preset's state, and the instrument's
+    /// catalogue entry when it has one.
+    fn sfizz_preset(e: &PluginEntry, name: &str) -> Result<(Vec<u8>, Option<serde_json::Value>), String> {
         let all = sfz_instruments()?;
         let Some(hit) = all.iter().find(|x| x.name.eq_ignore_ascii_case(name)) else {
             let lo = name.to_lowercase();
@@ -922,7 +1133,7 @@ mod imp {
         };
         let (_dev, handle) = PluginDevice::launch(host(), e.plugin_ref(), DeviceOptions::offline()).map_err(|x| format!("{}: failed to load: {x}", e.name))?;
         let state = handle.save_state().map_err(|x| format!("{}: {x}", e.name))?;
-        crate::edits::catalogue::sfizz_state_with(&state, &sfz)
+        Ok((crate::edits::catalogue::sfizz_state_with(&state, &sfz)?, hit.spec.clone()))
     }
 
     pub fn presets(id: &str) -> Result<Vec<(String, PathBuf)>, String> {
@@ -960,7 +1171,7 @@ mod imp {
     pub fn preset_state(id: &str, name: &str) -> Result<Vec<u8>, String> {
         let e = entry(id)?;
         if is_sfizz(&e) {
-            return sfizz_preset(&e, name);
+            return Ok(sfizz_preset(&e, name)?.0);
         }
         let library = spitfire_sounds(&e);
         let (sounds, patches) = &*library;
@@ -1235,8 +1446,17 @@ mod imp {
     pub fn check_sound(_: &str, _: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
         Err(NO.into())
     }
-    pub fn sound_checked(_: &str, _: Option<&str>) -> bool {
-        false
+    pub fn check_sound_again(_: &str, _: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
+        Err(NO.into())
+    }
+    pub fn test_sound(_: &str, _: Option<&str>) -> Result<music_model::seams::SoundFacts, String> {
+        Err(NO.into())
+    }
+    pub fn kept_sound(_: &str, _: Option<&str>) -> Option<music_model::seams::SoundFacts> {
+        None
+    }
+    pub fn forget_sounds(_: &str) -> Result<usize, String> {
+        Err(NO.into())
     }
     pub fn kept_sounds(sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
         sounds.iter().map(|_| None).collect()

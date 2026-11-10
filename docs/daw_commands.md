@@ -533,6 +533,7 @@ loads it. Replace `<track>` with the track's name:
 | `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
 | `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
 | `plugins "<name>" presets` | Every preset the search can see for a plugin. |
+| `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
 
 - Use a plugin or sampled instrument when one fits.
 - Use a built-in instrument only when nothing else fits, and say why in `done`.
@@ -551,6 +552,11 @@ loads it. Replace `<track>` with the track's name:
   the user to choose a sound. Write notes inside the range it plays.
 - The rows shown are one page of what fits, not all of it and not a ranking of taste. If none of
   them is the sound you described, look at the next page or say it another way before you settle.
+- A preset that made no sound in the test says so when you load it: `this preset made no sound in
+  the sound test`. Choose another sound, or run `plugins "<name>" test "<preset>"` to test it again.
+  The test also shows the pitch against the key, such as `pitch 12 semitones below the key`,
+  `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or a
+  sequence). When a sound is whole octaves off the key, write its notes that much higher or lower.
 
 ### Choosing a sample
 

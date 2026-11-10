@@ -8,13 +8,18 @@
 //!   skipped, so a run after a restart carries on where the last one stopped. It waits while
 //!   `busy` says the editor is playing, recording or running an agent turn, and one plugin that
 //!   fails does not stop the others.
+//! - A sound that didn't load in time is not a result: it stays untested and a later run tests
+//!   it again with a longer wait (`Plugins::check_sound_again`), a few times at most. When three
+//!   sounds of one plugin in a row don't load, the rest of its sounds wait until the other
+//!   plugins are done.
 //! - `SoundPrep` runs it on a worker thread at below-normal priority. It starts when the plugin
-//!   list is known and again after a plugin scan, and it stops when the app quits. It opens no
-//!   window: the plugins run in the plugin host process.
+//!   list is known, again after a plugin scan and when kept results are dropped
+//!   (`plugins "<name>" test`), and every few minutes while sounds wait to be tested again. It
+//!   stops when the app quits. It opens no window: the plugins run in the plugin host process.
 //!
 //! `MUSIC_EDITOR_MUTE=1` turns it off, so test runs don't start it.
 
-use crossbeam_channel::{unbounded, Receiver, Sender};
+use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError, Sender};
 use music_model::seams::{make_plugins, Plugins};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -25,8 +30,15 @@ use std::time::Duration;
 /// How many sounds of one plugin in a row may fail before the rest of its sounds are left.
 const MAX_FAILS_IN_A_ROW: usize = 3;
 
+/// How many sounds of one plugin in a row may not load in time before the rest of its sounds
+/// wait for the end of the run.
+const MAX_NOT_LOADED_IN_A_ROW: usize = 3;
+
 /// How often a paused run looks again.
 pub const PAUSE_POLL: Duration = Duration::from_secs(2);
+
+/// How long after a run the sounds that didn't load in time are tested again.
+pub const RETRY_AFTER: Duration = Duration::from_secs(300);
 
 /// One sound to test: a plugin's default sound (`preset` None), one of its presets, or a
 /// sampled instrument (the sampler plugin with the instrument as the preset).
@@ -45,6 +57,9 @@ pub struct Outcome {
     pub cached: usize,
     /// Sounds that failed to load or crashed, and sounds left because their plugin kept failing.
     pub failed: usize,
+    /// Sounds that didn't load in time, and sounds left for the next run because their plugin's
+    /// sounds kept not loading. They are not tested yet.
+    pub waiting: usize,
     /// The run was stopped before the last sound.
     pub stopped: bool,
 }
@@ -81,44 +96,66 @@ pub fn plan(plugins: &mut dyn Plugins) -> Vec<Sound> {
 pub fn run(plugins: &mut dyn Plugins, busy: &dyn Fn() -> bool, stop: &AtomicBool, poll: Duration) -> Outcome {
     let mut out = Outcome::default();
     let mut fails: HashMap<String, usize> = HashMap::new();
-    for sound in plan(plugins) {
-        if stop.load(Ordering::SeqCst) {
-            out.stopped = true;
-            return out;
-        }
-        if fails.get(&sound.plugin_id).copied().unwrap_or(0) >= MAX_FAILS_IN_A_ROW {
-            out.failed += 1;
-            continue;
-        }
-        // asked after any wait: a search may have kept the result meanwhile
-        while busy() {
+    let mut not_loaded: HashMap<String, usize> = HashMap::new();
+    // the sounds of the plugins whose sounds kept not loading: tried once more at the end
+    let mut later: Vec<Sound> = vec![];
+    let mut sounds = plan(plugins);
+    for last_pass in [false, true] {
+        for sound in std::mem::take(&mut sounds) {
             if stop.load(Ordering::SeqCst) {
                 out.stopped = true;
                 return out;
             }
-            std::thread::sleep(poll);
-        }
-        if stop.load(Ordering::SeqCst) {
-            out.stopped = true;
-            return out;
-        }
-        let preset = sound.preset.as_deref();
-        if plugins.sound_checked(&sound.plugin_id, preset) {
-            out.cached += 1;
-            continue;
-        }
-        match catch_unwind(AssertUnwindSafe(|| plugins.check_sound(&sound.plugin_id, preset))) {
-            Ok(Ok(Some(_))) => {
-                out.tested += 1;
-                fails.remove(&sound.plugin_id);
-            }
-            // this program can't test sounds
-            Ok(Ok(None)) => return out,
-            Ok(Err(_)) | Err(_) => {
+            if fails.get(&sound.plugin_id).copied().unwrap_or(0) >= MAX_FAILS_IN_A_ROW {
                 out.failed += 1;
-                *fails.entry(sound.plugin_id.clone()).or_default() += 1;
+                continue;
+            }
+            if not_loaded.get(&sound.plugin_id).copied().unwrap_or(0) >= MAX_NOT_LOADED_IN_A_ROW {
+                if last_pass {
+                    out.waiting += 1;
+                } else {
+                    later.push(sound);
+                }
+                continue;
+            }
+            // asked after any wait: a search may have kept the result meanwhile
+            while busy() {
+                if stop.load(Ordering::SeqCst) {
+                    out.stopped = true;
+                    return out;
+                }
+                std::thread::sleep(poll);
+            }
+            if stop.load(Ordering::SeqCst) {
+                out.stopped = true;
+                return out;
+            }
+            let preset = sound.preset.as_deref();
+            if plugins.sound_checked(&sound.plugin_id, preset) {
+                out.cached += 1;
+                continue;
+            }
+            match catch_unwind(AssertUnwindSafe(|| plugins.check_sound_again(&sound.plugin_id, preset))) {
+                Ok(Ok(Some(f))) => {
+                    fails.remove(&sound.plugin_id);
+                    if f.not_loaded {
+                        out.waiting += 1;
+                        *not_loaded.entry(sound.plugin_id.clone()).or_default() += 1;
+                    } else {
+                        out.tested += 1;
+                        not_loaded.remove(&sound.plugin_id);
+                    }
+                }
+                // this program can't test sounds
+                Ok(Ok(None)) => return out,
+                Ok(Err(_)) | Err(_) => {
+                    out.failed += 1;
+                    *fails.entry(sound.plugin_id.clone()).or_default() += 1;
+                }
             }
         }
+        sounds = std::mem::take(&mut later);
+        not_loaded.clear();
     }
     out
 }
@@ -145,23 +182,30 @@ impl SoundPrep {
         if muted() {
             return None;
         }
-        SoundPrep::start_with(busy, make_plugins, PAUSE_POLL)
+        let prep = SoundPrep::start_with(busy, make_plugins, PAUSE_POLL, RETRY_AFTER)?;
+        // kept results were dropped to have them tested again
+        let wake = prep.wake.clone();
+        songrender::plugins::when_sounds_forgotten(move || {
+            let _ = wake.send(());
+        });
+        Some(prep)
     }
 
-    /// `start`, with the plugin list and the poll time given, for tests.
-    pub fn start_with(busy: Arc<dyn Fn() -> bool + Send + Sync>, make: fn() -> Box<dyn Plugins>, poll: Duration) -> Option<SoundPrep> {
+    /// `start`, with the plugin list, the poll time and the time before sounds that didn't load
+    /// are tested again given, for tests.
+    pub fn start_with(busy: Arc<dyn Fn() -> bool + Send + Sync>, make: fn() -> Box<dyn Plugins>, poll: Duration, retry: Duration) -> Option<SoundPrep> {
         let stop = Arc::new(AtomicBool::new(false));
         let (wake, rx) = unbounded();
         let flag = stop.clone();
         std::thread::Builder::new()
             .name("sound-prep".into())
-            .spawn(move || work(rx, flag, busy, make, poll))
+            .spawn(move || work(rx, flag, busy, make, poll, retry))
             .ok()?;
         Some(SoundPrep { stop, wake })
     }
 
-    /// Run (again) when the plugin list is known or has changed. A run that is going on finishes
-    /// first, then the next one sees the new list.
+    /// Run (again) when the plugin list is known or has changed, or kept results were dropped. A
+    /// run that is going on finishes first, then the next one sees the new list.
     pub fn start_run(&self) {
         let _ = self.wake.send(());
     }
@@ -179,9 +223,18 @@ impl Drop for SoundPrep {
     }
 }
 
-fn work(rx: Receiver<()>, stop: Arc<AtomicBool>, busy: Arc<dyn Fn() -> bool + Send + Sync>, make: fn() -> Box<dyn Plugins>, poll: Duration) {
+fn work(rx: Receiver<()>, stop: Arc<AtomicBool>, busy: Arc<dyn Fn() -> bool + Send + Sync>, make: fn() -> Box<dyn Plugins>, poll: Duration, retry: Duration) {
     lower_priority();
-    while rx.recv().is_ok() {
+    // sounds wait to be tested again: the next run starts by itself after `retry`
+    let mut waiting = false;
+    loop {
+        if waiting {
+            if rx.recv_timeout(retry) == Err(RecvTimeoutError::Disconnected) {
+                return;
+            }
+        } else if rx.recv().is_err() {
+            return;
+        }
         if stop.load(Ordering::SeqCst) {
             return;
         }
@@ -189,7 +242,8 @@ fn work(rx: Receiver<()>, stop: Arc<AtomicBool>, busy: Arc<dyn Fn() -> bool + Se
         while rx.try_recv().is_ok() {}
         let mut plugins = make();
         let busy = busy.clone();
-        let _ = catch_unwind(AssertUnwindSafe(|| run(plugins.as_mut(), &*busy, &stop, poll)));
+        let out = catch_unwind(AssertUnwindSafe(|| run(plugins.as_mut(), &*busy, &stop, poll)));
+        waiting = matches!(out, Ok(o) if o.waiting > 0 && !o.stopped);
     }
 }
 
@@ -225,7 +279,8 @@ mod tests {
     }
 
     /// A plugin list that records what was tested. `kept` is the kept results, `fail` the
-    /// plugins whose tests fail, `panics` the ones that crash.
+    /// plugins whose tests fail, `panics` the ones that crash, `slow` how many tests of a sound
+    /// end without it having loaded, `asked` every test that was started.
     #[derive(Default)]
     struct Fake {
         list: Vec<PluginDesc>,
@@ -234,6 +289,8 @@ mod tests {
         kept: Vec<(String, Option<String>)>,
         fail: Vec<String>,
         panics: Vec<String>,
+        slow: HashMap<(String, Option<String>), usize>,
+        asked: Arc<Mutex<Vec<(String, Option<String>)>>>,
         tested: Arc<Mutex<Vec<(String, Option<String>)>>>,
         on_test: Option<Box<dyn FnMut()>>,
     }
@@ -268,6 +325,11 @@ mod tests {
                 return Err(SeamError::User("failed to load".into()));
             }
             let key = (id.to_string(), preset.map(String::from));
+            self.asked.lock().unwrap().push(key.clone());
+            if let Some(n) = self.slow.get_mut(&key).filter(|n| **n > 0) {
+                *n -= 1;
+                return Ok(Some(SoundFacts { not_loaded: true, ..Default::default() }));
+            }
             self.tested.lock().unwrap().push(key.clone());
             self.kept.push(key);
             Ok(Some(facts()))
@@ -303,11 +365,11 @@ mod tests {
         f.kept = vec![s("vst3:a", None), s("vst3:a", Some("Bass"))];
         let tested = f.tested.clone();
         let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
-        assert_eq!(out, Outcome { tested: 3, cached: 2, failed: 0, stopped: false });
+        assert_eq!(out, Outcome { tested: 3, cached: 2, failed: 0, waiting: 0, stopped: false });
         assert_eq!(*tested.lock().unwrap(), [s("vst3:a", Some("Pad")), s("vst3:b", None), s("vst3:sf", Some("Piano"))]);
         // the same again tests nothing: it resumes after a restart
         let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
-        assert_eq!(out, Outcome { tested: 0, cached: 5, failed: 0, stopped: false });
+        assert_eq!(out, Outcome { tested: 0, cached: 5, failed: 0, waiting: 0, stopped: false });
     }
 
     #[test]
@@ -331,6 +393,103 @@ mod tests {
         let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
         assert_eq!(out.failed, 11, "{out:?}");
         assert_eq!(out.tested, 2, "{out:?}");
+    }
+
+    #[test]
+    fn a_sound_that_did_not_load_waits_for_the_next_run() {
+        let mut f = fake();
+        f.slow.insert(s("vst3:a", Some("Pad")), 1);
+        let tested = f.tested.clone();
+        let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
+        // not a failure, and the plugin's other sounds are tested
+        assert_eq!(out, Outcome { tested: 4, cached: 0, failed: 0, waiting: 1, stopped: false });
+        assert_eq!(*tested.lock().unwrap(), [s("vst3:a", None), s("vst3:a", Some("Bass")), s("vst3:b", None), s("vst3:sf", Some("Piano"))]);
+        let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
+        assert_eq!(out, Outcome { tested: 1, cached: 4, failed: 0, waiting: 0, stopped: false });
+        assert_eq!(tested.lock().unwrap().last(), Some(&s("vst3:a", Some("Pad"))));
+    }
+
+    #[test]
+    fn a_plugin_whose_sounds_keep_not_loading_goes_last_and_is_not_given_up() {
+        let mut f = fake();
+        let presets: Vec<String> = (0..10).map(|i| format!("P{i}")).collect();
+        f.presets.insert("vst3:a".into(), presets.clone());
+        f.slow.insert(s("vst3:a", None), 99);
+        for p in &presets {
+            f.slow.insert(s("vst3:a", Some(p)), 99);
+        }
+        let asked = f.asked.clone();
+        let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
+        // three of Alpha, the other plugins, then three more of Alpha: its 11 sounds all wait
+        assert_eq!(out, Outcome { tested: 2, cached: 0, failed: 0, waiting: 11, stopped: false });
+        let want = [s("vst3:a", None), s("vst3:a", Some("P0")), s("vst3:a", Some("P1")), s("vst3:b", None), s("vst3:sf", Some("Piano")), s("vst3:a", Some("P2")), s("vst3:a", Some("P3")), s("vst3:a", Some("P4"))];
+        assert_eq!(*asked.lock().unwrap(), want);
+    }
+
+    #[test]
+    fn a_plugin_that_loads_by_the_end_of_the_run_gets_its_sounds_tested() {
+        let mut f = fake();
+        f.presets.insert("vst3:a".into(), (0..10).map(|i| format!("P{i}")).collect());
+        // the plugin is slow at first: its first three sounds don't load in time
+        for k in [s("vst3:a", None), s("vst3:a", Some("P0")), s("vst3:a", Some("P1"))] {
+            f.slow.insert(k, 1);
+        }
+        let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
+        assert_eq!(out, Outcome { tested: 10, cached: 0, failed: 0, waiting: 3, stopped: false });
+        let out = run(&mut f, &|| false, &AtomicBool::new(false), POLL);
+        assert_eq!(out, Outcome { tested: 3, cached: 10, failed: 0, waiting: 0, stopped: false });
+    }
+
+    #[test]
+    fn the_worker_tests_waiting_sounds_again_by_itself() {
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static KEPT: Mutex<Vec<(String, Option<String>)>> = Mutex::new(vec![]);
+        /// Keeps its results between runs; Alpha's "Pad" loads on its third test.
+        struct Slow(Fake);
+        impl Plugins for Slow {
+            fn list(&mut self) -> SR<Vec<PluginDesc>> {
+                self.0.list()
+            }
+            fn params(&mut self, id: &str) -> SR<Vec<PluginParamDesc>> {
+                self.0.params(id)
+            }
+            fn presets(&mut self, id: &str) -> SR<Vec<String>> {
+                self.0.presets(id)
+            }
+            fn preset_state(&mut self, id: &str, p: &str) -> SR<Vec<u8>> {
+                self.0.preset_state(id, p)
+            }
+            fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
+                self.0.sampled()
+            }
+            fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
+                KEPT.lock().unwrap().contains(&s(id, preset))
+            }
+            fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SR<Option<SoundFacts>> {
+                if (id, preset) == ("vst3:a", Some("Pad")) && RUNS.load(Ordering::SeqCst) < 3 {
+                    return Ok(Some(SoundFacts { not_loaded: true, ..Default::default() }));
+                }
+                KEPT.lock().unwrap().push(s(id, preset));
+                Ok(Some(facts()))
+            }
+        }
+        fn make() -> Box<dyn Plugins> {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            Box::new(Slow(fake()))
+        }
+        let prep = SoundPrep::start_with(Arc::new(|| false), make, POLL, Duration::from_millis(20)).unwrap();
+        prep.start_run();
+        let t0 = std::time::Instant::now();
+        while KEPT.lock().unwrap().len() < 5 && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // asked once: the second and third run started by themselves
+        assert_eq!(KEPT.lock().unwrap().len(), 5);
+        assert_eq!(RUNS.load(Ordering::SeqCst), 3);
+        // nothing waits any more: no further run
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(RUNS.load(Ordering::SeqCst), 3);
+        prep.stop();
     }
 
     #[test]
@@ -486,7 +645,7 @@ mod tests {
         }
         let busy_now = Arc::new(AtomicBool::new(true));
         let b = busy_now.clone();
-        let prep = SoundPrep::start_with(Arc::new(move || b.load(Ordering::SeqCst)), make, Duration::from_millis(5)).unwrap();
+        let prep = SoundPrep::start_with(Arc::new(move || b.load(Ordering::SeqCst)), make, Duration::from_millis(5), Duration::from_secs(3600)).unwrap();
         // nothing runs until it is asked
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(LISTS.load(Ordering::SeqCst), 0);
