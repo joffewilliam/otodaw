@@ -416,13 +416,84 @@ def test_search_order_is_fit_then_spread():
     bright = lib.find(type="clap", words="bright", limit=0, index=index)
     assert all(r["bright_pct"] >= 0.5 for r in bright) and len(bright) == 15
     scores = [r["score"] for r in bright]
-    assert scores == sorted(scores, reverse=True) and scores[0] == 1.33 and scores[-1] == 1.18
-    assert all(r["bright_pct"] >= 0.67 for r in bright if r["score"] == 1.33)
+    assert scores == sorted(scores, reverse=True) and scores[0] == 1.63 and scores[-1] == 1.48
+    assert all(r["bright_pct"] >= 0.67 for r in bright if r["score"] == 1.63)
     # a dark sample called bright fits partly, by its name
     rid, r = rec(99, "a_pack", 800, 0.02, 0.4, 0.01, 0.1, tags=("bright",))
     named = lib.find(type="clap", words="bright", limit=0, index={"samples": {**recs, rid: r}})
-    assert [x["score"] for x in named if x["id"] == rid] == [1.18]
+    assert [x["score"] for x in named if x["id"] == rid] == [1.48]
     assert named[0]["id"] != rid
+
+
+def shot(rid, ty, length=0.5, kind="one_shot", tags=()):
+    """An invented record with the fields `search` reads. Its type is read from the name."""
+    return {"id": rid, "name": rid.split("/")[-1].replace("_", " "), "pack": rid.split("/")[0], "kind": kind, "type": ty,
+            "type_source": "name", "length_s": length, "centroid_hz": 4000.0, "bright_pct": 0.5, "tail_s": 0.1,
+            "tags": list(tags), "m": {"attack_s": 0.01, "flatness": 0.2}, "ai_ok": True}
+
+
+def index_of(*recs):
+    return {"samples": {r["id"]: r for r in recs}}
+
+
+def scores_of(index, **kw):
+    return {r["id"]: r["score"] for r in lib.find(limit=0, index=index, **kw)}
+
+
+def test_search_a_sample_named_for_the_asked_type_fits_better():
+    index = index_of(shot("kit/clap_a", "clap"), shot("kit/Claps03", "clap"), shot("kit/snap_a", "clap"),
+                     shot("foley/umbrella_fold_snap", "clap"), shot("kit/hat01", "hat_closed"), shot("kit/hh_tight", "hat_closed"),
+                     shot("kit/kick_1", "kick"), shot("kit/bd_1", "kick"), shot("ui/keypad_press", "pad"),
+                     shot("synth/warm_pad", "pad"), shot("basses/reese", "bass"))
+    # the clap called clap comes before the clap that is only called snap
+    assert scores_of(index, type="clap") == {"kit/clap_a": 1.33, "kit/Claps03": 1.33, "kit/snap_a": 1.03, "foley/umbrella_fold_snap": 1.03}
+    assert [r["id"] for r in lib.find(type="clap", index=index)][2:] == ["foley/umbrella_fold_snap", "kit/snap_a"]
+    assert scores_of(index, type="claps") == scores_of(index, type="clap")
+    # an alias: the word that was typed counts, and so does a word of the sample's own type
+    assert scores_of(index, type="hats") == {"kit/hat01": 1.33, "kit/hh_tight": 1.03}
+    assert scores_of(index, type="drums") == {"kit/clap_a": 1.33, "kit/Claps03": 1.33, "kit/snap_a": 1.03, "foley/umbrella_fold_snap": 1.03,
+                                               "kit/hat01": 1.33, "kit/hh_tight": 1.03, "kit/kick_1": 1.33, "kit/bd_1": 1.03}
+    # a whole word, not a part of one; a folder name counts
+    assert scores_of(index, type="pad") == {"synth/warm_pad": 1.33, "ui/keypad_press": 1.03}
+    assert scores_of(index, type="bass") == {"basses/reese": 1.33}
+    # with a name word, the type is one of two things to be named for
+    index = index_of(shot("kit/clap_a", "clap", tags=["dirty"]), shot("kit/snap_dirty", "clap", tags=["dirty"]), shot("kit/clap_dirty_b", "clap"))
+    assert scores_of(index, type="clap", words="dirty") == {"kit/clap_a": 1.33, "kit/snap_dirty": 1.18, "kit/clap_dirty_b": 1.18}
+    # no type asked: nothing changes
+    assert scores_of(index, words="dirty") == {"kit/clap_a": 1.33, "kit/snap_dirty": 1.33, "kit/clap_dirty_b": 1.03}
+    assert lib.typed_types("Claps, open-hat 808s") == ["clap", "open", "hat", "808"]
+    assert [lib.singular(w) for w in ("basses", "bass", "crashes", "fx", "keys", "hats")] == ["bass", "bass", "crash", "fx", "key", "hat"]
+
+
+def test_search_a_sample_far_longer_than_usual_for_its_type_fits_less():
+    claps = [shot(f"kit/clap_{i}", "clap", n) for i, n in enumerate((0.4, 0.5, 0.5, 0.6, 0.7))]
+    long_clap, far_clap = shot("foley/clap_of_hands", "clap", 4.0), shot("field/thunder_clap", "clap", 30.0)
+    index = index_of(*claps, long_clap, far_clap)
+    # the middle length is 0.6 s: over 6 times it a sample loses a little, over 12 times a lot
+    assert lib.usual_lengths(index, {"clap"}) == {("clap", "one_shot"): 0.6}
+    got = scores_of(index, type="clap")
+    assert got["foley/clap_of_hands"] == 1.18 and got["field/thunder_clap"] == 0.88
+    # the samples of a usual length still fit equally
+    assert [got[r["id"]] for r in claps] == [1.33] * 5
+    assert [r["id"] for r in lib.find(type="clap", index=index)][5:] == ["foley/clap_of_hands", "field/thunder_clap"]
+    # a search that says something about length is taken at its word
+    assert scores_of(index, type="clap", length_min=1.0) == {"foley/clap_of_hands": 1.33, "field/thunder_clap": 1.33}
+    assert scores_of(index, type="clap", length_max=60.0)["field/thunder_clap"] == 1.33
+    assert scores_of(index, type="clap", words="long") == {"foley/clap_of_hands": 1.63, "field/thunder_clap": 1.63}
+    assert scores_of(index, type="clap", words="short") == {r["id"]: 1.48 for r in claps}
+    # another describing word leaves the rule on
+    assert scores_of(index, type="clap", words="punchy")["field/thunder_clap"] == 1.18
+    # no type asked: length isn't judged
+    assert scores_of(index, words="clap")["field/thunder_clap"] == 1.0 + 0.03
+    # too few samples of a type to say what is usual
+    few = index_of(*claps[:3], far_clap)
+    assert lib.usual_lengths(few, {"clap"}) == {} and scores_of(few, type="clap")["field/thunder_clap"] == 1.33
+    # a type that is long by nature is judged by its own lengths, and a loop by the loops
+    pads = [shot(f"synth/pad_{i}", "pad", n) for i, n in enumerate((20.0, 30.0, 40.0, 50.0, 100.0, 230.0))]
+    assert set(scores_of(index_of(*pads), type="pad").values()) == {1.33}
+    subs = [shot(f"kit/808_{i}", "808", 1.0) for i in range(5)] + [shot(f"kit/808_loop_{i}", "808", 14.0, kind="loop") for i in range(5)]
+    assert lib.usual_lengths(index_of(*subs), {"808"}) == {("808", "one_shot"): 1.0, ("808", "loop"): 14.0}
+    assert set(scores_of(index_of(*subs), type="808").values()) == {1.33}
 
 
 def test_incremental():

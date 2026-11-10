@@ -937,6 +937,65 @@ ASK_RULES = {
 # A type read from the file name is a little surer than one from a folder, the pack or a guess.
 TYPE_SOURCE_BONUS = {"name": 0.03, "folder": 0.02, "pack": 0.01, "catalogue": 0.02}
 KEY_FROM_NAME_BONUS = 0.02          # when a key is asked: a key written in the name is surer than a measured one
+# When a type is asked and nothing in the search is about length: a sample far longer than is
+# usual for its type fits less. Over LONG_TIMES the middle length of the samples of its type and
+# kind it loses LONG_LESS, over FAR_TIMES it loses FAR_LESS. A type and kind with fewer than
+# USUAL_LENGTH_MIN samples is not judged.
+LONG_TIMES, FAR_TIMES = 6.0, 12.0
+LONG_LESS, FAR_LESS = 0.15, 0.45
+USUAL_LENGTH_MIN = 5
+
+
+def singular(w):
+    """`claps` -> `clap`, `808s` -> `808`, `basses` -> `bass`; `bass` and short words stay."""
+    if len(w) > 4 and w.endswith(("sses", "shes", "ches", "xes")):
+        return w[:-2]
+    return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+
+def typed_types(t):
+    """The words of a type argument as they were typed, each without its plural ending:
+    `claps, open-hat` -> clap, open, hat."""
+    if t is None:
+        return []
+    items = t if isinstance(t, (list, tuple, set)) else re.split(r"[,\s]+", str(t))
+    return [singular(p) for x in items for p in re.split(r"[_\-\s]+", x.strip().lower()) if p]
+
+
+def named_for_type(rec, typed):
+    """The sample's own id or name says the type that was asked: one of its words is a type word
+    of the search, or a word of the sample's own type. A clap that is only called `snap` got its
+    type from another word, so it doesn't. Words are runs of letters or of digits (`Kick01` is
+    `kick` and `01`), each without its plural ending."""
+    words = {singular(w) for w in re.findall(r"[a-z]+|[0-9]+", rec["id"].lower() + " " + rec["name"].lower())}
+    if any(w in words for w in typed):
+        return True
+    return any(singular(p) in words for p in str(rec.get("type") or "").split("_") if p)
+
+
+def usual_lengths(data, types):
+    """{(type, kind): the middle length in seconds} of the samples of these types in the whole
+    index. A type and kind with too few samples to judge by is left out."""
+    by = {}
+    for rec in data["samples"].values():
+        if rec["kind"] != "instrument" and rec["type"] in types:
+            by.setdefault((rec["type"], rec["kind"]), []).append(measured(rec, "length_s") or 0.0)
+    out = {}
+    for k, v in by.items():
+        if len(v) >= USUAL_LENGTH_MIN:
+            v.sort()
+            n = len(v)
+            out[k] = v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+    return out
+
+
+def length_level(rec, usual):
+    """0: a usual length for its type, 1: long, 2: far too long."""
+    med = usual.get((rec["type"], rec["kind"]))
+    if not med or med <= 0:
+        return 0
+    ln = measured(rec, "length_s") or 0.0
+    return 2 if ln > FAR_TIMES * med else 1 if ln > LONG_TIMES * med else 0
 
 
 def read_words(words):
@@ -1069,10 +1128,13 @@ def search(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None,
             returned in "unused"
     limit   rows of a page (0: all); page   the page, from 1
 
-    The order: the best fit first (key, tempo, the described sound, words that are tags). Rows that
-    fit equally are spread, so the packs take turns and so do dark and bright, short and long
-    samples. The same search always gives the same order. Libraries marked ai_ok=false in
-    assets.lock.json are left out unless `pack` names them."""
+    The order: the best fit first (key, tempo, the described sound, words that are tags). When a
+    type is asked, a sample whose own name says the type fits better than one that got the type
+    from another word, and a sample far longer than is usual for its type fits less (not when the
+    search has a length filter or a length word). Rows that fit equally are spread, so the packs
+    take turns and so do dark and bright, short and long samples. The same search always gives the
+    same order. Libraries marked ai_ok=false in assets.lock.json are left out unless `pack` names
+    them."""
     data = index or _index()
     types = resolve_types(type)
     kind = KIND_WORDS.get(str(kind).lower(), kind) if kind else None
@@ -1080,6 +1142,10 @@ def search(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None,
     br = parse_bpm_query(bpm)
     wl = [w.lower() for w in (words.split() if isinstance(words, str) else (words or []))]
     terms = read_words(wl)
+    typed = typed_types(type) if types is not None else []
+    about_length = (length_max is not None or length_min is not None
+                    or any(t[0] == "ask" and ASK_RULES[t[2]][0] == "length_s" for t in terms))
+    usual = usual_lengths(data, types) if types is not None and not about_length else {}
     base = []
     for rec in data["samples"].values():
         if kind and rec["kind"] != kind:
@@ -1143,10 +1209,18 @@ def search(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None,
             score += TYPE_SOURCE_BONUS.get(rec.get("type_source"), 0.0)
             if q and rec.get("key_source") in ("name", "folder"):
                 score += KEY_FROM_NAME_BONUS
-            if names:
-                score += 0.3 * sum(1 for w in names if w in rec["tags"]) / len(names)
+            # the words that are its tags, and the asked type when its own name says it
+            n_named = len(names) + (1 if types is not None else 0)
+            if n_named:
+                hits = sum(1 for w in names if w in rec["tags"])
+                if types is not None and named_for_type(rec, typed):
+                    hits += 1
+                score += 0.3 * hits / n_named
             if levels:
                 score += 0.3 * sum(levels) / len(levels)
+            far = length_level(rec, usual)
+            if far:
+                score -= FAR_LESS if far == 2 else LONG_LESS
             r = dict(rec)
             r.pop("m", None)
             r.update({"attack_s": measured(rec, "attack_s"), "score": round(score, 3), "tune": tune, "note": ", ".join(notes)})
