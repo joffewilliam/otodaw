@@ -3,10 +3,16 @@
 // the finished song playing, and the end card with the name.
 import { BAR, BEAT, E, W, H, Timeline, card, clamp, el, flashes, footage, fx, hash, lerp, level, play, prog, text } from "../engine.js";
 
-export const FIRST_BAR = 21, SONG0 = (FIRST_BAR - 1) * BAR, LENGTH = 12 * BAR;
+/// The bars a scene covers. The tests cover 21 to 32; the full cut calls setSpan(1, 32).
+export let FIRST_BAR = 21, SONG0 = (FIRST_BAR - 1) * BAR, LENGTH = 12 * BAR;
 /// Scene seconds at a bar and beat of the song.
 export const at = (bar, beat = 1) => (bar - FIRST_BAR) * BAR + (beat - 1) * BEAT;
-export const BREAK = at(24, 4), DROP = at(25), HIT = at(29), END = at(31);
+/// The silent beat, the drop, the second impact and the final hit, in scene seconds.
+export let BREAK = at(24, 4), DROP = at(25), HIT = at(29), END = at(31);
+export function setSpan(first, bars) {
+  FIRST_BAR = first; SONG0 = (first - 1) * BAR; LENGTH = bars * BAR;
+  BREAK = at(24, 4); DROP = at(25); HIT = at(29); END = at(31);
+}
 
 /// The parts of the app's window in each take, as fractions [x0, y0, x1, y1].
 export const PANEL = [0, 0.103, 0.778, 0.785];      // piano roll, browser (close-up takes)
@@ -106,22 +112,40 @@ export function stars(parent, n = 320) {
 /// The frame-wide effects for scene time t. Nothing here is random from frame to frame, so text
 /// stays steady: the frame bumps on each beat of the drop, the camera is knocked on the three big
 /// hits, `hits` ([time, strength, decay]) flash, and nothing moves in the silent beat.
-/// o.build is how far (pixels) the frame sways by the end of the build.
+/// o.build is how far (pixels) the frame sways by the end of the build; o.sway(t) gives the
+/// sway in pixels instead, for a scene that wants it elsewhere.
 export function musicFx(t, frame, hits, o = {}) {
   const quiet = t >= BREAK && t < DROP, drop = t >= DROP && t < END;
   const fl = flashes(t, hits);
   const rise = t < BREAK ? prog(t, 0, BREAK) : 0;
   const beat = drop ? Math.exp(-(((t - DROP) % BEAT) / 0.09)) : 0;
-  const knock = flashes(t, [[DROP, 10, 0.14], [HIT, 10, 0.14], [END, 14, 0.18]]) + rise * rise * (o.build ?? 0);
+  const sway = o.sway ? o.sway(t) : rise * rise * (o.build ?? 0);
+  const knock = flashes(t, [[DROP, 10, 0.14], [HIT, 10, 0.14], [END, 14, 0.18]]) + sway;
   const TAU = Math.PI * 2;
   fx(frame, {
     move: quiet ? [0, 0] : [knock * (0.6 * Math.sin(t * 13.7 * TAU) + 0.4 * Math.sin(t * 8.3 * TAU + 1)), knock * (0.6 * Math.sin(t * 11.9 * TAU + 2) + 0.4 * Math.sin(t * 6.1 * TAU + 0.5))],
     zoom: 1 + 0.008 * beat + knock * 0.0006,
-    flash: fl,
-    split: quiet ? 0 : fl * 16 + beat * 1.5 + rise * (o.build ? 2 : 0),
-    bloom: quiet ? 0.4 : 0.5 + fl * 0.7 + beat * 0.1,
+    flash: 0,   // no white frames: hits show as colour fringe, glow, rings and wipes
+    split: quiet ? 0 : fl * 10 + beat * 1.5 + sway * 0.3,
+    bloom: quiet ? 0.4 : 0.5 + fl * 0.3 + beat * 0.1,
     grainAmount: 0.09,
   });
+}
+
+/// A ring of light that spreads from (x, y) at time t0, like a shock wave.
+export function ring(tl, parent, t0, o = {}) {
+  const r = el("div", "", parent, { position: "absolute", left: `${(o.x ?? W / 2) - 200}px`, top: `${(o.y ?? H / 2) - 200}px`, width: "400px", height: "400px", boxSizing: "border-box", borderRadius: "50%",
+    border: `5px solid ${o.color ?? "rgba(215,232,255,0.95)"}`, boxShadow: `0 0 50px 8px ${o.glow ?? "rgba(120,170,255,0.7)"}, inset 0 0 50px 8px ${o.glow ?? "rgba(120,170,255,0.7)"}` });
+  const d = o.dur ?? 0.75;
+  tl.add(t0, t0 + d, r, (u) => { const p = u / d; r.style.transform = `scale(${lerp(0.15, o.size ?? 6.5, E.out3(p))})`; r.style.opacity = (1 - p) ** 1.6; r.style.borderWidth = `${lerp(7, 1, p)}px`; });
+}
+
+/// A streak of light across the frame at height y at time t0, like a lens flare on a hit.
+export function streak(tl, parent, t0, o = {}) {
+  const s = el("div", "", parent, { position: "absolute", left: 0, top: `${(o.y ?? H / 2) - 5}px`, width: "100%", height: "10px", filter: "blur(2px)",
+    background: `linear-gradient(90deg, rgba(0,0,0,0) 0%, ${o.color ?? "rgba(140,185,255,0.7)"} 30%, #fff 50%, ${o.color ?? "rgba(140,185,255,0.7)"} 70%, rgba(0,0,0,0) 100%)` });
+  const d = o.dur ?? 0.55;
+  tl.add(t0, t0 + d, s, (u) => { const p = u / d; s.style.transform = `scale(${lerp(0.15, 1.5, E.out5(p))}, ${lerp(1.6, 0.15, E.out3(p))})`; s.style.opacity = (1 - p) ** 1.3; });
 }
 
 /// The finished song playing in the app, in time with the music, from a to b. The mixer stands

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>otodaw trailer</title>
+<style>
+  body { margin: 0; padding: 24px 28px 60px; background: #111317; color: #d8dbe2; font: 15px/1.5 "Segoe UI", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  video { display: block; width: 100%; max-width: 1600px; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { font: inherit; color: #fff; background: #2a2f39; border: 2px solid transparent; border-radius: 4px; padding: 8px 18px; cursor: pointer; }
+  button.on { background: #4f8cff; }
+  textarea { width: 100%; max-width: 900px; height: 110px; background: #171a20; color: inherit; border: 1px solid #2a2f39; border-radius: 4px; font: inherit; padding: 8px; box-sizing: border-box; }
+  #saved { color: #9aa1ad; margin-left: 10px; }
+</style>
+</head>
+<body>
+<h1>otodaw trailer, 60 seconds</h1>
+<video id="v" controls preload="metadata"></video>
+
+<h2>Loudness from the drop (0:45) to the end</h2>
+<div class="row" id="opts"></div>
+
+<h2>Notes</h2>
+<textarea id="notes"></textarea><span id="saved"></span>
+
+<script>
+const OPTS = [["0", "As rendered", "otodaw_1080.mp4"], ["-2", "2 dB quieter", "otodaw_1080_minus2.mp4"], ["-4", "4 dB quieter", "otodaw_1080_minus4.mp4"]];
+let picks = {};
+const v = document.getElementById("v"), box = document.getElementById("opts"), notes = document.getElementById("notes"), saved = document.getElementById("saved");
+const buttons = {};
+for (const [k, name] of OPTS) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { picks.ending = k; show(k); save(); };
+  box.append(b);
+  buttons[k] = b;
+}
+// Switch the file and keep the place and the play state, so the options compare at the same moment.
+function show(k) {
+  const file = (OPTS.find((o) => o[0] === k) || OPTS[0])[2];
+  for (const [id] of OPTS) buttons[id].classList.toggle("on", id === k);
+  if (v.getAttribute("src") === file) return;
+  const t = v.currentTime || 0, playing = !v.paused && !v.ended;
+  v.src = file;
+  v.addEventListener("loadedmetadata", () => { v.currentTime = t; if (playing) v.play(); }, { once: true });
+}
+async function save() {
+  picks.notes = notes.value;
+  const r = await fetch("/picks/trailer-cut", { method: "POST", body: JSON.stringify(picks) });
+  saved.textContent = r.ok ? "Saved" : "Not saved";
+}
+notes.addEventListener("input", () => { clearTimeout(notes.t); notes.t = setTimeout(save, 500); });
+fetch("/picks/trailer-cut").then((r) => r.json()).then((p) => { picks = p || {}; notes.value = picks.notes || ""; show(picks.ending || "0"); }).catch(() => show("0"));
+</script>
+</body>
+</html>
