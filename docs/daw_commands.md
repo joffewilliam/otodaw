@@ -47,11 +47,11 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `song [bpm=] [key=] [bars=] [genre=]` | `song bars=96` | Shows or changes the song. An empty value (`key=`) clears BPM or key; a song with clips keeps its BPM. If BPM or key is empty, set it when the song needs it. If the user set it by hand, work to it. |
 | `genre`, `genre show <id>`, `genre template`, `genre check <id>` | `genre show deep_house` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. |
 | `section <name> <bars> [key=] ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `key="E major"` gives a section its own key for the note clips that start in it; `section <name> key=<key>` or `key=none` sets or clears it on a section that exists. `section remove <name>`. |
-| `find <words> [key=] [bpm=] [length<] [loop] [n=]` | `find 808` | Lists library samples, best first, in the song key (`key=any` for all). `tune` is the semitones to the key. |
-| `favourite <library id> [off]` | `favourite sparky_808_eb` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
-| `tag add\|remove <library id> <word> ...` | `tag add sparky_808_eb punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. `daw-rs` only. |
+| `find <words> [key=] [bpm=] [length<] [attack<] [tail>] [bright=] [pack=] [loop] [n=] [page=]` | `find punchy kick` | Lists the library samples that fit, in the song key (`key=any` for all). Describe the sound; see "Choosing a sample". `tune` is the semitones to the key. |
+| `favourite <library id> [off]` | `favourite <id from find>` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
+| `tag add\|remove <library id> <word> ...` | `tag add <id from find> punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. `daw-rs` only. |
 | `audition <sample or id>` | `audition bass.3` | Measures a song sample after its edits and writes a WAV to listen to; or shows a library sample's tags. |
-| `sample <name> <id or file> [edits]` | `sample 808 sparky_808_eb tune D#1 fade out 20ms` | Adds or replaces a song sample. |
+| `sample <name> <id or file> [edits]` | `sample 808 <id from find> tune D#1 fade out 20ms` | Adds or replaces a song sample. |
 | `sample <name> + <edits>` | `sample 808 + drive 6dB` | Adds edits to the end. `sample <name> edits ...` replaces them. |
 | `sample <new> <song sample> [edits]` | `sample bass_lo bass pitch -12` | Copies a song sample with more edits. |
 | `sample <name> resample track\|group <name> <bars>` | `sample bassbus resample group bass 25-26 chop beats 1` | Renders a track or group (after its effects, before its fader) to a new sample. |
@@ -505,15 +505,28 @@ For an edit to an existing song, preserve its identity unless the user asks to c
 ### Choosing an instrument
 
 Choose each part's sound before you write its notes. The genre file's `[layers]` list the parts.
-Run `instruments <the part's role>` for each part, describing the sound it needs:
+Run `instruments` for each part. Name the instrument and describe the sound this part of this
+song needs:
 
 ```
-instruments warm electric piano
+instruments bright plucked lead
+instruments dark sub bass
+instruments warm electric piano with a slow attack
+instruments airy pad long tail
 ```
 
-It lists only what this computer has: plugins and their presets, sampled instruments, then the
-built-in instruments. Search rank is not an artistic recommendation. Each result is the command
-that loads it. Replace `<track>` with the track's name:
+The search compares the describing words with what a test note of each sound measured, not with
+the sounds' names. It reads bright, dark and warm; plucked and held; short and long; noisy and
+clean; a slow or fast attack; a long or short tail. So a different description lists different
+sounds, and the same instrument name alone lists the same ones every time.
+
+It lists only what this computer has: plugins and their presets, sampled instruments and the
+built-in instruments. Sounds that fit equally come in turn from each plugin and preset folder and
+from dark to bright, so the first rows are different sounds. Each list says how many fit
+(`Plugins, 1-10 of 44 that fit:`). When the rows shown miss the sound, run the last line's
+command for the next rows (`instruments lead page=2`) or describe the sound another way. A word
+that matched no name and no measurement is named at the end. Each result is the command that
+loads it. Replace `<track>` with the track's name:
 
 | Command | Does |
 |---|---|
@@ -533,9 +546,39 @@ that loads it. Replace `<track>` with the track's name:
 - Stay inside a sampled instrument's MIDI notes.
 - Every plugin and sampled result has been played with a test note, and silent ones are left out.
   The note after each result says how it sounds: dark, warm or bright; whether a held note
-  sustains or fades; how fast it starts; and the lowest and highest test notes that played. Pick
-  from these. You don't need the user to choose a sound. Write notes inside the range it plays.
-- For one-shot drums and loops, `find` searches the sample library.
+  sustains or fades; how fast it starts; the lowest and highest test notes that played; and when
+  its pitch isn't the written note. Choose by these and by what the part needs. You don't need
+  the user to choose a sound. Write notes inside the range it plays.
+- The rows shown are one page of what fits, not all of it and not a ranking of taste. If none of
+  them is the sound you described, look at the next page or say it another way before you settle.
+
+### Choosing a sample
+
+For one-shot drums and loops, `find` searches the sample library. Say the type and describe the
+sound the part needs:
+
+```
+find punchy kick
+find bright clap length<1
+find 808 long tail
+find dark snare attack<0.01
+find bass loop bpm=140-150
+```
+
+- A describing word is compared with what each sample measures, not with its name: bright, dark,
+  warm (how bright it is among samples of its type), short, long (its length), punchy, soft (its
+  attack), tight (its tail), noisy, clean, and the pairs slow or fast attack, long or short tail.
+  Any other word must be in the sample's name or tags.
+- The table has the measurements: `len`, `attack` (seconds to the loudest point), `tail` (seconds
+  the sound takes to fade), `peak` and `hz` (brightness). Filter by them with `length<2`,
+  `attack<0.02`, `tail>1`, `bright=bright` (or `dark`, `mid`, `2000-6000`), and by pack with
+  `pack=<part of a pack's name>`.
+- The first line says how many samples fit (`1-10 of 93 samples that fit:`). Samples that fit
+  equally come in turn from each pack and from dark to bright, short to long, so the first rows
+  are different sounds. `page=2` lists the next rows; the last line gives the command.
+- A word that fits no sample is left out and named under the table. Say it another way.
+- Choose by the measurements and by what the part needs. If none of the rows is the sound you
+  described, look at the next page or describe it another way before you settle.
 
 ### Built-in instruments
 
@@ -544,7 +587,7 @@ instrument instead of their samples (`docs/instruments.md`, "In songs").
 
 | Command | Does |
 |---|---|
-| `instruments <what the part needs>` | Finds what can play a part; see "Choosing an instrument". |
+| `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument". |
 | `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
@@ -805,8 +848,8 @@ ended.
   the range; a held word's strong syllable lands late by what the limit kept back. `fit=start`
   starts each clip on its step.
 
-`words find <word>` lists a word's takes, best first, with id, source, time, length, pitch and
-confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
+`words find <word>` lists a word's takes, the most confident first (clean edges count a little),
+with id, source, time, length, pitch and confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
 `words remove <source>` deletes a source.
 <!-- /word-bank -->
 
@@ -987,20 +1030,25 @@ To compare a step with and without its effect, use `fx vox bypass <n>` and `fx v
 
 ## Worked example: an 8-bar riddim drop
 
-This batch was run as written (song `guide_drop`, 34 commands, 7 seconds with the samples cached).
+This batch was run on one computer with ids its `find` listed (song `guide_drop`, 7 seconds with
+the samples cached). Each `<... id from find>` stands for one of those ids: put in an id from
+your own `find`, chosen for this song.
 
 ```
 new key="D# minor" bpm=140 bars=8
 section drop 1-8
 
 # find, then change the samples for the song
-find 808
-sample 808 sparky_808_eb tune D#1 fade out 20ms
+find 808 long tail
+sample 808 <808 id from find> tune D#1 fade out 20ms
 find bass loop bpm=140-150
-sample growl 3_150_asharp/chorus_saw_bass stretch 150 140 pitch -7 chop beats 1
-sample kick kick_56
-sample clap drums/clap_1
-sample hat casiotone_mt_70/hats
+sample growl <bass loop id from find> stretch 150 140 pitch -7 chop beats 1
+find punchy kick
+sample kick <kick id from find>
+find tight clap
+sample clap <clap id from find>
+find short bright hat
+sample hat <hat id from find>
 
 # tracks and buses: one bass sound on several tracks with different chains
 group drums vol=-3
@@ -1045,7 +1093,7 @@ measure
 - clip [84] on sub play 808 at +0.3 dBFS: lower their gain= or add normalize to 808
 ```
 
-Fix them, then measure again (also run as written):
+Fix them, then measure again (run the same way):
 
 ```
 sample 808 + normalize -1
@@ -1055,7 +1103,8 @@ audition growl.5                       # listen to a slice and read its pitch
 sample growl_up growl pitch -1         # shift the whole bass towards the key
 pattern growl_a 1-8 growl_up "0 - 1 2 | 0 - 3 ."
 pattern growl_a 8 growl_up "0 1 2 3 4 5 6 7"
-sample amb 3_150_asharp/chorus_verse_ambiance stretch 150 140 pitch -7
+find texture loop bpm=140-150            # a quiet layer under the drop
+sample amb <texture loop id from find> stretch 150 140 pitch -7
 track add texture
 clip texture 1-8 amb loop              # a 7th layer
 measure drop

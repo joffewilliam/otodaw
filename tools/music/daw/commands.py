@@ -811,7 +811,7 @@ def resolve_library_id(text: str):
 
 
 @command("audition", "audition <song sample[.slice] | library id>",
-         ["audition bass.3", "audition sparky_808_eb"],
+         ["audition bass.3", "audition <id from find>"],
          "Measure a song sample after its edits (length, slices, root note, peak, loudness) and write it to "
          "reports/daw/<song>/audition/ to listen; or show a library sample's tags.", mutates=False)
 def c_audition(s: Session, a):
@@ -940,8 +940,8 @@ def resolve_from(text: str, song_path: Path | None = None) -> str:
 
 @command("sample", ["sample <name> <library id | file> [edit ...]", "sample <name> + <edit ...>",
                     "sample <name> edits <edit ...>", "sample remove <name>", "sample [<name>]"],
-         ["sample 808 sparky_808_eb tune D#1 trim 0 2b fade out 30ms",
-          "sample bass chorus_saw_bass_150_b stretch 150 140 chop beats 0.5",
+         ["sample 808 <id from find> tune D#1 trim 0 2b fade out 30ms",
+          "sample bass <loop id from find> stretch 150 140 chop beats 0.5",
           "sample 808 + drive 6dB", "sample bass_lo bass pitch -12"],
          "Add or change a song sample: a library id (or a unique end of one), a file, or another song sample "
          "name (copies its source and edits). Edits run in order at render time: tune <note>, pitch <semis>, "

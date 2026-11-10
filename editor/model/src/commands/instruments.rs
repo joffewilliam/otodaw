@@ -1,4 +1,4 @@
-//! `instruments <what the part needs>`: what on this computer can play a part. It lists installed
+//! `instruments <the sound the part needs> [page=N]`: what on this computer can play a part. It lists installed
 //! plugins and their presets, sampled instruments and the built-in instruments, and only what the
 //! `Plugins` seam reports, so it works with whatever each user has installed.
 //!
@@ -736,8 +736,8 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let more = plugins.len() > want.page * PAGE_PLUGINS || sampled.len() > want.page * PAGE_SAMPLED || built_in.len() > want.page * PAGE_BUILT_IN;
     if more {
-        let asked: Vec<&str> = a.iter().map(String::as_str).filter(|x| !x.starts_with("page=")).collect();
-        out.push(format!("Next rows: instruments {} page={}", asked.join(" "), want.page + 1));
+        let asked: Vec<String> = a.iter().filter(|x| !x.starts_with("page=")).cloned().collect();
+        out.push(format!("Next rows: instruments {} page={}", super::join_tokens(&asked), want.page + 1));
     }
     if untested > 0 {
         out.push(format!("{untested} sounds aren't tested yet. Run the same search again for more."));
