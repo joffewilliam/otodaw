@@ -358,7 +358,7 @@ impl OutsideNotes {
         let more = if self.at.len() > 4 { format!(" and {} more", self.at.len() - 4) } else { String::new() };
         let clips = if self.at.len() == 1 { format!("the clip at bar {}", shown[0]) } else { format!("the clips at bars {}{more}", shown.join(", ")) };
         format!(
-            "notes outside the key: {}: {}: {} in {clips} {} not in {}; change them (roll {} {} ..., or clip set {} {} notes=), or keep them if they are meant",
+            "notes outside the key: {}: {}: {} in {clips} {} not in {}; change them (roll {} {} ..., or clip set {} {} notes=), for a key change set key= on the clip or its section and write the notes in that key, or keep them if they are meant",
             bars_text(self.bars[0], self.bars[1]),
             self.track,
             self.text,
@@ -684,7 +684,7 @@ mod tests {
         assert_eq!((o.at.clone(), o.bars), (vec![1, 5], [1, 6]));
         assert_eq!(
             o.line(),
-            "notes outside the key: bars 1-6: lead: E1 at 1:3, F#1 at 2:3 in the clips at bars 1, 5 are not in C minor; change them (roll lead 1 ..., or clip set lead 1 notes=), or keep them if they are meant"
+            "notes outside the key: bars 1-6: lead: E1 at 1:3, F#1 at 2:3 in the clips at bars 1, 5 are not in C minor; change them (roll lead 1 ..., or clip set lead 1 notes=), for a key change set key= on the clip or its section and write the notes in that key, or keep them if they are meant"
         );
         // only the clips in the bars asked for
         assert_eq!(notes_outside(&s, 5, 8)[0].at, vec![5]);

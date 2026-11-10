@@ -896,7 +896,7 @@ mod tests {
         assert_eq!(k.problems.len(), 1, "{}", lines_of(&k));
         assert_eq!(
             k.problems[0].line,
-            "notes outside the key: bars 1-4: lead: E1 at 1:3, F#1 at 2:3 in the clips at bars 1, 3 are not in C minor; change them (roll lead 1 ..., or clip set lead 1 notes=), or keep them if they are meant"
+            "notes outside the key: bars 1-4: lead: E1 at 1:3, F#1 at 2:3 in the clips at bars 1, 3 are not in C minor; change them (roll lead 1 ..., or clip set lead 1 notes=), for a key change set key= on the clip or its section and write the notes in that key, or keep them if they are meant"
         );
         assert!(k.lines.contains(&"notes outside the key: lead 2 (bars 1-4)".to_string()), "{}", lines_of(&k));
     }
