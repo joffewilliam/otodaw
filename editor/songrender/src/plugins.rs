@@ -872,7 +872,12 @@ mod imp {
         // a test asked for by name waits as long as the last test of a sound does
         let n = if when == When::Now { MAX_TRIES } else { tries + 1 };
         let opt = sound_test::Options { keys, held_key, ..sound_test::Options::new(load_limit(&e, &all, n)) };
-        let out = sound_test::run(&mut hosted(&e, &state)?, &opt)?;
+        let out = match sound_test::run(&mut hosted(&e, &state)?, &opt) {
+            Ok(out) => out,
+            // the plugin's process ended (Surge XT's sometimes has by the first block): once
+            // more, in a new one
+            Err(_) => sound_test::run(&mut hosted(&e, &state)?, &opt)?,
+        };
         let silent = SoundFacts::default();
         let (facts, mut kept) = match out {
             sound_test::Outcome::Sound(m) => {
