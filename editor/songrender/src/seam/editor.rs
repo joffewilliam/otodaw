@@ -42,6 +42,9 @@ impl SampleBuilder for SharedEditor {
     fn slice_facts(&mut self, song: &Song, name: &str) -> SR<Vec<SliceFacts>> {
         self.0.borrow_mut().slice_facts(song, name)
     }
+    fn pitch_classes(&mut self, song: &Song, name: &str) -> SR<Option<music_model::theory::PitchRead>> {
+        self.0.borrow_mut().pitch_classes(song, name)
+    }
 }
 
 impl SampleSource for SharedEditor {

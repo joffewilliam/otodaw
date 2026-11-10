@@ -6,7 +6,7 @@ use crate::fx;
 use crate::py::PyVal;
 use crate::sidefiles::OptionDef;
 use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Lfo, Num, Section, SongInfo, Track, LFO_RATES, LFO_SHAPES, SIDECHAIN_DEFAULTS};
-use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
+use crate::theory::{key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
 use crate::timing::Timing;
 use indexmap::IndexMap;
 
@@ -726,10 +726,19 @@ pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
         let k = be.samples.chroma_key(song, name)?;
         match k.pc {
             Some(pc) if k.corr >= 0.6 => {
-                let fits = if drum || song.info.key.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({} {})", if key_fits(pc, &k.mode, &song.info.key)? { "in" } else { "not" }, song.info.key)
+                // in the song's key or not: by the sound's own notes against the scale
+                let read = if drum || song.info.key.is_empty() { None } else { be.samples.pitch_classes(song, name)? };
+                let fits = match read.filter(|r| r.pitched >= crate::theory::CLEAR_PITCH) {
+                    None => String::new(),
+                    Some(r) => {
+                        let scale = crate::theory::scale_mask(&song.info.key)?;
+                        if crate::theory::outside_share(&r.pcs, &scale) < crate::theory::OUT_OF_KEY {
+                            format!(" (in {})", song.info.key)
+                        } else {
+                            let out = crate::theory::strong_pcs(&crate::theory::unexplained(&r.pcs, &scale), 0.15);
+                            format!(" (not {}: {} {} outside it)", song.info.key, crate::theory::pc_names(&out), if out.len() == 1 { "is" } else { "are" })
+                        }
+                    }
                 };
                 parts.push(format!("key reads {} {}{}", NOTE_NAMES[pc.rem_euclid(12) as usize], k.mode, fits));
             }
@@ -2564,9 +2573,13 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 }
 
 /// For a note clip with notes outside its key, the reply line that lists them:
-/// `  outside C minor: F#2 at 1:3`. Places are bar:beat in the clip's note text.
+/// `  outside C minor: F#2 at 1:3`. Places are bar:beat in the clip's note text. A drum track's
+/// notes are not pitches: nothing is listed for them.
 fn outside_key_line(song: &Song, idx: usize) -> Option<String> {
     let c = song.clips.get(idx)?;
+    if !crate::render_check::plays_pitches(song, &c.track) {
+        return None;
+    }
     crate::roll::outside_line(c.notes.as_deref()?, song.clip_key(c), c.octave).map(|l| format!("  {l}"))
 }
 
@@ -3793,7 +3806,11 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         s.renderer()?;
         let be = s.backends.clone();
         let mut be = be.borrow_mut();
-        be.render.render(song, first, last, &f, mp3, stems)?
+        let r = be.render.render(song, first, last, &f, mp3, stems)?;
+        if stems {
+            keep_key_check(s, be.render.key_check(), first, last, &f.file_name().unwrap().to_string_lossy());
+        }
+        r
     };
     let mut lines = vec![
         format!(
@@ -3822,6 +3839,11 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if stems {
         let d = f.parent().unwrap().join(format!("{}_stems", f.file_stem().unwrap().to_string_lossy()));
         lines.push(format!("stems -> {}", d.display()));
+        // the key problems of the stems: the same lines measure lists
+        if let Some(k) = crate::render_check::KeyCheck::load(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE)).filter(|k| k.checked && !k.problems.is_empty()) {
+            lines.push(format!("key problems ({}):", k.problems.len()));
+            lines.extend(k.problems.iter().map(|p| format!("  - {}", p.line)));
+        }
     }
     if !song.plugins.is_empty() {
         lines.extend(s.plugins.borrow_mut().render_notes());
@@ -3835,7 +3857,19 @@ fn c_measure(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.renderer()?;
     let be = s.backends.clone();
     let mut be = be.borrow_mut();
-    Ok(be.render.measure(song, first, last)?)
+    let lines = be.render.measure(song, first, last)?;
+    keep_key_check(s, be.render.key_check(), first, last, "");
+    Ok(lines)
+}
+
+/// Save the key check a `measure` or a render with stems just made, for `done` and `levels`.
+/// A renderer with no key check leaves a note that nothing was checked.
+fn keep_key_check(s: &Session, check: Option<crate::render_check::KeyCheck>, first: i64, last: i64, mix: &str) {
+    let mut k = check.unwrap_or_default();
+    k.time = crate::changes::now();
+    k.mix = mix.to_string();
+    (k.first, k.last) = (first, last);
+    let _ = k.save(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE));
 }
 
 fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -4544,7 +4578,10 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let renders = [s.layout().renders.clone(), s.layout().outputs.join(crate::layout::MEASURED_RENDERS)];
     // only an agent's turn is checked, and one done per turn can stop
     let unresolved = if s.who != USER && !s.dry { s.need().ok().map(|song| (crate::render_check::turn_scope(&s.changes_log(), &s.who), song)) } else { None }
-        .map(|(scope, song)| (crate::render_check::turn_lines(song, &s.name, &renders, &scope), scope.stopped))
+        .map(|(scope, song)| {
+            let key = crate::render_check::KeyCheck::load(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE));
+            (crate::render_check::turn_lines(song, &s.name, &renders, &scope, key.as_ref()), scope.stopped)
+        })
         .unwrap_or_default();
     let (problems, stopped) = unresolved;
     if !problems.is_empty() && !stopped {

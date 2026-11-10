@@ -157,12 +157,34 @@ impl SampleBuilder for Fake {
     }
 }
 
+thread_local! {
+    /// The key check of this test's last fake `measure` or stems render.
+    static KEY: RefCell<Option<music_model::render_check::KeyCheck>> = const { RefCell::new(None) };
+}
+
+/// The fake key check: every plain track whose name starts with `sour` is out of key.
+fn fake_key_check(song: &Song) {
+    use music_model::render_check::{KeyCheck, KeyProblem};
+    let sour: Vec<&str> = song.tracks.iter().filter(|t| t.name.starts_with("sour")).map(|t| t.name.as_str()).collect();
+    let rows: Vec<String> = song.tracks.iter().filter(|t| t.kind == "track").map(|t| format!("{} {}", t.name, if sour.contains(&t.name.as_str()) { "OUT (bars 1-2)" } else { "in key" })).collect();
+    let k = KeyCheck {
+        checked: true,
+        lines: vec![format!("key of the stems: {}", rows.join(", "))],
+        problems: sour.iter().map(|n| KeyProblem { track: n.to_string(), line: format!("out of key: bars 1-2: {n}: it sounds C#, not in C minor (40% of its tones); use another sample") }).collect(),
+        ..KeyCheck::default()
+    };
+    KEY.with(|c| *c.borrow_mut() = Some(k));
+}
+
 impl Renderer for Fake {
-    fn render(&mut self, _: &Song, first: i64, last: i64, out: &Path, mp3: bool, _: bool) -> SR<RenderReport> {
+    fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SR<RenderReport> {
         std::fs::create_dir_all(out.parent().unwrap()).unwrap();
         std::fs::write(out, b"RIFF").unwrap();
         if mp3 {
             std::fs::write(out.with_extension("mp3"), b"ID3").unwrap();
+        }
+        if stems {
+            fake_key_check(song);
         }
         Ok(RenderReport { bars: (first..=last).map(|b| (b, -12.0)).collect(), target_lufs: -7.0, ..Default::default() })
     }
@@ -182,8 +204,12 @@ impl Renderer for Fake {
         }
         Ok(out)
     }
-    fn measure(&mut self, _: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+    fn measure(&mut self, song: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+        fake_key_check(song);
         Ok(vec![format!("measure bars {first}-{last}")])
+    }
+    fn key_check(&mut self) -> Option<music_model::render_check::KeyCheck> {
+        KEY.with(|c| c.borrow().clone())
     }
 }
 
@@ -2511,7 +2537,7 @@ fn song_with_raw_track() -> T {
 fn done_stops_once_then_goes_through_and_says_what_is_left() {
     let mut e = song_with_raw_track();
     let text = e.fails("done \"first go\"", "no effects: pad");
-    assert!(text.contains("fx <track> add") && text.contains("raw=") && !text.contains("kick,"), "{text}");
+    assert!(text.contains("fx <track> add") && text.contains("raw=") && text.contains("no effects: pad play"), "{text}");
     assert!(text.contains("no stems newer"), "{text}");
     let out = e.run("done \"first go\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");
@@ -2520,6 +2546,103 @@ fn done_stops_once_then_goes_through_and_says_what_is_left() {
     // the next turn starts over
     e.run("clip pad 3 pad");
     e.fails("done \"more pad\"", "no effects: pad");
+}
+
+/// A song whose `sour` track the fake key check finds out of key. Both tracks have an effect, so
+/// the only lines `done` has are about the render and the key.
+fn song_with_sour_track() -> T {
+    let mut e = T::new("sourdone").basic(8);
+    e.run("track add sour");
+    e.run("clip kick 1 hit");
+    e.run("clip sour 1-2 pad");
+    e.run("fx kick add eq lowcut 30Hz");
+    e.run("fx sour add eq lowcut 120Hz");
+    e
+}
+
+fn key_file(e: &T) -> PathBuf {
+    e.s.layout().outputs.join(music_model::render_check::KEY_CHECK_FILE)
+}
+
+#[test]
+fn measure_and_a_render_with_stems_keep_their_key_check() {
+    let mut e = song_with_sour_track();
+    assert!(!key_file(&e).exists());
+    // a render without stems checks no key
+    e.run("render all nomp3");
+    assert!(!key_file(&e).exists());
+    e.run("measure 1-4");
+    let k = music_model::render_check::KeyCheck::load(&key_file(&e)).unwrap();
+    assert_eq!((k.first, k.last, k.mix.as_str(), k.checked), (1, 4, "", true));
+    assert_eq!(k.problems.len(), 1);
+    assert_eq!(k.problems[0].track, "sour");
+    assert!(!k.time.is_empty());
+    // a render with stems lists the key problems and names its file
+    let out = e.run("render all nomp3 stems");
+    let at = out.iter().position(|l| l == "key problems (1):").unwrap_or_else(|| panic!("{out:?}"));
+    assert_eq!(out[at + 1], "  - out of key: bars 1-2: sour: it sounds C#, not in C minor (40% of its tones); use another sample");
+    let k = music_model::render_check::KeyCheck::load(&key_file(&e)).unwrap();
+    assert_eq!((k.first, k.last, k.mix.as_str()), (1, 8, "t_all.wav"));
+}
+
+#[test]
+fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
+    let mut e = song_with_sour_track();
+    // nothing measured since the clips went in
+    let text = e.fails("done \"built\"", "key not checked since this turn's changes to kick, sour (bars 1-2): send levels render=all (or measure all), then done");
+    assert!(!text.contains("out of key"), "{text}");
+    let out = e.run("done \"built\"");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: key not checked since")), "{out:?}");
+
+    // the next turn changes the sour track and measures: the key problem stops done once
+    e.run("clip set sour 1 transpose=1");
+    e.run("measure all");
+    let text = e.fails("done \"moved\"", "out of key: bars 1-2: sour: it sounds C#, not in C minor");
+    assert!(!text.contains("key not checked"), "{text}");
+    let out = e.run("done \"moved\"");
+    assert!(out[0].starts_with("turn done:"), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: out of key: bars 1-2: sour")), "{out:?}");
+
+    // a change after the measure: the check is old again. One second apart, as the log counts
+    e.run("measure all");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    e.run("clip set sour 1 transpose=2");
+    e.fails("done \"again\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("done \"again\"");
+
+    // a check of other bars does not cover the track
+    e.run("clip set sour 1 transpose=0");
+    e.run("measure 5-8");
+    e.fails("done \"part\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("done \"part\"");
+
+    // a turn that changes no pitch is not asked for anything, and one that changes only the
+    // kick is not told about the sour track
+    e.run("track set sour vol=-3");
+    let out = e.run("done \"level\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
+    e.run("clip set kick 1 transpose=1");
+    e.run("measure all");
+    let out = e.run("done \"kick\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
+}
+
+#[test]
+fn done_lists_the_notes_a_turn_left_outside_the_key() {
+    let mut e = T::new("outsidedone").basic(8);
+    e.run("fx pad add eq lowcut 120Hz");
+    e.run("clip pad 1-2 pad notes=\"1 . n3 . | 5 . . .\"");
+    e.run("measure all");
+    let text = e.fails("done \"line\"", "notes outside the key: bars 1-2: pad: E1 at 1:3 in the clip at bar 1 is not in C minor");
+    assert!(text.contains("roll pad 1 ...") && text.contains("keep them if they are meant"), "{text}");
+    // the notes are meant: the next done goes through and still names them
+    let out = e.run("done \"line\"");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: notes outside the key: bars 1-2: pad")), "{out:?}");
+    // fixed notes leave nothing
+    e.run("clip set pad 1 notes=\"1 . 3 . | 5 . . .\"");
+    e.run("measure all");
+    let out = e.run("done \"fixed\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
 }
 
 #[test]

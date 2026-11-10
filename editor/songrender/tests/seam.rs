@@ -224,7 +224,11 @@ fn measure_reports_the_sections_and_the_problems() {
     assert!(text.contains("  loudest "), "{text}");
     assert!(text.contains("layers bars 1-4: "), "{text}");
     assert!(text.contains("genre check (riddim [measured]): "), "{text}");
-    assert!(text.contains("key: k C2"), "{text}");
+    // the test tone is 100 Hz: a G, 34 cents sharp. Its tracks are in a group named drums, so
+    // only what the stems measure gets it checked
+    assert!(text.contains("notes outside the key: none"), "{text}");
+    assert!(text.contains("key of the stems: lead OUT (bars 1-4), late OUT (bars 3-4)"), "{text}");
+    assert!(text.contains("  - out of tune: bars 1-4: lead: 34 cents sharp; clip set lead 1 transpose=-0.34 on its clips, or use another sample"), "{text}");
     assert!(lines.last().unwrap().starts_with("problems") || text.contains("problems ("), "{text}");
 }
 

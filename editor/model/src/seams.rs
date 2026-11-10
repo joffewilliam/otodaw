@@ -87,6 +87,11 @@ pub trait SampleBuilder {
     fn slice_facts(&mut self, _song: &Song, _name: &str) -> SR<Vec<SliceFacts>> {
         Ok(vec![])
     }
+    /// The pitch classes of the sound's steady tones, for checking a long sound against a
+    /// scale. None when this backend doesn't measure them.
+    fn pitch_classes(&mut self, _song: &Song, _name: &str) -> SR<Option<crate::theory::PitchRead>> {
+        Ok(None)
+    }
 }
 
 /// The figures of one render.
@@ -118,6 +123,12 @@ pub trait Renderer {
     fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SR<IndexMap<String, Vec<bool>>>;
     /// The measure report's lines (measure.py: layers, levels, key, clipping, gain staging).
     fn measure(&mut self, song: &Song, first: i64, last: i64) -> SR<Vec<String>>;
+    /// The key check of the last `measure` or the last `render` with stems: the key lines and
+    /// the problems among them, with their tracks. Its `time` and `mix` are left for the command
+    /// to fill. None when this renderer has no key check.
+    fn key_check(&mut self) -> Option<crate::render_check::KeyCheck> {
+        None
+    }
     /// Export audio (`export.rs`): render the range once and write the mix, the stems and the
     /// measure report to `spec.dir`. Files appear under their final names only when the whole
     /// export worked; a cancel or an error leaves none.

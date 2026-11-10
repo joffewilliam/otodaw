@@ -276,6 +276,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     };
     // a pattern's notes read against the song key; a clip's against its own key or section's
     let key_text = if part.is_some() { song.info.key.clone() } else { song.clip_key(&c).to_string() };
+    let pitches_matter = crate::render_check::plays_pitches(song, &track);
     if key_text.is_empty() {
         return bad("note clips need the song key: song key=\"F minor\"");
     }
@@ -677,7 +678,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let sorted = roll::sorted(&notes, &key, oct);
     let new_text = roll::write_on(bars, &sorted, &floors);
     let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
-    let outside = if pitched { roll::outside_line(&new_text, &key_text, oct) } else { None };
+    let outside = if pitched && pitches_matter { roll::outside_line(&new_text, &key_text, oct) } else { None };
     if new_text != text {
         match part {
             Some((pi, ni)) => {

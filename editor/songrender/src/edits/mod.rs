@@ -870,4 +870,13 @@ impl SampleBuilder for Editor {
         self.new_request();
         Ok(self.slice_facts_of(song, name).map_err(seam)?.to_vec())
     }
+    fn pitch_classes(&mut self, song: &Song, name: &str) -> SeamResult<Option<music_model::theory::PitchRead>> {
+        self.new_request();
+        let b = self.sample(song, name).map_err(seam)?;
+        let h = analysis::tones::tones(&analysis::tones::mono_mix(b.data.left(), b.data.right()), SR as f64).read_all();
+        if h.total <= 0.0 {
+            return Ok(None);
+        }
+        Ok(Some(music_model::theory::PitchRead { pcs: h.pcs, pitched: h.pitched() / h.total, held: h.held / h.total, cents: h.cents, agree: h.agree }))
+    }
 }

@@ -53,10 +53,7 @@ use std::sync::OnceLock;
 pub const HISTORY_KEEP: usize = 500;
 /// Who the editor's commands run as.
 pub const USER: &str = "user";
-pub const DRUM_WORDS: [&str; 18] = [
-    "kick", "clap", "snare", "hat", "perc", "drum", "cymbal", "crash", "ride", "shaker", "tom", "fx", "noise", "riser", "impact",
-    "sweep", "zap", "fill",
-];
+pub use crate::theory::DRUM_WORDS;
 
 // ---------------------------------------------------------------- errors
 /// A failed command, before the session adds the usage line.
@@ -300,9 +297,9 @@ pub fn split_args(args: &[String], flags: &[&str], keys: Option<&[&str]>) -> CR<
     Ok(out)
 }
 
+/// A name holds a drum word as a whole word (`theory::names_drum`).
 pub fn looks_drum(names: &[&str]) -> bool {
-    let t = names.iter().filter(|n| !n.is_empty()).map(|n| py::lower(n)).collect::<Vec<_>>().join(" ");
-    DRUM_WORDS.iter().any(|w| t.contains(w))
+    crate::theory::names_drum(names)
 }
 
 /// '9-16' | '9' | '9:2.5' (bar 9, beat 2.5) | section name | 'all' -> (first, last, beat).
