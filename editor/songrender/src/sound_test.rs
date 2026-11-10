@@ -22,6 +22,10 @@ pub const AUDIBLE: f32 = 1e-3;
 
 /// Blocks a key gets to start sounding (160 ms).
 const LISTEN: usize = 30;
+/// Blocks a held key gets to start sounding (2 s): a sound with a slow start.
+const SLOW: usize = 375;
+/// The most blocks a key gets to start sounding (3.2 s).
+const LONGEST: usize = 600;
 /// A note's tail has ended after this many blocks in a row without sound (1 s: longer than the
 /// gap between the echoes of a delay).
 const QUIET: usize = 188;
@@ -686,6 +690,12 @@ fn round_keys(opt: &Options, round: usize) -> Vec<u8> {
     out
 }
 
+/// Blocks a key gets to start sounding, for a sound whose first sample over the level was
+/// `onset` samples after the note-on: twice that long and 10 blocks more.
+fn listen_after(onset: usize) -> usize {
+    (2 * (onset / BLOCK) + 10).clamp(LISTEN, LONGEST)
+}
+
 /// Play notes until one sounds: instruments load their samples in the background. None when
 /// nothing sounded within `opt.limit`. Every key is tried once, however short the limit is.
 pub fn first_sound(p: &mut dyn Player, opt: &Options) -> Result<Option<First>, String> {
@@ -707,11 +717,12 @@ pub fn first_sound(p: &mut dyn Player, opt: &Options) -> Result<Option<First>, S
         }
         if round % 2 == 1 {
             // a sound that starts late: one key held for 2 s
-            let a = p.play(&[keys[0]], &[], 375)?;
-            let b = p.play(&[], &[keys[0]], 10)?;
+            let a = p.play(&[keys[0]], &[], SLOW)?;
+            p.play(&[], &[keys[0]], 10)?;
             if let Some(i) = a.iter().position(|x| x.is_finite() && x.abs() > AUDIBLE) {
-                let listen = (2 * (i / BLOCK) + 10).clamp(LISTEN, 600);
-                return Ok(Some(First { key: keys[0], peak: top(&a[..(listen * BLOCK).min(a.len())]).max(top(&b)), load_ms: t0.elapsed().as_millis() as u64, listen }));
+                let listen = listen_after(i);
+                // the level it reaches in the time a key gets, not the level it reaches in the end
+                return Ok(Some(First { key: keys[0], peak: top(&a[..(listen * BLOCK).min(a.len())]), load_ms: t0.elapsed().as_millis() as u64, listen }));
             }
         }
         if round >= 1 && t0.elapsed() >= opt.limit {
@@ -760,13 +771,24 @@ impl Notes<'_> {
         Ok(())
     }
 
+    /// The level a key must reach to count as playing.
+    fn level(&self) -> f32 {
+        AUDIBLE.max(PLAYS * self.first)
+    }
+
     /// Whether any of `keys` plays: pressed together, the output rises over the level a key must
-    /// reach and over three times what was there before. Asked only while `quiet`.
-    fn plays(&mut self, keys: &[u8]) -> Result<bool, String> {
+    /// reach and over three times what was there before. Also what was there before. Asked only
+    /// while `quiet`.
+    fn plays(&mut self, keys: &[u8]) -> Result<(bool, f32), String> {
+        self.plays_within(keys, self.listen)
+    }
+
+    /// `plays`, with `blocks` blocks for the keys to start sounding.
+    fn plays_within(&mut self, keys: &[u8], blocks: usize) -> Result<(bool, f32), String> {
         let before = top(&self.p.play(&[], &[], 2)?);
-        let level = AUDIBLE.max(PLAYS * self.first).max(3.0 * before);
+        let level = self.level().max(3.0 * before);
         let mut hit = false;
-        for i in 0..self.listen {
+        for i in 0..blocks {
             let peak = top(&self.p.play(if i == 0 { keys } else { &[] }, &[], 1)?);
             if peak > level {
                 self.loudest = self.loudest.max(peak);
@@ -775,37 +797,84 @@ impl Notes<'_> {
             }
         }
         self.p.play(&[], keys, 4)?;
-        Ok(hit)
+        Ok((hit, before))
     }
 
     /// The first key that plays, going through `keys` in order, a few at a time. When the tail of
     /// the keys pressed together doesn't end, the first of them stands for the one that plays:
     /// at most three keys off.
+    ///
+    /// Keys that didn't play in time can leave a sound behind that wasn't there before them: they
+    /// play, late (a sound that comes up slowly, slower on some keys than on the held one). Then
+    /// the keys are gone through again from quiet, with twice the time for a key.
     fn first_playing(&mut self, keys: &[u8]) -> Result<Option<u8>, String> {
-        for group in keys.chunks(GROUP) {
-            if !self.plays(group)? {
-                continue;
-            }
-            self.settle()?;
-            if group.len() == 1 || !self.quiet {
+        'again: loop {
+            let mut start = None;
+            for group in keys.chunks(GROUP) {
+                let (hit, before) = self.plays(group)?;
+                let start = *start.get_or_insert(before);
+                if self.listen < LONGEST && 3.0 * before > self.level() && before > 2.0 * start {
+                    self.settle()?;
+                    if !self.quiet {
+                        return Ok(Some(keys[0]));
+                    }
+                    self.listen = (2 * self.listen).min(LONGEST);
+                    continue 'again;
+                }
+                if !hit {
+                    continue;
+                }
+                self.settle()?;
+                if group.len() == 1 || !self.quiet {
+                    return Ok(Some(group[0]));
+                }
+                for k in group {
+                    if self.plays(&[*k])?.0 {
+                        self.settle()?;
+                        return Ok(Some(*k));
+                    }
+                }
                 return Ok(Some(group[0]));
             }
-            for k in group {
-                if self.plays(&[*k])? {
-                    self.settle()?;
-                    return Ok(Some(*k));
-                }
-            }
-            return Ok(Some(group[0]));
+            return Ok(None);
         }
-        Ok(None)
+    }
+
+    /// The key at one end of the range: the first key that plays, going through `keys` in order,
+    /// from outside the range inwards. The keys just before it are then held for 2 s, from
+    /// quiet. When they sound after all, keys play later than a key was given: the search runs
+    /// again with twice the time for a key.
+    fn edge(&mut self, keys: &[u8]) -> Result<Option<u8>, String> {
+        loop {
+            let found = self.first_playing(keys)?;
+            let to = found.and_then(|k| keys.iter().position(|x| *x == k)).unwrap_or(keys.len());
+            let past = &keys[to.saturating_sub(GROUP)..to];
+            if past.is_empty() || !self.quiet || self.listen >= SLOW {
+                return Ok(found);
+            }
+            if 3.0 * top(&self.p.play(&[], &[], 2)?) > self.level() {
+                self.settle()?;
+            }
+            if !self.quiet || !self.plays_within(past, SLOW)?.0 {
+                return Ok(found);
+            }
+            self.settle()?;
+            if !self.quiet {
+                return Ok(found);
+            }
+            self.listen = (2 * self.listen).min(LONGEST);
+        }
     }
 
     /// Hold `key` for `blocks` blocks: its audio from the note-on, or None when the key doesn't
     /// play. Then the tail gets its time to end.
     fn hold(&mut self, key: u8, blocks: usize) -> Result<Option<Vec<f32>>, String> {
-        let level = AUDIBLE.max(PLAYS * self.first);
-        let listen = self.listen.min(blocks);
+        self.hold_over(key, blocks, self.listen, self.level())
+    }
+
+    /// `hold`, where the key plays when it passes `level` within `listen` blocks.
+    fn hold_over(&mut self, key: u8, blocks: usize, listen: usize, level: f32) -> Result<Option<Vec<f32>>, String> {
+        let listen = listen.min(blocks);
         let mut a = self.p.play(&[key], &[], listen)?;
         // over a tail that didn't end, a key can't be heard not to play
         if self.quiet && top(&a) <= level && !a.iter().any(|x| !x.is_finite()) {
@@ -822,9 +891,12 @@ impl Notes<'_> {
     }
 }
 
-/// Test one sound: its first sound, the highest key that plays, a held note, the notes for the
+/// Test one sound: its first sound, a held note, the highest key that plays, the notes for the
 /// pitch, then the lowest key that plays. The lowest keys come last because some sample players
 /// switch articulation on them.
+///
+/// The held note also sets what a key must do to count as playing. The first sound can't: a sound
+/// with a slow start may have been heard only after its key was up, or through the notes before it.
 ///
 /// A sound whose tail never ends (a drone, an endless echo) can't have its notes told apart:
 /// its range is kept as every key, 0 to 127, and its pitch is left open.
@@ -832,38 +904,41 @@ pub fn run(p: &mut dyn Player, opt: &Options) -> Result<Outcome, String> {
     let Some(first) = first_sound(p, opt)? else { return Ok(Outcome::NotLoaded) };
     let mut t = Notes { p, first: first.peak, loudest: first.peak, listen: first.listen, quiet: false };
     t.settle()?;
-    let high = if t.quiet {
-        let down: Vec<u8> = (0..128u8).rev().collect();
-        // a sound that was heard once and never again is not a sound to keep
-        let Some(k) = t.first_playing(&down)? else { return Ok(Outcome::NotLoaded) };
-        Some(k)
-    } else {
-        None
-    };
-    // the held note: the key asked for, 60, the first key heard, then keys under the highest
-    let top_key = high.unwrap_or(127);
-    let mut wanted: Vec<u8> = opt.held_key.into_iter().chain([60, first.key, top_key.saturating_sub(12), top_key]).collect();
-    if !t.quiet {
+    let from_quiet = t.quiet;
+    // the held note: the key asked for, 60, then the first key heard
+    let mut wanted: Vec<u8> = opt.held_key.into_iter().chain([60, first.key]).collect();
+    if !from_quiet {
         // nothing tells whether a key plays: the one that was heard
         wanted.insert(0, first.key);
     }
-    let mut tried: Vec<u8> = vec![];
     let mut held: Option<(u8, Vec<f32>)> = None;
-    let from_quiet = t.quiet;
-    for k in wanted {
-        if k > top_key || tried.contains(&k) {
+    for (i, k) in wanted.iter().enumerate() {
+        if wanted[..i].contains(k) {
             continue;
         }
-        tried.push(k);
-        if let Some(a) = t.hold(k, HELD_BLOCKS)? {
-            held = Some((k, a));
-            break;
+        // it gets 2 s to pass what is audible, and three times what was there before
+        let level = AUDIBLE.max(3.0 * top(&t.p.play(&[], &[], 2)?));
+        let Some(a) = t.hold_over(*k, HELD_BLOCKS, SLOW, level)? else { continue };
+        if from_quiet {
+            let onset = a.iter().position(|x| x.abs() > level).unwrap_or(0);
+            t.listen = listen_after(onset);
+            t.first = t.first.min(top(&a[..(t.listen * BLOCK).min(a.len())]));
         }
+        held = Some((*k, a));
+        break;
     }
+    // a sound that was heard once and never again is not a sound to keep
     let Some((key, a)) = held else { return Ok(Outcome::NotLoaded) };
     if a.iter().any(|x| !x.is_finite()) {
         return Ok(Outcome::Broken);
     }
+    let high = if t.quiet {
+        let down: Vec<u8> = (key + 1..128).rev().collect();
+        Some(t.edge(&down)?.unwrap_or(key))
+    } else {
+        None
+    };
+    let top_key = high.unwrap_or(127);
     // the pitch, on the held note and on keys around it: only notes played into quiet count
     let mut notes = vec![];
     if from_quiet {
@@ -884,13 +959,13 @@ pub fn run(p: &mut dyn Player, opt: &Options) -> Result<Outcome, String> {
         }
     }
     let low = match high {
-        Some(high) if t.quiet => {
-            let up: Vec<u8> = (0..high).collect();
-            t.first_playing(&up)?.unwrap_or(high)
+        Some(_) if t.quiet => {
+            let up: Vec<u8> = (0..key).collect();
+            t.edge(&up)?.unwrap_or(key)
         }
         _ => 0,
     };
-    Ok(Outcome::Sound(Measured { low, high: high.unwrap_or(127), load_ms: first.load_ms, held: describe(&a, RATE), pitch: classify(&notes) }))
+    Ok(Outcome::Sound(Measured { low, high: top_key, load_ms: first.load_ms, held: describe(&a, RATE), pitch: classify(&notes) }))
 }
 
 #[cfg(test)]
@@ -1237,6 +1312,10 @@ mod tests {
         release: f64,
         /// Seconds from a note-on to its sound.
         late: f64,
+        /// Seconds its level takes to come up, slowly at first (0: at once).
+        attack: f64,
+        /// Keys under 60 come up more slowly: twice as slowly every 6 keys down.
+        slower_low: bool,
         loads_after: usize,
         echo: f64,
         /// From its first note on it hums, and a reset doesn't stop that.
@@ -1251,7 +1330,7 @@ mod tests {
 
     impl Fake {
         fn new(keys: impl IntoIterator<Item = u8>) -> Fake {
-            Fake { keys: keys.into_iter().collect(), semis: 0.0, release: 0.05, late: 0.0, loads_after: 0, echo: 0.0, drone: false, humming: false, calls: 0, voices: vec![], past: vec![], pressed: vec![], resets: 0 }
+            Fake { keys: keys.into_iter().collect(), semis: 0.0, release: 0.05, late: 0.0, attack: 0.0, slower_low: false, loads_after: 0, echo: 0.0, drone: false, humming: false, calls: 0, voices: vec![], past: vec![], pressed: vec![], resets: 0 }
         }
     }
 
@@ -1279,6 +1358,10 @@ mod tests {
                     v.phase += hz(v.key as f64 + self.semis) / SR;
                     v.age += 1;
                     let mut g = if (v.age as f64) < self.late * SR { 0.0 } else { 0.25 };
+                    if self.attack > 0.0 {
+                        let slower = if self.slower_low { 2f64.powf((60.0 - v.key as f64).max(0.0) / 6.0) } else { 1.0 };
+                        g *= (v.age as f64 / SR / (self.attack * slower)).min(1.0).powi(3);
+                    }
                     if let Some(r) = v.released.as_mut() {
                         *r += 1;
                         g *= (-(*r as f64 / SR) / self.release * 6.9).exp();
@@ -1434,6 +1517,35 @@ mod tests {
         f.late = 0.5;
         let m = sound(&mut f, &opts());
         assert_eq!((m.low, m.high), (50, 60));
+    }
+
+    #[test]
+    fn a_sound_that_comes_up_slowly_gets_its_whole_range() {
+        // audible 0.18 s after the key goes down: the short test notes (0.16 s) hear it only
+        // after the key is up, in its long release
+        let mut f = Fake::new(40..=70);
+        f.attack = 1.15;
+        f.release = 2.0;
+        let first = first_sound(&mut f, &opts()).unwrap().unwrap();
+        assert_eq!((first.key, first.listen), (60, LISTEN), "heard on a short note: {first:?}");
+        let mut f = Fake::new(40..=70);
+        f.attack = 1.15;
+        f.release = 2.0;
+        let m = sound(&mut f, &opts());
+        assert_eq!((m.low, m.high), (40, 70));
+        assert_eq!(m.pitch, follows(0));
+        assert!(m.held.sustains && m.held.attack_ms > 500, "{:?}", m.held);
+    }
+
+    #[test]
+    fn keys_that_come_up_more_slowly_than_the_held_one_are_in_the_range() {
+        // key 60 is audible after 0.06 s, key 40 after 0.64 s
+        let mut f = Fake::new(40..=70);
+        f.attack = 0.4;
+        f.slower_low = true;
+        f.release = 2.0;
+        let m = sound(&mut f, &opts());
+        assert_eq!((m.low, m.high), (40, 70));
     }
 
     #[test]
