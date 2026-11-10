@@ -186,6 +186,11 @@ so the song file and the piano roll treat it like any other note clip.
 reads the song only, so it needs no render. Run it before `done` on a song that has `clip copy` in
 it, because a copied section doesn't sound wrong in a report.
 
+This checks repetition inside the current song, not resemblance to other songs. Use it to find
+accidental duplication; keep a recurring hook, ostinato or groove when it serves the music.
+Zero repeats is not a creative goal. Transposing, changing octaves or deleting notes can develop
+a motif, but passing this check does not establish a distinct melodic rhythm or musical identity.
+
 ```
 chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, bobobo, chops, shaker
 clearing (49-56): 8 of 8 bars repeat trail (9-16) on 3 of 3 tracks: marimba, kalimba, bass
@@ -468,18 +473,47 @@ rows = [
 ]
 ```
 
+### Composing a distinct song
+
+Start from the user's scene, style and emotional direction. Decide what will make this piece
+recognizable: a characteristic timbre, a rhythmic gesture, and how its tension develops. Make
+these choices yourself and get to writing; they are not a questionnaire or an approval gate.
+For an edit to an existing song, preserve its identity unless the user asks to change it.
+
+- When recent song details are already available in the session or supplied references, compare
+  the lead sound, hook rhythm and contour, harmonic movement and arrangement. Avoid falling back
+  on the same combination. Don't claim a cross-song comparison when that information is absent,
+  or open unrelated projects just to satisfy this step. An intentional sequel may share a motif.
+- For a new hook, sketch a couple of short ideas with different rhythms or contours and develop
+  the one that best fits the brief. Think about entrances, rests, note lengths, accents and phrase
+  endings before filling a grid with pitches. Even eighth notes and ascending triads followed by
+  descending scales are options, not a default melody template. A sparse repeated note can have
+  more character than a busy run. Examples in this guide teach syntax, not melodies to reuse.
+- Give each part a job and a relationship to the others: an answer in the lead's gaps, a sustained
+  voice against short attacks, or a bass rhythm that changes the feel. Don't automatically double
+  the lead with the same preset or a continuous root-third-fifth arpeggio. Shared sounds, unison
+  and arpeggios are welcome when they express the brief.
+- Keep memorable motifs and useful repetition. Make contrasting sections change the musical
+  argument through rhythm, phrasing, harmony, register, texture or instrumentation. Choose what
+  the song needs; don't force odd meters, constant fills, new instruments or surprise chords just
+  to seem original. Octave shifts and thinning alone don't turn an old hook into a new one.
+- Before finishing, review the actual note patterns and sound choices against the brief. Is the
+  hook identifiable, does the groove have a purpose, and do the sections create the intended arc?
+  Check this separately from render levels. Neither a clean mix nor zero detected repeats proves
+  originality or emotional impact, and measurements aren't listening.
+
 ### Choosing an instrument
 
 Choose each part's sound before you write its notes. The genre file's `[layers]` list the parts.
-Run `instruments <the part's role>` once per part, with the genre's words for the sound:
+Run `instruments <the part's role>` for each part, describing the sound it needs:
 
 ```
 instruments warm electric piano
 ```
 
-It lists only what this computer has, in the order to prefer: plugins and their presets, sampled
-instruments, then the built-in instruments. Each result is the command that loads it. Replace
-`<track>` with the track's name:
+It lists only what this computer has: plugins and their presets, sampled instruments, then the
+built-in instruments. Search rank is not an artistic recommendation. Each result is the command
+that loads it. Replace `<track>` with the track's name:
 
 | Command | Does |
 |---|---|
@@ -489,6 +523,13 @@ instruments, then the built-in instruments. Each result is the command that load
 
 - Use a plugin or sampled instrument when one fits.
 - Use a built-in instrument only when nothing else fits, and say why in `done`.
+- For a new lead or signature sound, compare a few suitable candidates with different attacks,
+  sustain or textures. Refine the query or inspect a plugin's presets if the results miss the
+  intended sound; a generic pad match for an organ request is not enough. Choose a strong default
+  without asking the user to do the search. Reuse a known sound when continuity is wanted.
+- Judge the actual timbre and role, not the plugin brand or preset name. One synth can make many
+  distinct sounds, while several presets can sound alike. Effects can shape a good choice, but
+  adding reverb or bitcrushing to a habitual lead doesn't by itself make a new musical identity.
 - Stay inside a sampled instrument's MIDI notes.
 - Every plugin and sampled result has been played with a test note, and silent ones are left out.
   The note after each result says how it sounds: dark, warm or bright; whether a held note
@@ -797,8 +838,11 @@ the new ones and marks them read:
   [3] (bars 33-40; hat) hats too loud in the drop
 ```
 
-**Offers.** When a sound is a matter of taste, offer 2 to 6 versions in one batch. The user hears
-each one in the editor and picks one, or None. Each `option` line holds one command; repeat the
+**Offers.** When offering alternatives, make 2 to 6 versions with meaningfully different choices
+around the relevant musical decision. Keep a strong default and continue working. A reverb or
+level comparison is useful for ambience or balance, but doesn't demonstrate a distinct lead or
+composition. The user hears each version in the editor and picks one, or None. Each `option` line
+holds one command; repeat the
 number for an option with several commands (the label can be left off on the repeats). `current`
 means the song as it is now.
 
@@ -1024,6 +1068,13 @@ measured G. Keep going until `measure` lists no problems, then move to the next 
 ## Genres
 
 Use the genre the user asks for. Never use another genre in its place.
+
+Keep reusable genre guidance separate from individual composition choices. A previous project's
+key, preset, exact progression or melody shape is not a rule for every future song. If an existing
+file mixes them, treat the project-specific details as examples unless the current brief calls for
+them. When writing a genre file, record supported stylistic habits and their flexibility; keep
+this song's decisions in the song and turn summary. Do not fill research gaps with personal
+defaults that later become mandatory. The user's requested blend takes precedence.
 
 1. Run `genre` to see which genres have a file. Run `genre show <id>` before you write any parts,
    and follow that file's tempo, drums, bass, harmony, layers, arrangement and mix.
