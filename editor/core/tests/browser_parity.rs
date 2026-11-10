@@ -59,6 +59,17 @@ fn compare(lib: &Library, queries: &Value, expected: &Value) -> (usize, Vec<Stri
                     if r.dropped != e["dropped"].as_bool().unwrap() {
                         fail(format!("key dropped {}, Python {}", r.dropped, e["dropped"]));
                     }
+                    let unused: Vec<&str> = e["unused"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+                    if r.unused != unused {
+                        fail(format!("words left out {:?}, Python {unused:?}", r.unused));
+                    }
+                    // the command names the next page when samples that fit come after this one
+                    let asked = parse_cli_query(&args).unwrap();
+                    let (limit, page) = (asked.limit.unwrap_or(10), asked.page.unwrap_or(1));
+                    let more = limit > 0 && page * limit < r.total;
+                    if more != e["more"].as_bool().unwrap() {
+                        fail(format!("more rows {more} ({} fit), Python {}", r.total, e["more"]));
+                    }
                 }
             }
             continue;
@@ -87,24 +98,35 @@ fn compare(lib: &Library, queries: &Value, expected: &Value) -> (usize, Vec<Stri
             && q_rust.bright == s(&kw["bright"])
             && q_rust.length_max == f(&kw["length_max"])
             && q_rust.length_min == f(&kw["length_min"])
+            && q_rust.attack_max == f(&kw["attack_max"])
+            && q_rust.attack_min == f(&kw["attack_min"])
+            && q_rust.tail_max == f(&kw["tail_max"])
+            && q_rust.tail_min == f(&kw["tail_min"])
+            && q_rust.page.map(|n| n as f64) == f(&kw["page"])
             && q_rust.limit.map(|n| n as f64) == f(&kw["limit"]);
         if !same {
             fail(format!("parsed {q_rust:?}, Python {kw}"));
             continue;
         }
-        // library.find stops at 20 when no limit is given
+        // library.search stops at 20 rows a page when no limit is given
         let run = Query { limit: q_rust.limit.or(Some(20)), ..q_rust };
-        match lib.find(&run) {
+        match lib.search(&run) {
             Err(err) => {
                 if e["error"].as_str() != Some(err.as_str()) {
                     fail(format!("error {err:?}, Python {:?}", e["error"]));
                 }
             }
-            Ok(hits) => {
+            Ok(found) => {
                 if let Some(pe) = e["error"].as_str() {
                     fail(format!("Python failed with {pe:?}"));
                     continue;
                 }
+                let unused: Vec<&str> = e["unused"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+                if found.total as u64 != e["total"].as_u64().unwrap() || found.unused != unused {
+                    fail(format!("{} fit, left out {:?}; Python {} fit, left out {unused:?}", found.total, found.unused, e["total"]));
+                    continue;
+                }
+                let hits = found.hits;
                 let want = e["rows"].as_array().unwrap();
                 if hits.len() != want.len() {
                     fail(format!("{} samples, Python {}", hits.len(), want.len()));

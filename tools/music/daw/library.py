@@ -17,8 +17,12 @@ The index is TOOLS/cache/library_index.json, outside the repo. Each file is meas
 changes. Names, types and tags are worked out again on every build from the stored measurements,
 so a change to the naming rules never needs a re-read of the audio.
 
-Python API: `find(...)` returns result dicts (best match first); `get(id)` returns one record.
+Python API: `find(...)` returns one page of result dicts, best fit first, and `search(...)` returns
+them with how many fit in all and the words that fit nothing. Results that fit equally are spread
+over the packs and over dark and bright, short and long samples, in an order that never changes.
+`get(id)` returns one record.
 """
+import bisect
 import concurrent.futures as cf
 import hashlib
 import json
@@ -81,6 +85,7 @@ NOTE_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 PC_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _KEY_RE = re.compile(r"(?<![A-Za-z0-9#])([A-G])([#b]?)(?:(m)|[ _-]?([Mm]in(?:or)?|[Mm]aj(?:or)?))?(?![A-Za-z])"
                      r"(?:(\d)(?!\d))?")
+_KEY_AFTER_BPM = re.compile(r"(?<![\d.])(\d{2,3})[ _-]+$")       # the text before a key letter: "150 - "
 _BPM_RES = [re.compile(r"(?<![\d.])(\d{2,3}(?:\.\d+)?)\s*[-_ ]?bpm", re.I),
             re.compile(r"bpm\s*[-_:=]?\s*(\d{2,3}(?:\.\d+)?)", re.I)]
 _KEYTOK = r"[A-G][#b]?(?:m|[ _-]?[Mm]in(?:or)?|[ _-]?[Mm]aj(?:or)?)?(?![A-Za-z#])"
@@ -96,10 +101,14 @@ def pc_name(pc):
 
 
 def parse_key(text):
-    """Key in a name: {"pc", "mode" (major/minor/None), "octave" (or None)} or None.
+    """Key in a name: {"pc", "mode" (major/minor/None), "octave" (or None), "at", "weak"} or None.
 
     Understands F#m, Fmin, F_minor, F minor, C Major, Bb, A#2 and a bare capital letter when it
-    ends the name, sits in parentheses or is followed by an octave digit or a BPM figure."""
+    ends the name, sits in parentheses or is followed by an octave digit or a BPM figure.
+
+    "weak" is true for a bare capital letter that only ends the name: "Clean 808 F" is in F, but
+    "Ring Out 02 A" is take A. make_record takes a weak key only for a sound that has a pitch.
+    After a BPM figure ("4 - 150 - B") the letter is a key and not weak."""
     found = []
     for m in _KEY_RE.finditer(text):
         letter, acc, small_m, word, octave = m.groups()
@@ -107,17 +116,25 @@ def parse_key(text):
                "major" if word and word.lower().startswith("maj") else None
         rest = text[m.end():]
         before = text[:m.start()].rstrip()
+        weak = False
         if not (mode or acc):
-            ok = (octave is not None or re.match(r"^\s*[)\]]?\s*(?:[-_ ]*dry)?\s*$", rest, re.I)
-                  or before.endswith("(") or re.match(r"^\d{2,3}\s*bpm", rest, re.I))
-            if not ok:
+            tempo = _KEY_AFTER_BPM.search(text[:m.start()])
+            sure = bool(octave is not None or before.endswith("(") or re.match(r"^\d{2,3}\s*bpm", rest, re.I)
+                        or (tempo and 40 <= int(tempo.group(1)) <= 220))
+            if not (sure or re.match(r"^\s*[)\]]?\s*(?:[-_ ]*dry)?\s*$", rest, re.I)):
                 continue
+            weak = not sure
         pc = (NOTE_PC[letter] + (1 if acc == "#" else -1 if acc == "b" else 0)) % 12
-        found.append({"pc": pc, "mode": mode, "octave": int(octave) if octave else None, "at": m.start()})
+        found.append({"pc": pc, "mode": mode, "octave": int(octave) if octave else None, "at": m.start(),
+                      "weak": weak})
     if not found:
         return None
     for f in found:
         if f["mode"]:
+            return f
+    # a key that is sure counts before a letter that only ends the name ("F# Bass 01 A" is in F#)
+    for f in reversed(found):
+        if not f["weak"]:
             return f
     return found[-1]
 
@@ -163,8 +180,8 @@ TYPE_RULES = [
     ("sweep", r"\b(sweeps?|whooshe?s?|swooshe?s?|swishe?s?)\b"),
     ("fill", r"\bfills?\b"),
     ("vocal_chop", r"\b(vox|vocals?|voice)\b.*\bchops?\b|\bchops?\b.*\b(vox|vocals?)\b"),
-    ("kick", r"\b(kicks?|kck|bd|bass ?drums?)\b"),
-    ("snare", r"\b(snares?|sd|rim ?shots?|side ?sticks?)\b"),
+    ("kick", r"\b(kicks?|kck|bass ?drums?)\b"),
+    ("snare", r"\b(snares?|rim ?shots?|side ?sticks?)\b"),
     ("clap", r"\b(claps?|snaps?)\b"),
     ("tom", r"\btoms?\b"),
     ("ride", r"\brides?\b"),
@@ -194,6 +211,12 @@ TYPE_RULES = [
     ("foley", r"\b(foley|footsteps?|knocks?|stick drop)\b"),
 ]
 _TYPE_RX = [(t, re.compile(rx)) for t, rx in TYPE_RULES]
+# Drum machine short forms ("909 AttackSD 1"). They count only in a short name, one with at most
+# SHORT_NAME_WORDS words besides numbers: in a long name SD and BD stand for other things ("EFX SD
+# Wind Soft Whistling Gusts 04" is sound design). Tried at the place of the type's own rule.
+SHORT_NAME_RULES = [("kick", r"\bbd\b"), ("snare", r"\bsd\b")]
+SHORT_NAME_WORDS = 3
+_SHORT_RX = {t: re.compile(rx) for t, rx in SHORT_NAME_RULES}
 # folder names that only mean something in the folder pass
 FOLDER_RULES = [
     ("kick", r"^(bd)$"), ("snare", r"^(sd)$"), ("hat_closed", r"^hats$"), ("tom", r"^toms$"),
@@ -211,6 +234,7 @@ NO_LOOP_TYPES = {"fill", "riser", "downlifter", "impact", "sweep", "crash"}
 LOOP_GUESS_TYPES = {None, "bass", "lead", "chord", "keys", "pluck", "guitar", "strings", "brass"}
 KEY_TYPES = {"808", "sub", "bass", "growl", "lead", "pluck", "chord", "pad", "keys", "guitar",
              "strings", "brass", "choir", "vocal", "vocal_chop", "kick", "tom"}
+NO_KEY_LOOPS = {"drum_loop", "top_loop", "noise", "fx", "texture", "foley"}   # loops with no key
 STOP_TAGS = {"the", "and", "for", "with", "sample", "samples", "loop", "loops", "one", "shot", "shots",
              "pack", "kit", "kits", "construction", "musicradar", "layer", "copy", "new", "old", "bpm", "min", "maj", "minor", "major"}
 DESCRIPTORS = {"dirty", "punchy", "dark", "bright", "wide", "clean", "soft", "hard", "heavy", "thick",
@@ -221,7 +245,10 @@ DESCRIPTORS = {"dirty", "punchy", "dark", "bright", "wide", "clean", "soft", "ha
 
 def type_from_text(text):
     n = norm(text)
+    short = sum(1 for w in n.split() if not w.isdigit()) <= SHORT_NAME_WORDS
     for t, rx in _TYPE_RX:
+        if short and t in _SHORT_RX and _SHORT_RX[t].search(n):
+            return t
         if rx.search(n):
             return t
     return None
@@ -454,13 +481,21 @@ def make_record(pack, root, path, m, ctx):
 
     # key and root note
     nk = None
-    for i, t in enumerate(texts):
-        nk = parse_key(t)
-        if nk:
-            nk_from = "name" if i == 0 else "folder"
-            break
     f0, f0c = m.get("f0_midi"), m.get("f0_conf", 0) or 0
     chroma_ok = (m.get("chroma_root") is not None) and m.get("chroma_conf", 0) >= 0.55
+    has_pitch = ty in KEY_TYPES if kind == "one_shot" else ty not in NO_KEY_LOOPS
+    for i, t in enumerate(texts):
+        k = parse_key(t)
+        # a lone letter at the end of a name is a take as often as a key: it counts only for a
+        # sound that has a pitch, or when the measured pitch is the same note
+        if k and k["weak"] and not has_pitch:
+            heard = (f0 is not None and f0c >= 0.5 and int(round(f0)) % 12 == k["pc"]) or \
+                    (chroma_ok and m["chroma_root"] == k["pc"])
+            if not heard:
+                k = None
+        if k:
+            nk, nk_from = k, "name" if i == 0 else "folder"
+            break
     key_pc = key_mode = None
     key_src, key_conf = None, 0.0
     root_midi = None
@@ -472,7 +507,7 @@ def make_record(pack, root, path, m, ctx):
     elif kind == "one_shot" and ty in KEY_TYPES and chroma_ok and ty in ("chord", "pad", "keys", "strings", "brass", "choir", "lead", "guitar"):
         key_pc, key_mode = m["chroma_root"], m["chroma_mode"]
         key_src, key_conf = "measured:chroma", round(m["chroma_conf"], 2)
-    elif kind == "loop" and chroma_ok and ty not in ("drum_loop", "top_loop", "noise", "fx", "texture", "foley"):
+    elif kind == "loop" and chroma_ok and ty not in NO_KEY_LOOPS:
         key_pc, key_mode = m["chroma_root"], m["chroma_mode"]
         key_src, key_conf = "measured:chroma", round(m["chroma_conf"], 2)
     if kind == "one_shot" and key_pc is not None and f0 is not None and f0c >= 0.5:
@@ -864,10 +899,163 @@ def get(sample_id):
     return _index()["samples"].get(sample_id)
 
 
-def find(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, bright=None, words=None,
-         limit=20, length_min=None, index=None, include_restricted=False):
-    """Samples that fit, best match first. Each result is a copy of the record plus
-    `score`, `tune` (semitones to move a one-shot to the asked key) and `note`.
+# Words that describe a sound, and what each asks of a sample's measurements. Small on purpose:
+# only words that say one clear thing about brightness, length, attack, tail or noise.
+DESCRIBING = {
+    "bright": "bright", "brilliant": "bright", "crisp": "bright",
+    "dark": "dark", "dull": "dark", "muffled": "dark",
+    "warm": "warm", "mellow": "warm", "round": "warm",
+    "short": "short", "staccato": "short",
+    "long": "long",
+    "punchy": "punchy", "snappy": "punchy", "sharp": "punchy", "hard": "punchy",
+    "soft": "soft", "gentle": "soft",
+    "tight": "tight",
+    "noisy": "noisy", "airy": "noisy", "breathy": "noisy",
+    "clean": "clean", "pure": "clean",
+}
+# Two words that describe together: "slow attack", "long tail", "short release".
+SLOW_WORDS = ("slow", "long", "soft", "gentle")
+FAST_WORDS = ("fast", "quick", "short", "sharp", "hard")
+TAIL_WORDS = ("tail", "decay", "release", "fade")
+# What each asks: the measurement, whether it is a least ("min") or a most ("max"), the value from
+# which a sample fits and the value from which it partly fits. bright_pct is the place of the
+# sample's brightness among the samples of its type (0 darkest, 1 brightest); the rest are seconds
+# but flatness (0 a pure tone, 1 noise).
+ASK_RULES = {
+    "bright": ("bright_pct", "min", 0.67, 0.5),
+    "dark": ("bright_pct", "max", 0.33, 0.5),
+    "warm": ("bright_pct", "max", 0.5, 0.67),
+    "short": ("length_s", "max", 0.3, 0.8),
+    "long": ("length_s", "min", 4.0, 2.0),
+    "punchy": ("attack_s", "max", 0.03, 0.08),
+    "soft": ("attack_s", "min", 0.3, 0.1),
+    "tight": ("tail_s", "max", 0.15, 0.3),
+    "long_tail": ("tail_s", "min", 2.0, 1.0),
+    "noisy": ("flatness", "min", 0.3, 0.1),
+    "clean": ("flatness", "max", 0.01, 0.05),
+}
+# A type read from the file name is a little surer than one from a folder, the pack or a guess.
+TYPE_SOURCE_BONUS = {"name": 0.03, "folder": 0.02, "pack": 0.01, "catalogue": 0.02}
+KEY_FROM_NAME_BONUS = 0.02          # when a key is asked: a key written in the name is surer than a measured one
+
+
+def read_words(words):
+    """Search words, in order, as terms: ("name", word) is looked for in names and tags;
+    ("ask", text, what it asks, word) is compared with the measurements. `word` is the describing
+    word itself, or None for two words that describe together."""
+    terms = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        pair = None
+        if nxt == "attack":
+            pair = "soft" if w in SLOW_WORDS else "punchy" if w in FAST_WORDS else None
+        elif nxt in TAIL_WORDS:
+            pair = "long_tail" if w in SLOW_WORDS else "tight" if w in FAST_WORDS else None
+        if pair:
+            terms.append(("ask", f"{w} {nxt}", pair, None))
+            i += 2
+            continue
+        terms.append(("ask", w, DESCRIBING[w], w) if w in DESCRIBING else ("name", w))
+        i += 1
+    return terms
+
+
+def measured(rec, field):
+    """One measurement of a record, or None when it has none."""
+    m = rec.get("m")
+    v = (m.get(field) if isinstance(m, dict) else None) if field in ("attack_s", "flatness") else rec.get(field)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+        return None
+    return v
+
+
+def describe_level(rec, ask):
+    """How a sample's measurements fit what a describing word asks: 1 they do, 0.5 partly,
+    0 they don't. None when the sample has no such measurement."""
+    field, way, full, part = ASK_RULES[ask]
+    v = measured(rec, field)
+    if v is None:
+        return None
+    if way == "min":
+        return 1.0 if v >= full else 0.5 if v >= part else 0.0
+    return 1.0 if v <= full else 0.5 if v <= part else 0.0
+
+
+def in_range(v, lo, hi):
+    """A measurement is inside the asked range. A sample with no measurement is outside any."""
+    if lo is None and hi is None:
+        return True
+    return v is not None and (lo is None or v >= lo) and (hi is None or v <= hi)
+
+
+def term_level(rec, hay, term):
+    """How a record fits one search term, 0 to 1. A name word is in the names or it isn't. A
+    describing word is read from the measurement; the word in the sample's own tags counts for
+    half when the measurement says no, and fully when there is no measurement."""
+    if term[0] == "name":
+        return 1.0 if term[1] in hay else 0.0
+    _, _, ask, word = term
+    lv = describe_level(rec, ask)
+    named = word is not None and word in rec["tags"]
+    if lv is None:
+        return 1.0 if named else 0.0
+    return 0.5 if lv == 0.0 and named else lv
+
+
+def thirds(values):
+    """Which third of the values each one is in: 0 the lowest third, 2 the highest. Equal values
+    are in the same third. A missing value (None) counts as the middle third."""
+    known = sorted(v for v in values if v is not None)
+    return [1 if v is None else bisect.bisect_left(known, v) * 3 // len(known) for v in values]
+
+
+def place_of(a, b):
+    """The place in a round of nine for a result in third `a` of one measurement and third `b` of
+    another. Neighbours in the round differ in both."""
+    return a + 3 * ((b + 3 - a) % 3)
+
+
+def spread_order(items, places):
+    """The order to show results that fit equally, as indexes into `items` ((group, place, id)).
+    Groups take turns, the biggest first, then by name. Inside a group the sounds (`place`, 0 to
+    `places` - 1) take turns, and each group starts at a different one. Nothing is random.
+    editor/model/src/spread.rs has the same rules."""
+    groups = {}
+    for i, it in enumerate(items):
+        groups.setdefault(it[0], []).append(i)
+    out = []
+    for j, (_, members) in enumerate(sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))):
+        members.sort(key=lambda i: (items[i][1], items[i][2]))
+        turns = []
+        before = 0
+        for n, i in enumerate(members):
+            before = before + 1 if n > 0 and items[members[n - 1]][1] == items[i][1] else 0
+            turns.append((before, (items[i][1] % places + places - j % places) % places, i))
+        turns.sort()
+        out += [(turn, j, i) for turn, (_, _, i) in enumerate(turns)]
+    out.sort()
+    return [i for _, _, i in out]
+
+
+def spread_rows(rows):
+    """Rows with the same score, in the order to show them: the packs take turns, and so do dark
+    and bright, short and long samples."""
+    if len(rows) < 3:
+        return rows
+    hz = thirds([measured(r, "centroid_hz") for r in rows])
+    ln = thirds([measured(r, "length_s") for r in rows])
+    items = [(r["pack"], place_of(hz[i], ln[i]), r["id"]) for i, r in enumerate(rows)]
+    return [rows[i] for i in spread_order(items, 9)]
+
+
+def search(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, bright=None, words=None,
+           limit=20, length_min=None, index=None, include_restricted=False, attack_max=None, attack_min=None,
+           tail_max=None, tail_min=None, page=1):
+    """Samples that fit: {"rows": one page of them, "total": how many fit, "unused": the words
+    left out}. Each row is a copy of the record plus `attack_s`, `score`, `tune` (semitones to move
+    a one-shot to the asked key) and `note`.
 
     type    a type name, alias (hat, vox, drums) or a list
     key     F, Fm, "F minor". Same root, the relative major or minor, or (one-shots) any note to tune
@@ -875,15 +1063,24 @@ def find(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, b
     kind    loop | one_shot | instrument
     pack    part of a pack name
     bright  bright | dark | mid, "lo-hi" Hz or a minimum Hz
-    words   words that must appear in the tags, name or id
-    Libraries marked ai_ok=false in assets.lock.json are left out unless `pack` names them."""
+    length_max, length_min, attack_max, attack_min, tail_max, tail_min   seconds
+    words   words that must appear in the tags, name or id. A describing word (DESCRIBING) is
+            compared with the measurements instead. A word that fits no sample is left out and
+            returned in "unused"
+    limit   rows of a page (0: all); page   the page, from 1
+
+    The order: the best fit first (key, tempo, the described sound, words that are tags). Rows that
+    fit equally are spread, so the packs take turns and so do dark and bright, short and long
+    samples. The same search always gives the same order. Libraries marked ai_ok=false in
+    assets.lock.json are left out unless `pack` names them."""
     data = index or _index()
     types = resolve_types(type)
     kind = KIND_WORDS.get(str(kind).lower(), kind) if kind else None
     q = parse_key_query(key) if key else None
     br = parse_bpm_query(bpm)
     wl = [w.lower() for w in (words.split() if isinstance(words, str) else (words or []))]
-    out = []
+    terms = read_words(wl)
+    base = []
     for rec in data["samples"].values():
         if kind and rec["kind"] != kind:
             continue
@@ -900,43 +1097,83 @@ def find(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, b
                 continue
             if not bright_filter(rec, bright):
                 continue
-        elif length_max is not None or length_min is not None or bright is not None:
+            if not (in_range(measured(rec, "attack_s"), attack_min, attack_max)
+                    and in_range(measured(rec, "tail_s"), tail_min, tail_max)):
+                continue
+        elif any(x is not None for x in (length_max, length_min, bright, attack_max, attack_min, tail_max, tail_min)):
             continue
-        if wl:
+        hay = ""
+        if terms:
             hay = " ".join(rec["tags"]) + " " + rec["name"].lower() + " " + rec["id"].lower() + " " + (rec.get("use") or "").lower()
-            if not all(w in hay for w in wl):
-                continue
-        score = 1.0
-        tune, notes = None, []
-        if rec["kind"] == "instrument":
-            score -= 0.6
-        if q:
-            ks, tune, kn = key_score(rec, *q)
-            if ks <= 0:
-                continue
-            score += ks * 1.5
-            if kn:
-                notes.append(kn)
-        if br:
-            bs, bn = bpm_score(rec, *br)
-            if bs <= 0:
-                continue
-            score += bs * 1.5
-            if bn:
-                notes.append(bn)
-        score += {"name": 0.3, "folder": 0.2, "pack": 0.1, "catalogue": 0.2}.get(rec.get("type_source"), 0.0)
-        if rec.get("key_source") and rec["key_source"] in ("name", "folder"):
-            score += 0.1
-        if wl:
-            score += 0.3 * sum(1 for w in wl if w in rec["tags"]) / len(wl)
-        if length_max is not None and rec["kind"] != "instrument":
-            score += 0.2 * (1 - min(1.0, rec["length_s"] / length_max))
-        r = dict(rec)
-        r.pop("m", None)
-        r.update({"score": round(score, 3), "tune": tune, "note": ", ".join(notes)})
-        out.append(r)
+        base.append((rec, hay))
+    # a word that fits no sample is left out and reported
+    used = [t for t in terms if any(term_level(rec, hay, t) > 0 for rec, hay in base)]
+    unused = [t[1] for t in terms if t not in used]
+    if unused and not used and types is None:
+        return {"rows": [], "total": 0, "unused": unused}
+    names = [t[1] for t in used if t[0] == "name"]
+    out = []
+    for rec, hay in base:
+        levels = []
+        for t in used:
+            lv = term_level(rec, hay, t)
+            if lv <= 0:
+                break
+            if t[0] == "ask":
+                levels.append(lv)
+        else:
+            score = 1.0
+            tune, notes = None, []
+            if rec["kind"] == "instrument":
+                score -= 0.6
+            if q:
+                ks, tune, kn = key_score(rec, *q)
+                if ks <= 0:
+                    continue
+                score += ks * 1.5
+                if kn:
+                    notes.append(kn)
+            if br:
+                bs, bn = bpm_score(rec, *br)
+                if bs <= 0:
+                    continue
+                score += bs * 1.5
+                if bn:
+                    notes.append(bn)
+            score += TYPE_SOURCE_BONUS.get(rec.get("type_source"), 0.0)
+            if q and rec.get("key_source") in ("name", "folder"):
+                score += KEY_FROM_NAME_BONUS
+            if names:
+                score += 0.3 * sum(1 for w in names if w in rec["tags"]) / len(names)
+            if levels:
+                score += 0.3 * sum(levels) / len(levels)
+            r = dict(rec)
+            r.pop("m", None)
+            r.update({"attack_s": measured(rec, "attack_s"), "score": round(score, 3), "tune": tune, "note": ", ".join(notes)})
+            out.append(r)
     out.sort(key=lambda r: (-r["score"], r["id"]))
-    return out[:limit] if limit else out
+    rows = []
+    i = 0
+    while i < len(out):
+        j = i
+        while j < len(out) and out[j]["score"] == out[i]["score"]:
+            j += 1
+        rows += spread_rows(out[i:j])
+        i = j
+    total = len(rows)
+    if limit and limit > 0:
+        rows = rows[(page - 1) * limit:page * limit]
+    return {"rows": rows, "total": total, "unused": unused}
+
+
+def find(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, bright=None, words=None,
+         limit=20, length_min=None, index=None, include_restricted=False, attack_max=None, attack_min=None,
+         tail_max=None, tail_min=None, page=1):
+    """One page of the samples that fit, best fit first: the rows of `search`, which says what
+    each argument is and how the rows are ordered."""
+    return search(type=type, key=key, bpm=bpm, length_max=length_max, kind=kind, pack=pack, bright=bright, words=words,
+                  limit=limit, length_min=length_min, index=index, include_restricted=include_restricted,
+                  attack_max=attack_max, attack_min=attack_min, tail_max=tail_max, tail_min=tail_min, page=page)["rows"]
 
 
 # -------------------------------------------------------------------------------------------- CLI
@@ -944,13 +1181,13 @@ def find(type=None, key=None, bpm=None, length_max=None, kind=None, pack=None, b
 def table(rows, show_tune=False):
     if not rows:
         return "(no match)"
-    head = ["id", "kind", "type", "bpm", "key", "len", "peak", "hz", "tags"]
+    head = ["id", "kind", "type", "bpm", "key", "len", "attack", "tail", "peak", "hz", "tags"]
     if show_tune:
         head.insert(5, "tune")
     lines = []
     for r in rows:
         if r["kind"] == "instrument":
-            vals = [r["id"], "instr", r.get("type") or "-", "-", "-", "-", "-", "-",
+            vals = [r["id"], "instr", r.get("type") or "-", "-", "-", "-", "-", "-", "-", "-",
                     f'{r.get("engine")} {r.get("range")} {" ".join(r["tags"][:3])}']
             if show_tune:
                 vals.insert(5, "-")
@@ -959,8 +1196,10 @@ def table(rows, show_tune=False):
             key = "-" if not r.get("key") else r["key"] + ("*" if str(r.get("key_source", "")).startswith("measured") else "")
             if r.get("root_note") and r["kind"] == "one_shot":
                 key += f'({r["root_note"]})'
+            attack, tail = r.get("attack_s"), r.get("tail_s")
             vals = [r["id"], "loop" if r["kind"] == "loop" else "shot", r["type"], bpm, key,
-                    f'{r["length_s"]:.2f}', f'{r["peak_db"] + 0:.1f}'.replace("-0.0", "0.0"), f'{r.get("centroid_hz") or 0:.0f}',
+                    f'{r["length_s"]:.2f}', "-" if attack is None else f"{attack:.3f}", "-" if tail is None else f"{tail:.2f}",
+                    f'{r["peak_db"] + 0:.1f}'.replace("-0.0", "0.0"), f'{r.get("centroid_hz") or 0:.0f}',
                     " ".join(r["tags"][:4])]
             if show_tune:
                 vals.insert(5, "-" if r.get("tune") is None else f'{r["tune"]:+d}')
@@ -972,13 +1211,15 @@ def table(rows, show_tune=False):
 
 
 def parse_cli_query(args):
-    """['808', 'key=F', 'length<2', 'loop', 'type=choir'] -> kwargs for find()."""
+    """['808', 'key=F', 'length<2', 'attack<0.02', 'tail>1', 'loop', 'type=choir', 'page=2'] -> kwargs
+    for find() and search()."""
     kw = {"type": None, "words": []}
     types = []
     for a in args:
-        m = re.fullmatch(r"(?:length|len)\s*([<>])=?\s*([\d.]+)s?", a)
+        m = re.fullmatch(r"(length|len|attack|tail)\s*([<>])=?\s*([\d.]+)s?", a)
         if m:
-            kw["length_max" if m.group(1) == "<" else "length_min"] = float(m.group(2))
+            what = "length" if m.group(1) == "len" else m.group(1)
+            kw[what + ("_max" if m.group(2) == "<" else "_min")] = float(m.group(3))
             continue
         m = re.fullmatch(r"(\w+)=(.*)", a)
         if m:
@@ -989,8 +1230,12 @@ def parse_cli_query(args):
                 kw[k] = v
             elif k in ("limit", "n"):
                 kw["limit"] = int(v)
-            elif k in ("length", "len"):
-                kw["length_max"] = float(v.rstrip("s"))
+            elif k == "page":
+                if not re.fullmatch(r"[0-9]{1,9}", v) or int(v) < 1:
+                    raise ValueError(f"page={v}: use a number from 1")
+                kw["page"] = int(v)
+            elif k in ("length", "len", "attack", "tail"):
+                kw[("length" if k == "len" else k) + "_max"] = float(v.rstrip("s"))
             elif k in ("words", "word"):
                 kw["words"] += v.replace(",", " ").split()
             else:
@@ -1046,11 +1291,14 @@ def main(argv):
     if cmd == "find":
         try:
             kw = parse_cli_query(rest)
-            rows = find(**kw)
+            got = search(**kw)
         except (ValueError, FileNotFoundError) as e:
             print(f"error: {e}")
             return 2
-        print(table(rows, show_tune=bool(kw.get("key"))))
+        print(table(got["rows"], show_tune=bool(kw.get("key"))))
+        print(f'{len(got["rows"])} of {got["total"]} that fit')
+        if got["unused"]:
+            print("No name and no measurement matched: " + ", ".join(got["unused"]))
         return 0
     if cmd == "show":
         r = get(rest[0]) if rest else None

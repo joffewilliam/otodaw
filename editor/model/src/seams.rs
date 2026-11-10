@@ -137,13 +137,26 @@ pub trait Renderer {
     }
 }
 
+/// What a library search found, as library.search returns it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// One page of the records that fit, ordered by how well they fit. Records that fit equally
+    /// come in a fixed order that spreads them over the packs and over dark and bright, short
+    /// and long.
+    pub rows: Vec<PyVal>,
+    /// How many records fit, on all pages.
+    pub total: usize,
+    /// The search words that fit no record and were left out.
+    pub unused: Vec<String>,
+}
+
 /// The sample library. Queries and records are the library's own fields (`library.py`), held
 /// as Python-style values so the command layer can read and print them.
 pub trait Library {
     /// `find` words -> query fields (`type`, `words`, `key`, `limit` ...), as library.parse_cli_query.
     fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>>;
-    /// Records best first, as library.find(**query).
-    fn find(&mut self, query: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>>;
+    /// The records that fit, as library.search(**query).
+    fn search(&mut self, query: &IndexMap<String, PyVal>) -> SR<Found>;
     /// The result table, as library.table(rows, show_tune).
     fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String>;
     /// One record by its full id, as library.get(id).
@@ -203,7 +216,7 @@ impl Library for NoAudio {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
         no()
     }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> {
         no()
     }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
@@ -328,6 +341,12 @@ pub trait Plugins {
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
         let _ = (id, preset);
         false
+    }
+    /// The kept results of `check_sound` for these sounds (plugin id, preset), in the same order,
+    /// without playing anything. None for a sound with no kept result, and for every sound when
+    /// this program keeps none.
+    fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<SoundFacts>> {
+        sounds.iter().map(|_| None).collect()
     }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {

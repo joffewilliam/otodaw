@@ -84,6 +84,9 @@ fn constants_match_python() {
     assert_eq!(pairs(&c["EXCLUDED_LIBS"]), own(names::EXCLUDED_LIBS));
     assert_eq!(pairs(&c["PACK_HINT"]), own(names::PACK_HINT));
     assert_eq!(pairs(&c["TYPE_RULES"]), own(names::TYPE_RULES));
+    assert_eq!(pairs(&c["SHORT_NAME_RULES"]), own(names::SHORT_NAME_RULES));
+    assert_eq!(c["SHORT_NAME_WORDS"].as_u64().unwrap() as usize, names::SHORT_NAME_WORDS);
+    assert_eq!(strs(&c["NO_KEY_LOOPS"]), sorted(names::NO_KEY_LOOPS));
     assert_eq!(pairs(&c["FOLDER_RULES"]), own(names::FOLDER_RULES));
     // ONLY_DIRS
     for (lib, dirs) in c["ONLY_DIRS"].as_object().unwrap() {
@@ -159,8 +162,52 @@ fn key_json(k: Option<names::NameKey>) -> Value {
             "mode": k.mode,
             "octave": k.octave,
             "at": k.at,
+            "weak": k.weak,
         }),
     }
+}
+
+#[test]
+fn sd_and_bd_are_a_snare_and_a_kick_only_in_a_short_name() {
+    // drum machine names
+    assert_eq!(names::type_from_text("011_909_AttackSD_1"), Some("snare"));
+    assert_eq!(names::type_from_text("012_909_AttackBD_1"), Some("kick"));
+    assert_eq!(names::type_from_text("SD"), Some("snare"));
+    // sound design recordings: SD is not a snare here
+    assert_eq!(names::type_from_text("EFX SD Wind Soft Whistling Gusts 04"), None);
+    assert_eq!(names::type_from_text("EFX SD Fire in Metal Stove 03"), None);
+    assert_eq!(names::type_from_text("Mini Countryman F60 SD 03 - EXT DRY - start drive away"), None);
+    assert_eq!(names::type_from_text("EFX SD Flash 24 Ride Rivets 02"), Some("ride"));
+    // the folder of a long name is read the same way
+    assert_eq!(names::type_from_dirs(&["Sonniss", "Mini Countryman F60 SD"], false), None);
+    assert_eq!(names::type_from_dirs(&["TR8", "SD"], false), Some("snare"));
+    // a whole word says it in a name of any length
+    assert_eq!(names::type_from_text("Big Room Layered Snare Hit Wet 03"), Some("snare"));
+}
+
+#[test]
+fn a_lone_last_letter_is_a_key_only_for_a_sound_with_a_pitch() {
+    let m = serde_json::json!({"length_s": 0.4, "peak_db": -1.0});
+    let key_of = |rel: &str| {
+        let root = Path::new("/lib/x");
+        let rec = names::make_record("x", root, &root.join(rel), &m);
+        (rec["type"].as_str().map(String::from), rec["key"].as_str().map(String::from), rec["key_source"].as_str().map(String::from))
+    };
+    let some = |t: &str, k: &str, s: &str| (Some(t.to_string()), Some(k.to_string()), Some(s.to_string()));
+    assert_eq!(key_of("808s/Clean 808 F.wav"), some("808", "F", "name"));
+    // take A of a snare, and of a sound design recording that used to be read as a snare in A
+    assert_eq!(key_of("Drums/Snare A.wav"), (Some("snare".into()), None, None));
+    assert_eq!(key_of("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav").1, None);
+    assert_ne!(key_of("Cymbal Flash/EFX SD Lfe Pulsing Ring Out 02 A.wav").0, Some("snare".to_string()));
+    // a key that is written as one still counts for any sound
+    assert_eq!(key_of("Drums/Snare (A).wav"), some("snare", "A", "name"));
+    assert_eq!(key_of("Drums/Snare F#.wav"), some("snare", "F#", "name"));
+    assert_eq!(key_of("Kit Gm/Clap 2.wav"), some("clap", "Gm", "folder"));
+    assert_eq!(key_of("Kit G/Clap 2.wav"), (Some("clap".into()), None, None));
+    // the key that is sure counts before the last letter
+    assert_eq!(key_of("F# Bass 01 A.wav"), some("bass", "F#", "name"));
+    assert!(names::parse_key("Ring Out 02 A").unwrap().weak);
+    assert!(!names::parse_key("Ring Out (A)").unwrap().weak);
 }
 
 fn num_opt(v: &Value) -> Option<f64> {

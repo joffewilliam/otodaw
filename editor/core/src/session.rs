@@ -19,7 +19,7 @@ use music_model::commands::{waiting_line, Batch, CmdError, Env, OptionSong, Sess
 use music_model::export::{ExportError, ExportReport, ExportSpec};
 use music_model::py::PyVal;
 use music_model::pybridge::{self, PyBridge};
-use music_model::seams::{Backends, BuiltSample, KeyRead, Library, RenderReport, Renderer, SampleBuilder, SeamError, SR};
+use music_model::seams::{Backends, BuiltSample, Found, KeyRead, Library, RenderReport, Renderer, SampleBuilder, SeamError, SR};
 use music_model::song::Song;
 use indexmap::IndexMap;
 use std::cell::RefCell;
@@ -147,7 +147,7 @@ impl Library for NoSound {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
         self.no()
     }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> {
         self.no()
     }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
@@ -166,7 +166,7 @@ impl Library for NoSound {
 struct UnavailableLibrary(String);
 impl Library for UnavailableLibrary {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> { Err(SeamError::User(self.0.clone())) }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> { Err(SeamError::User(self.0.clone())) }
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> { Err(SeamError::User(self.0.clone())) }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> { Err(SeamError::User(self.0.clone())) }
     fn get(&mut self, _: &str) -> SR<Option<PyVal>> { Err(SeamError::User(self.0.clone())) }
     fn ids(&mut self) -> SR<Vec<String>> { Err(SeamError::User(self.0.clone())) }
@@ -210,7 +210,7 @@ impl IndexFile {
 
 impl Library for IndexFile {
     fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>> { self.current().parse_query(args) }
-    fn find(&mut self, q: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> { self.current().find(q) }
+    fn search(&mut self, q: &IndexMap<String, PyVal>) -> SR<Found> { self.current().search(q) }
     fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String> { self.current().table(rows, show_tune) }
     fn get(&mut self, id: &str) -> SR<Option<PyVal>> { self.current().get(id) }
     fn ids(&mut self) -> SR<Vec<String>> { self.current().ids() }

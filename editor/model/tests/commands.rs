@@ -4154,8 +4154,8 @@ impl music_model::seams::Library for TwoSamples {
     fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
         Err(SeamError::User("no query".into()))
     }
-    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
-        Ok(vec![])
+    fn search(&mut self, _: &IndexMap<String, PyVal>) -> SR<Found> {
+        Ok(Found::default())
     }
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
         Ok(String::new())
@@ -4166,6 +4166,86 @@ impl music_model::seams::Library for TwoSamples {
     fn ids(&mut self) -> SR<Vec<String>> {
         Ok(vec!["packa/kick_one".into(), "packa/kick_two".into(), "packb/snare_x".into()])
     }
+}
+
+/// A library of 23 claps for the `find` command's own lines. It reads `n=`, `page=` and `key=`,
+/// gives the page asked for, fits no sample to the word "glassy", and finds nothing for "nothing"
+/// or in the key of C.
+struct Claps;
+
+impl music_model::seams::Library for Claps {
+    fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>> {
+        let mut q = IndexMap::new();
+        let mut words = vec![];
+        for a in args {
+            if let Some(v) = a.strip_prefix("n=") {
+                q.insert("limit".to_string(), PyVal::Int(v.parse().unwrap()));
+            } else if let Some(v) = a.strip_prefix("page=") {
+                q.insert("page".to_string(), PyVal::Int(v.parse().unwrap()));
+            } else if let Some(v) = a.strip_prefix("key=") {
+                q.insert("key".to_string(), PyVal::Str(v.to_string()));
+            } else {
+                words.push(PyVal::Str(a.clone()));
+            }
+        }
+        q.insert("words".to_string(), PyVal::List(words));
+        Ok(q)
+    }
+    fn search(&mut self, q: &IndexMap<String, PyVal>) -> SR<Found> {
+        let words: Vec<String> = match q.get("words") {
+            Some(PyVal::List(l)) => l.iter().map(PyVal::str).collect(),
+            _ => vec![],
+        };
+        let unused: Vec<String> = words.iter().filter(|w| *w == "glassy").cloned().collect();
+        let in_c = matches!(q.get("key"), Some(PyVal::Str(k)) if k.starts_with('C'));
+        if in_c || words.iter().any(|w| w == "nothing") {
+            return Ok(Found { rows: vec![], total: 0, unused });
+        }
+        let num = |k: &str, or: usize| q.get(k).and_then(PyVal::as_num).map_or(or, |v| v as usize);
+        let (limit, page) = (num("limit", 20), num("page", 1));
+        let all: Vec<PyVal> = (0..23).map(|i| PyVal::Dict(IndexMap::from([("id".to_string(), PyVal::Str(format!("pack/clap_{i:02}")))]))).collect();
+        let rows = if limit == 0 { all } else { all.into_iter().skip((page - 1) * limit).take(limit).collect() };
+        Ok(Found { rows, total: 23, unused })
+    }
+    fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String> {
+        let ids: Vec<String> = rows.iter().map(|r| if let PyVal::Dict(d) = r { d["id"].str() } else { String::new() }).collect();
+        Ok(format!("{}{}", if show_tune { "tune\n" } else { "" }, ids.join("\n")))
+    }
+    fn get(&mut self, _: &str) -> SR<Option<PyVal>> {
+        Ok(None)
+    }
+    fn ids(&mut self) -> SR<Vec<String>> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn find_says_how_many_samples_fit_the_next_rows_and_the_words_it_left_out() {
+    let mut e = T::new("find_lines").basic(4);
+    e.s.backends.borrow_mut().library = Box::new(Claps);
+    let ids = |from: usize, to: usize| (from..to).map(|i| format!("pack/clap_{i:02}")).collect::<Vec<_>>();
+    let with = |first: &str, rows: Vec<String>, last: &[&str]| [vec![first.to_string()], rows, last.iter().map(|s| s.to_string()).collect()].concat();
+    // the first line counts every sample that fits, and the last names the command for the next rows
+    assert_eq!(e.run("find clap key=any"), with("1-10 of 23 samples that fit:", ids(0, 10), &["Next rows: find clap key=any page=2"]));
+    assert_eq!(e.run("find clap key=any page=2"), with("11-20 of 23 samples that fit:", ids(10, 20), &["Next rows: find clap key=any page=3"]));
+    assert_eq!(e.run("find clap key=any page=3"), with("21-23 of 23 samples that fit:", ids(20, 23), &[]));
+    assert_eq!(e.run("find clap key=any n=5 page=2"), with("6-10 of 23 samples that fit:", ids(5, 10), &["Next rows: find clap key=any n=5 page=3"]));
+    // every sample on one page: no range and no next rows
+    assert_eq!(e.run("find clap key=any n=30"), with("23 samples that fit:", ids(0, 23), &[]));
+    assert_eq!(e.run("find clap key=any n=0"), with("23 samples that fit:", ids(0, 23), &[]));
+    // a page after the last one
+    assert_eq!(e.run("find clap key=any page=4"), ["no rows on page 4: the last page is 3"]);
+    // a word that fits no sample is named under the table
+    let left_out = "No name and no measurement matched: glassy. Say it another way.";
+    assert_eq!(e.run("find glassy clap key=any"), with("1-10 of 23 samples that fit:", ids(0, 10), &[left_out, "Next rows: find glassy clap key=any page=2"]));
+    assert_eq!(e.run("find nothing glassy key=any"), ["no match", left_out]);
+    assert_eq!(e.run("find nothing key=any"), ["no match; try fewer words"]);
+    // the song's key (C minor) is tried first; with nothing in it, the samples of every key
+    // are listed and the first line says so
+    let out = e.run("find clap");
+    assert_eq!(out[0], "1-10 of 23 samples that fit (none in C minor; these are in other keys: tune or pitch them):");
+    assert_eq!(out.last().unwrap(), "Next rows: find clap page=2");
+    assert_eq!(e.run("find nothing"), ["no match (none in C minor; these are in other keys: tune or pitch them); try fewer words"]);
 }
 
 #[test]

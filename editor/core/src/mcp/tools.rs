@@ -47,13 +47,17 @@ Preserve continuity when requested. See the guide's Composing a distinct song se
 - Genre files describe a style, not one previous project. Don't turn a project's key, preset, \
 melody shape or chord progression into a reusable requirement. Treat existing project-specific \
 choices as examples unless this user's brief calls for them.
-- Choose each part's sound before you write its notes. The genre's [layers] list the parts. Run \
-instruments <the part's role> for each part; refine the search when its results miss the intended \
-timbre. For a new lead, compare a few suitable candidates with different characters; search rank \
-isn't an artistic recommendation. Choose by attack, sustain, texture and musical role, not the \
-first familiar preset. Load a result with the command it shows. Use a plugin or sampled instrument \
-when one fits. Use a built-in instrument only when nothing else fits, and say why in done. Each \
-result says how it tested: \
+- Choose each part's sound before you write its notes. The genre's [layers] list the parts. For \
+each part, run instruments with the instrument's name and a description of the sound this song \
+needs (instruments bright plucked lead, instruments dark sub bass with a slow attack). For drum \
+hits and loops, run find the same way (find punchy kick, find 808 long tail). Both searches \
+compare the describing words with what each sound measures, not with its name, so a different \
+description lists different sounds. The rows are one page of what fits: when none is the sound \
+you described, run the next page (page=2) or say it another way before you settle. For a new \
+lead, compare a few candidates with different characters. Choose by attack, sustain, texture and \
+musical role, not the first familiar preset. Load a result with the command it shows. Use a \
+plugin or sampled instrument when one fits. Use a built-in instrument only when nothing else \
+fits, and say why in done. Each result says how it tested: \
 choose from that yourself, and stay inside the notes it plays.
 - Compose the hook's rhythm, rests and phrasing deliberately before expanding its pitches. \
 Explore contrasting short ideas and develop the strongest fit. Avoid defaulting to even eighth \
