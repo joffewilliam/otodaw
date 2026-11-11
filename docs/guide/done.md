@@ -24,8 +24,9 @@ So work to the request and the plan, and use the checks as your ears:
 - **Never explain away a part the user named.** If they asked for an arpeggio and the song has
   none, write the arpeggio. The summary is not the place to say why it is missing.
 - **Keep the genre the user asked for.** If it has no file, write the file (topic `genres`).
-- **Keep measuring.** One render and one fix is rarely enough: fix, run `levels` again, read it
-  again. Most songs need three or more rounds on the whole song.
+- **Fix until the lines are gone.** Each batch that changes the sound ends with the problems in
+  the bars it changed. Fix them, then run `levels all` again: most songs need three or more rounds
+  on the whole song.
 
 Say why instead of fixing only when the line is wrong about this song: a drone piece that is
 meant to stay level, a style with no drums. Then say it plainly in the summary.

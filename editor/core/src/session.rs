@@ -23,12 +23,16 @@ use music_model::seams::{Backends, BuiltSample, Found, KeyRead, Library, RenderR
 use music_model::song::Song;
 use indexmap::IndexMap;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// The check that runs after an agent's batch that changed the sound of some bars (the MCP
+/// server's: it renders those bars and lists their problems). Its lines end the batch's output.
+pub type AfterBatch = Arc<dyn Fn(&mut Session, &BTreeSet<i64>) -> Vec<String> + Send + Sync>;
 
 /// Who the window's own edits run as.
 pub const USER: &str = music_model::commands::USER;
@@ -370,6 +374,8 @@ pub struct Sessions {
     background: Arc<Mutex<Option<Arc<Run>>>>,
     /// The tools that also answer as lines of a batch (`set_host_tools`).
     host_tools: Arc<Mutex<Option<HostTools>>>,
+    /// The check after an agent's batch (`set_after_batch`).
+    after_batch: Arc<Mutex<Option<AfterBatch>>>,
     no_sound: Option<String>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -381,6 +387,8 @@ impl Sessions {
         let (atx, arx) = unbounded::<Job>();
         let host_tools: Arc<Mutex<Option<HostTools>>> = Default::default();
         let tools = host_tools.clone();
+        let after_batch: Arc<Mutex<Option<AfterBatch>>> = Default::default();
+        let after = after_batch.clone();
         let thread = std::thread::Builder::new()
             .name("song-commands".into())
             .spawn(move || {
@@ -392,17 +400,24 @@ impl Sessions {
                     sessions: HashMap::new(),
                     busy: None,
                     host_tools: tools,
+                    after_batch: after,
+                    unchecked: HashMap::new(),
                 };
                 w.run(urx, arx);
             })
             .map_err(|e| format!("song commands: {e}"))?;
-        Ok(Sessions { user: Some(utx), agent: Some(atx), background: Default::default(), host_tools, no_sound, thread: Some(thread) })
+        Ok(Sessions { user: Some(utx), agent: Some(atx), background: Default::default(), host_tools, after_batch, no_sound, thread: Some(thread) })
     }
 
     /// The tools a batch line may name (the MCP server's `levels` and `guide`): every batch run
     /// from now on asks `tools` for a line that names one of the agent's tools.
     pub fn set_host_tools(&self, tools: HostTools) {
         *self.host_tools.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
+    }
+
+    /// The check after every agent batch from now on that changes the sound of some bars.
+    pub fn set_after_batch(&self, check: AfterBatch) {
+        *self.after_batch.lock().unwrap_or_else(|e| e.into_inner()) = Some(check);
     }
 
     /// Why audio commands can't run, or None when they can.
@@ -536,6 +551,8 @@ struct Current {
     batch: Batch,
     run: Arc<Run>,
     done: tokio::sync::oneshot::Sender<()>,
+    /// An agent's batch: the song as it was before it, for the check after it.
+    before: Option<Song>,
 }
 
 /// The sessions' thread.
@@ -547,6 +564,10 @@ struct Worker {
     /// The session of the agent batch running now (kept when another song opens).
     busy: Option<(PathBuf, String)>,
     host_tools: Arc<Mutex<Option<HostTools>>>,
+    after_batch: Arc<Mutex<Option<AfterBatch>>>,
+    /// Bars an agent's batch changed that no check has measured yet: a batch that stopped at a
+    /// failing line hands them to the next one.
+    unchecked: HashMap<(PathBuf, String), BTreeSet<i64>>,
 }
 
 impl Worker {
@@ -712,7 +733,13 @@ plugins:
         let batch = Batch::new(text);
         let next = batch.upcoming().map(|(i, l)| (i, l.to_string()));
         run.with(|s| s.running = next);
-        Some(Current { key, batch, run, done })
+        // an agent's batch: the song before it, read again if the file changed
+        let before = if key.1 != USER {
+            self.sessions.get_mut(&key).and_then(|s| s.refresh().ok().and_then(|_| s.song.clone()))
+        } else {
+            None
+        };
+        Some(Current { key, batch, run, done, before })
     }
 
     /// Run the batch's next line and show its output. False when the batch is over.
@@ -731,15 +758,47 @@ plugins:
         more
     }
 
+    /// The check after an agent's batch: the bars whose sound it changed, with those a batch
+    /// that failed left unchecked. A batch that failed keeps its bars for the next; one that
+    /// ended the turn (`done` went through) is not checked.
+    fn check_after(&mut self, key: &(PathBuf, String), before: &Song, out: &[String], ok: bool) -> Vec<String> {
+        let Some(check) = self.after_batch.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return vec![] };
+        let Some(s) = self.sessions.get_mut(key) else { return vec![] };
+        let changed = match &s.song {
+            Some(after) => music_model::batch_bars::changed_bars(before, after),
+            None => BTreeSet::new(),
+        };
+        let last = s.song.as_ref().map(|x| x.info.bars).unwrap_or(0);
+        let mut bars = self.unchecked.remove(key).unwrap_or_default();
+        bars.extend(changed);
+        bars.retain(|b| *b >= 1 && *b <= last);
+        if bars.is_empty() {
+            return vec![];
+        }
+        let turn_ended = out.iter().any(|l| l.split_once(": ").is_some_and(|(n, rest)| n.chars().all(|c| c.is_ascii_digit()) && rest.starts_with("turn done:")));
+        if turn_ended {
+            return vec![];
+        }
+        if !ok {
+            self.unchecked.insert(key.clone(), bars);
+            return vec![];
+        }
+        let Some(s) = self.sessions.get_mut(key) else { return vec![] };
+        check(s, &bars)
+    }
+
     /// `gesture`: the history mark from before the batch, when the batch is one undo step. The
     /// steps are joined before the caller is told the batch ended, so a read of the undo history
     /// right after never sees the unjoined steps.
     fn end(&mut self, c: Current, gesture: Option<u64>) {
-        let Current { key, batch, run, done } = c;
-        let (out, ok) = match self.sessions.get_mut(&key) {
+        let Current { key, batch, run, done, before } = c;
+        let (mut out, ok) = match self.sessions.get_mut(&key) {
             Some(s) => batch.finish(s),
             None => (batch.out().to_vec(), false),
         };
+        if let Some(before) = before {
+            out.extend(self.check_after(&key, &before, &out, ok));
+        }
         if let (Some(mark), Some(s)) = (gesture, self.sessions.get(&key)) {
             let _ = s.merge_history_since(mark);
         }

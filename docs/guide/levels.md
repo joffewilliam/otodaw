@@ -7,9 +7,14 @@ and reports on them. It is a line of a batch or a tool call; both give the same 
 
 | Line in a batch | Does |
 |---|---|
-| `levels verse`, `levels 9-16` | Renders that section or those bars and reports. Use it after each section. |
+| `levels verse`, `levels 9-16` | Renders that section or those bars and reports. |
 | `levels all` | The whole song. `done` needs this one, newer than your last change. `levels render=all` is the same. |
 | `levels` | Reports on the last render again. |
+
+You don't need `levels` after each section. After a batch that changes notes, clips, patterns,
+instruments, effects, sends or automation, `run` renders the bars it changed (the first 32 of
+them) with stems and ends with their problem lines, the worst first, 8 at most. A batch that ends
+with its own `levels` of those bars gets no second check. `levels <bars>` gives the whole report.
 
 As a tool, `levels` takes `render` (bars, a section or `all`), or `source=live` with `seconds`
 to read the meters while the song plays.

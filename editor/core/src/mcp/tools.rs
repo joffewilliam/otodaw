@@ -55,8 +55,8 @@ effects. A preset left as loaded sounds like every other song that used it.
 - Write parts that develop, and make each section differ from the last. A loop copied through \
 the song is the most common fault.
 - Use automation as a normal tool: sweeps, ramps and throws are what make a song move.
-- Measure, fix and measure again: measure and levels after each section, levels all and repeats \
-all before done. Fix the fault a line names. Never add an effect, a lane or a note only to make \
+- After a batch that changes the sound, run renders the bars it changed and lists their \
+problems. Fix them before the next section. levels all and repeats all before done. Fix the fault a line names. Never add an effect, a lane or a note only to make \
 a line go away: the lines are the only way you learn how the song sounds.
 - done going through is the least a song must be. Never run done a second time just to get past \
 a line that stops it once: that sends the user a fault you know about.
@@ -131,7 +131,8 @@ fn tool_list() -> Vec<Tool> {
              their output. It stops at the first failing line; the lines before it are saved. A batch still \
              running after 4 minutes goes on in the background; status shows the rest. Two tools also work as \
              a line of a batch: guide <topic>, and levels <bars>, levels <section> or levels all. The other \
-             tools are tool calls only: as a line they fail the batch, and the error gives the call to make.",
+             tools are tool calls only: as a line they fail the batch, and the error gives the call to make. \
+             After a batch that changes the sound, it renders the bars the batch changed and lists their problems.",
             schema(json!({
                 "type": "object",
                 "properties": {"commands": {"type": "string", "description": "Command lines, one per line"}},
@@ -249,6 +250,9 @@ impl Tools {
         // `levels` and `guide` typed as lines of a run answer as the tools do
         let for_batch = settings.clone();
         sessions.set_host_tools(Arc::new(move |s, toks| in_batch::line(&for_batch, s, toks)));
+        // a batch that changed the sound ends with the problems of the bars it changed
+        let for_after = settings.clone();
+        sessions.set_after_batch(Arc::new(move |s, bars| in_batch::after_batch(&for_after, s, bars)));
         // a recording pass the agent started stops with its turn
         let (weak, h) = (Arc::downgrade(&transports), host.clone());
         turn.on_end(Arc::new(move || {
