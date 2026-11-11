@@ -27,11 +27,62 @@ Outside the code, also before sale:
   their output is fine; shipping Surge XT inside the installer would bring GPL 3 terms.
 - **Sample libraries** are not shipped. Several forbid redistribution; their terms are in
   `tools/music/CREDITS.md` and `tools/music/assets.lock.json` (both shipped, for the
-  browser's licence column).
+  browser's licence column). The recorded instruments below are shipped: they are built only
+  from libraries that allow it.
 - **WebView2** is Microsoft's runtime, already part of Windows 11; the installer downloads
   its bootstrapper only when it's missing.
 - The **Visual C++ runtime** is linked into both exes (`editor/.cargo/config.toml`,
   `+crt-static`), so a clean PC needs no redistributable.
+
+## Recorded instruments
+
+The 40 instruments in `instruments/` are shipped. `tools/music/build_instruments.py` builds
+them from the recipes in `instruments_src/`, only from recordings that may be redistributed and
+sold: CC0, CC BY 4.0 and MIT. `docs/licences.txt` lists each one's credit and prints the notices
+that CC BY 4.0 and MIT ask for (`instruments_src/notices/`).
+
+| Instrument | Source | Licence | Credit |
+|---|---|---|---|
+| Accordion | freepats_accordion | CC0-1.0 | FreePats Button Accordion HN; a Hohner accordion recorded by Jeff Stauffer, sound bank by michael02022 |
+| Alto recorder | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Alto sax | weresax | CC0-1.0 | Weresax (Karoryfer Samples) |
+| Bagpipe | freepats_bagpipe | CC0-1.0 | FreePats Bagpipe; recorded by Gilles Sadowski on a bagpipe in G designed by Rémy Dubois and built by Olle Geris |
+| Baritone sax | bear_sax | CC0-1.0 | Bear Sax (Karoryfer Samples); a 1926 Conn baritone saxophone |
+| Bassoon | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Brass section | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Brush kit | swirly_drums | CC0-1.0 | Swirly Drums (Karoryfer Samples) |
+| Cello | bigcat_cello | CC0-1.0 | Karoryfer x bigcat cello (Karoryfer Samples); cello performed by Kamila Borowiak |
+| Cellos | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Choir aah | epic_choir | CC-BY-4.0 | Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw |
+| Choir ooh | epic_choir | CC-BY-4.0 | Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw |
+| Church organ | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Clarinet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Double bass bowed | meatbass | CC0-1.0 | Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof |
+| Double bass plucked | meatbass | CC0-1.0 | Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof |
+| Drum kit | VCSL, big_rusty_drums | CC0-1.0 | Big Rusty Drums (Karoryfer Samples); hand percussion from the Versilian Community Sample Library, Versilian Studios LLC |
+| Erhu | aliexpress_erhu | CC0-1.0 | Aliexpress Erhu (sfzinstruments) |
+| Flute | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| French horn | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Grand piano | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Harmonica | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Harpsichord | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Muted trumpet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Oboe | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Pan flute | party_pipes | MIT | Party Pipes (Singing Straws) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw |
+| Piccolo | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Pizzicato strings | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Soprano sax | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| String section | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Tenor sax | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Timpani | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Tremolo strings | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Trombone | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Trumpet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Tuba | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Upright piano | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Violas | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Violin | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Violins | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 
 ## Plugin host and vendored code
 

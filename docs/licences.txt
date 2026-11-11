@@ -16644,3 +16644,158 @@ here; the text of the Apache 2.0, MIT and BSD licences is printed above.
   webview2-com-sys 0.39.1: MIT
     authors: not given
     source: https://github.com/wravery/webview2-rs
+==============================================================================
+Recorded instruments that come with the app
+==============================================================================
+
+Each instrument is built from the recordings named here. CC0-1.0 recordings are in the
+public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.
+
+  Accordion: CC0-1.0
+    FreePats Button Accordion HN; a Hohner accordion recorded by Jeff Stauffer, sound bank by michael02022
+  Alto recorder: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Alto sax: CC0-1.0
+    Weresax (Karoryfer Samples)
+  Bagpipe: CC0-1.0
+    FreePats Bagpipe; recorded by Gilles Sadowski on a bagpipe in G designed by Rémy Dubois and built by Olle Geris
+  Baritone sax: CC0-1.0
+    Bear Sax (Karoryfer Samples); a 1926 Conn baritone saxophone
+  Bassoon: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Brass section: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Brush kit: CC0-1.0
+    Swirly Drums (Karoryfer Samples)
+  Cello: CC0-1.0
+    Karoryfer x bigcat cello (Karoryfer Samples); cello performed by Kamila Borowiak
+  Cellos: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Choir aah: CC-BY-4.0
+    Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw
+  Choir ooh: CC-BY-4.0
+    Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw
+  Church organ: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Clarinet: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Double bass bowed: CC0-1.0
+    Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof
+  Double bass plucked: CC0-1.0
+    Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof
+  Drum kit: CC0-1.0
+    Big Rusty Drums (Karoryfer Samples); hand percussion from the Versilian Community Sample Library, Versilian Studios LLC
+  Erhu: CC0-1.0
+    Aliexpress Erhu (sfzinstruments)
+  Flute: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  French horn: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Grand piano: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Harmonica: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Harpsichord: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Muted trumpet: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Oboe: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Pan flute: MIT
+    Party Pipes (Singing Straws) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw
+  Piccolo: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Pizzicato strings: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Soprano sax: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  String section: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Tenor sax: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Timpani: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Tremolo strings: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Trombone: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Trumpet: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Tuba: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Upright piano: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Violas: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Violin: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Violins: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+
+==============================================================================
+Used by:
+  Choir aah (instrument)
+  Choir ooh (instrument)
+==============================================================================
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+The samples, SFZ programs and demos of epic-choir are a derived work of VocalSet
+(Wilkins, J., Prem Seetharaman, Alison Wahl, & Bryan Pardo. (2018). VocalSet: A Singing Voice Dataset
+(Version 1.2) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.1442513), licensed under CC BY 4.0,
+and are released under the same licence by thepok (2026). Changes: see README.md and ATTRIBUTION.txt.
+
+AgentSound vocalset-choir - ATTRIBUTION / LICENCE
+
+The samples of this pack are derived from VocalSet, licensed under the Creative Commons Attribution 4.0
+International licence (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/):
+
+  Wilkins, J., Prem Seetharaman, Alison Wahl, & Bryan Pardo. (2018). VocalSet: A Singing Voice Dataset (Version 1.2) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.1442513
+
+Paper: J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo: "VocalSet: A Singing Voice Dataset", Proceedings of the 19th International Society for Music Information Retrieval Conference (ISMIR), Paris, 2018.
+
+Changes: Derived work: segments of the VocalSet long tones / scales / arpeggios (straight, pp, forte, slow piano / forte; vowels a e i o u) cut, pitch-shifted by at most 2 semitones, their sustains extended from their own audio, level-matched, placed in a simulated hall and summed per note into section samples (one real singer per take).
+
+Singers used (anonymous ids and voice types of the dataset's readme-anon.txt):
+  S: f1 (soprano), f2 (soprano), f3 (soprano), f4 (soprano), f5 (mezzo-soprano), f6 (soprano), f7 (soprano), f8 (mezzo-soprano), f9 (soprano)
+  A: f1 (soprano), f2 (soprano), f3 (soprano), f4 (soprano), f5 (mezzo-soprano), f6 (soprano), f7 (soprano), f8 (mezzo-soprano), f9 (soprano), m9 (countertenor)
+  T: m1 (baritone), m2 (tenor), m3 (tenor), m4 (bass(?)), m5 (baritone), m6 (baritone), m7 (tenor(?)), m8 (bass), m10 (bass-baritone), m11 (tenor)
+  B: m1 (baritone), m2 (tenor), m3 (tenor), m4 (bass(?)), m5 (baritone), m6 (baritone), m7 (tenor(?)), m8 (bass), m10 (bass-baritone), m11 (tenor)
+
+Anything published with this pack (the pack itself or music made with it) should credit:
+  "Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
+   https://doi.org/10.5281/zenodo.1442513"
+
+No endorsement by the VocalSet authors is implied. The CC BY 4.0 licence text: see the URL above.
+
+==============================================================================
+Used by:
+  Pan flute (instrument)
+==============================================================================
+
+Party Pipes (Singing Straws) by Malaclypse the Younger
+The notice below is the licence in the header of Singing Straws.sfz.
+Alterations: the samples were trimmed, levelled and converted to FLAC for otodaw.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies ofthe Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software. Additionally, all
+alterations which are distributed are to be attributed to the person or
+organization making them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
