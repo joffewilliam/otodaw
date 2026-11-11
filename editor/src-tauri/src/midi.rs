@@ -282,8 +282,9 @@ fn value_of(song: &Song, t: &Target) -> Option<f64> {
         return Some(v.value.v);
     }
     let kind = music_model::builtin::kind_of(&p.id).unwrap_or("synth");
-    let i = music_model::builtin::params(kind).iter().position(|q| q.id == t.param)?;
-    music_model::builtin::base_values(p).get(i).copied().or_else(|| music_model::builtin::params(kind).get(i).map(|q| q.default))
+    // base_values is by id
+    let q = music_model::builtin::params(kind).into_iter().find(|q| q.id == t.param)?;
+    Some(music_model::builtin::base_values(p).get(q.id as usize).copied().unwrap_or(q.default))
 }
 
 /// `invoke('midi_learn', { track, control, fx })`: the next knob or fader moved binds to it. `fx`

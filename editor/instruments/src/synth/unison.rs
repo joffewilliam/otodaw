@@ -10,7 +10,7 @@
 use super::{cross, wrap, OscV};
 use crate::blep::Ring;
 use crate::params::CONTROL;
-use crate::wavetable::FramePair;
+use crate::wavetable::Frames;
 
 /// Where the saw's band-limited steps go: straight into the ring, or into a list that is played
 /// into the ring later in the same order (`Steps`).
@@ -64,7 +64,7 @@ impl StepSink for Steps {
 /// # Safety
 /// SIMD only in code compiled with AVX2, on a CPU that has it.
 #[inline(always)]
-pub(super) unsafe fn wavetable_with<const SIMD: bool>(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f32) {
+pub(super) unsafe fn wavetable_with<const SIMD: bool>(os: &mut OscV, fr: &Frames, dpm: f64) -> (f32, f32, f32) {
     #[cfg(target_arch = "x86_64")]
     if SIMD {
         return avx2::wavetable(os, fr, dpm);
@@ -87,7 +87,7 @@ pub(super) unsafe fn saw_with<const SIMD: bool>(os: &mut OscV, sink: &mut impl S
 
 /// Wavetable oscillator: moves the phases one frame and returns the (left, right, mono) sums.
 #[inline(always)]
-pub(super) fn wavetable(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f32) {
+pub(super) fn wavetable(os: &mut OscV, fr: &Frames, dpm: f64) -> (f32, f32, f32) {
     let (mut al, mut ar, mut mono) = (0f32, 0f32, 0f32);
     wavetable_each(os, fr, dpm, |_, val, g| {
         al += val * g[0];
@@ -99,7 +99,7 @@ pub(super) fn wavetable(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f
 
 /// `wavetable`'s phase steps, handing each voice's (index, value, gains) to `f` in voice order.
 #[inline(always)]
-pub(super) fn wavetable_each(os: &mut OscV, fr: &FramePair, dpm: f64, mut f: impl FnMut(usize, f32, &[f32; 4])) {
+pub(super) fn wavetable_each(os: &mut OscV, fr: &Frames, dpm: f64, mut f: impl FnMut(usize, f32, &[f32; 4])) {
     for u in 0..os.n {
         let e1 = os.e[u] + os.inc[u] + dpm;
         let q = wrap(e1);
@@ -152,7 +152,7 @@ pub(super) mod avx2 {
     use super::super::{cross, OscV};
     use super::StepSink;
     use crate::params::CONTROL;
-    use crate::wavetable::FramePair;
+    use crate::wavetable::Frames;
     use std::arch::x86_64::*;
 
     /// Bit per lane: lo <= x < hi (false for NaN).
@@ -202,7 +202,7 @@ pub(super) mod avx2 {
 
     /// `super::wavetable`, four voices at a time.
     #[inline(always)]
-    pub unsafe fn wavetable(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f32) {
+    pub unsafe fn wavetable(os: &mut OscV, fr: &Frames, dpm: f64) -> (f32, f32, f32) {
         let n = os.n;
         let dv = _mm256_set1_pd(dpm);
         let x = [
@@ -270,10 +270,10 @@ pub(super) mod avx2 {
         let mut fb = [[0f32; 8]; CONTROL];
         let mut levs = [0f32; CONTROL];
         let mut mono = 0.0;
-        // a position that holds still reads the same two frames all stretch (adding a zero step
-        // can only turn -0 into 0, which picks the same frame)
-        let still = os.pos_step == 0.0;
-        let fr_still = table.frames_at(os.mip, os.pos);
+        // a position and a copy mix that hold still read the same frames all stretch (adding a
+        // zero step can only turn -0 into 0, which picks the same frame)
+        let still = os.pos_step == 0.0 && os.mipw_step == 0.0;
+        let fr_still = table.frames_mix(os.mip, os.mipw, os.pos);
         for k in 0..frames {
             let pm = 0.0;
             let dpm = pm - os.pm_prev;
@@ -283,7 +283,7 @@ pub(super) mod avx2 {
             let fr = if still {
                 &fr_still
             } else {
-                fr_moving = table.frames_at(os.mip, os.pos);
+                fr_moving = table.frames_mix(os.mip, os.mipw, os.pos);
                 &fr_moving
             };
             let dv = _mm256_set1_pd(dpm);
@@ -329,6 +329,7 @@ pub(super) mod avx2 {
             os.level += os.level_step;
             os.pos += os.pos_step;
             os.fm += os.fm_step;
+            os.mipw += os.mipw_step;
         }
         s.store(os);
         if WIDE {
@@ -414,6 +415,7 @@ pub(super) mod avx2 {
             os.level += os.level_step;
             os.pos += os.pos_step;
             os.fm += os.fm_step;
+            os.mipw += os.mipw_step;
         }
         s.store(os);
         if WIDE {

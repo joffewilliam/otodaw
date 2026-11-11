@@ -2,7 +2,7 @@
 //! of the high end. Each stage is computed from the input; nothing is added when the input is
 //! silent (no hiss).
 //!
-//! Signal path, per channel: wow and flutter (a delay that moves) -> drive (tanh, 2x oversampled)
+//! Signal path, per channel: wow and flutter (a delay that moves) -> drive (tanh at 16 times 48 kHz)
 //! -> head bump (a peak at 70 Hz) -> high roll-off (a 2nd-order low-pass) -> `mix` with the dry
 //! signal.
 //!
@@ -10,7 +10,9 @@
 //!   1) and a fast one (`flutter`, about 6.5 and 11 Hz, up to 0.12 ms). `D0` is 2.8 ms rounded to
 //!   whole frames, so at depth 0 the delay is exact and no sound is smeared. The two wobbles are
 //!   sums of two sines, the same left and right, from the start of the sound. They move the pitch
-//!   by at most about 0.8 % (wow) and 0.5 % (flutter) at depth 1.
+//!   by at most about 0.8 % (wow) and 0.5 % (flutter) at depth 1. The moving delay is read with
+//!   six-point Lagrange interpolation (-0.2 dB at 10 kHz, -1.4 dB at 15 kHz at a half-frame
+//!   position, against -0.5 and -2.5 dB for the Catmull-Rom read it replaced).
 //! - Drive: `tanh(g x) / g`, `g = 10^(drive / 20)`. Quiet sounds keep their level; loud peaks are held
 //!   to `1 / g`. The harmonics are odd ones (3rd, 5th, ...), and rise with the drive.
 //! - Head bump: a +`bump` dB peak at 70 Hz, Q 0.8.
@@ -50,6 +52,7 @@ const BUMP_Q: f64 = 0.8;
 pub struct TapeCore {
     sr: f64,
     max_block: usize,
+    factor: usize,
     os: Option<Oversampler>,
     d0: usize,
     lat: usize,
@@ -78,6 +81,7 @@ impl Core for TapeCore {
         TapeCore {
             sr: 48000.0,
             max_block: 0,
+            factor: 1,
             os: None,
             d0: 0,
             lat: 0,
@@ -99,7 +103,8 @@ impl Core for TapeCore {
     fn prepare(&mut self, sr: f64, max_block: usize, _bank: &Bank) {
         self.sr = sr;
         self.max_block = max_block;
-        let os = Oversampler::new(2, sr, max_block);
+        self.factor = Oversampler::factor_for(16, sr);
+        let os = Oversampler::new(self.factor, sr, max_block);
         self.d0 = (D0_S * sr).round() as usize;
         self.lat = self.d0 + os.latency().round() as usize;
         self.os = Some(os);
@@ -168,14 +173,15 @@ impl Core for TapeCore {
                 self.dry_r[k] = self.dry[1].tap(self.lat);
                 self.ring[0].push(il[i]);
                 self.ring[1].push(ir[i]);
-                ol[i] = self.ring[0].read_cubic(d);
-                or[i] = self.ring[1].read_cubic(d);
+                ol[i] = self.ring[0].read_lag6(d);
+                or[i] = self.ring[1].read_lag6(d);
             }
             // 2. drive, oversampled
             let g = &self.g;
+            let f = self.factor;
             os.process(&mut ol[start..start + n], &mut or[start..start + n], |a, b| {
                 for (j, (x, y)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
-                    let gk = g[j / 2];
+                    let gk = g[j / f];
                     *x = (*x * gk).tanh() / gk;
                     *y = (*y * gk).tanh() / gk;
                 }

@@ -141,7 +141,8 @@ pub async fn export_audio(
             "truePeak": r.true_peak,
             "problems": r.problems,
             "measureError": r.measure_error,
-            "notes": r.notes,
+            // a stem that clips in its file is told in the dialog, not only in the report
+            "notes": songrender::seam::export::clip_warnings(&r.lines).into_iter().chain(r.notes).collect::<Vec<_>>(),
             "lines": r.lines,
         })),
         Err(ExportError::Cancelled) => Ok(json!({ "cancelled": true })),

@@ -7,6 +7,7 @@ use crate::browser::preview::PreviewMixer;
 use crate::engine::SR;
 use crate::resample::Resampler;
 use std::sync::atomic::{AtomicU32, Ordering};
+use ::engine::smooth::Glide;
 
 /// The listening level, a gain as f32 bits: what the master volume slider sets. It is for the
 /// listener's ears only; the song and the renders don't have it, and the test taps see the audio
@@ -35,21 +36,58 @@ fn listen_gain() -> f32 {
     f32::from_bits(LISTEN.load(Ordering::Relaxed))
 }
 
-/// Scale interleaved stereo from gain `*cur` to `target` across the buffer (a straight ramp, so a
-/// slider drag makes no clicks), then keep it inside full scale. `*cur` ends at `target`.
-fn apply_listen(buf: &mut [f32], cur: &mut f32, target: f32) {
-    if *cur == 1.0 && target == 1.0 {
-        return;
+/// The listening level in dB for a gain (`-inf` for 0).
+fn db_of(gain: f32) -> f32 {
+    20.0 * gain.log10()
+}
+
+/// The listening gain as it moves: a dB glide (`smooth::Glide`, as the faders have) to the
+/// slider's gain, so a drag sent a few dozen times a second makes no zipper noise and a single
+/// move takes 30 ms.
+struct Listen {
+    glide: Glide,
+    /// The slider's gain, used as it is once the glide has landed.
+    target: f32,
+    /// 48 kHz frames played, the glide's clock.
+    now: u64,
+}
+
+impl Listen {
+    fn new(gain: f32) -> Listen {
+        Listen { glide: Glide::db(db_of(gain), SR as f64), target: gain, now: 0 }
     }
-    let frames = buf.len() / 2;
-    let step = if frames > 0 && *cur != target { (target - *cur) / frames as f32 } else { 0.0 };
-    let mut g = *cur;
-    for f in buf.chunks_exact_mut(2) {
-        g += step;
-        f[0] = (f[0] * g).clamp(-1.0, 1.0);
-        f[1] = (f[1] * g).clamp(-1.0, 1.0);
+
+    /// A new slider gain, seen at the start of a device buffer.
+    fn set(&mut self, gain: f32) {
+        if gain != self.target {
+            self.target = gain;
+            self.glide.set(db_of(gain), self.now);
+        }
     }
-    *cur = target;
+
+    /// Scale interleaved stereo by the gain, then keep it inside full scale.
+    fn apply(&mut self, buf: &mut [f32]) {
+        self.now += (buf.len() / 2) as u64;
+        if !self.glide.active() {
+            let g = self.target;
+            if g != 1.0 {
+                for x in buf.iter_mut() {
+                    *x = (*x * g).clamp(-1.0, 1.0);
+                }
+            }
+            return;
+        }
+        for f in buf.chunks_exact_mut(2) {
+            let g = if self.glide.active() {
+                let db = self.glide.next();
+                if self.glide.active() { 10f32.powf(db / 20.0) } else { self.target }
+            } else {
+                self.target
+            };
+            f[0] = (f[0] * g).clamp(-1.0, 1.0);
+            f[1] = (f[1] * g).clamp(-1.0, 1.0);
+        }
+    }
 }
 
 /// Frames of 48 kHz stereo filled at a time when the device needs no rate conversion but has more
@@ -59,8 +97,7 @@ const SPLIT: usize = 4096;
 pub struct Output {
     ch: usize,
     gain: f32,
-    /// The listening gain the last buffer ended at.
-    listen: f32,
+    listen: Listen,
     rs: Option<Resampler>,
     tmp: Vec<f32>,
 }
@@ -69,7 +106,7 @@ impl Output {
     /// For a device at `rate` with `ch` channels (at least 1). `gain` scales everything played.
     pub fn new(rate: u32, ch: usize, gain: f32) -> Output {
         let ch = ch.max(1);
-        Output { ch, gain, listen: listen_gain(), rs: (rate != SR).then(|| Resampler::new(SR, rate)), tmp: vec![0f32; 2 * SPLIT] }
+        Output { ch, gain, listen: Listen::new(listen_gain()), rs: (rate != SR).then(|| Resampler::new(SR, rate)), tmp: vec![0f32; 2 * SPLIT] }
     }
 
     /// Fill one device buffer (`data`, interleaved, the device's channels at its rate).
@@ -80,8 +117,8 @@ impl Output {
     /// second get silence.
     pub fn fill(&mut self, data: &mut [f32], song: &mut impl FnMut(&mut [f32]), preview: &mut PreviewMixer, tap: &mut impl FnMut(&[f32])) {
         let gain = self.gain;
-        let target = listen_gain();
-        let mut cur = self.listen;
+        let mut listen = std::mem::replace(&mut self.listen, Listen::new(1.0));
+        listen.set(listen_gain());
         {
             let mut pull = |buf: &mut [f32]| {
                 song(buf);
@@ -90,11 +127,11 @@ impl Output {
                     buf.iter_mut().for_each(|x| *x *= gain);
                 }
                 tap(buf);
-                apply_listen(buf, &mut cur, target);
+                listen.apply(buf);
             };
             self.convert(data, &mut pull);
         }
-        self.listen = cur;
+        self.listen = listen;
     }
 
     /// `pull` fills 48 kHz stereo; `data` gets it at the device's rate and channels.
@@ -147,37 +184,55 @@ mod tests {
     #[test]
     fn full_level_leaves_the_audio_alone() {
         let mut b = vec![0.25, -0.5, 1.0, -1.0];
-        let mut cur = 1.0;
-        apply_listen(&mut b, &mut cur, 1.0);
+        Listen::new(1.0).apply(&mut b);
         assert_eq!(b, vec![0.25, -0.5, 1.0, -1.0]);
     }
 
     #[test]
     fn a_steady_gain_scales_both_channels() {
         let mut b = vec![0.5, -0.5, 0.25, -0.25];
-        let mut cur = 0.5;
-        apply_listen(&mut b, &mut cur, 0.5);
+        Listen::new(0.5).apply(&mut b);
         assert_eq!(b, vec![0.25, -0.25, 0.125, -0.125]);
-        assert_eq!(cur, 0.5);
     }
 
     #[test]
-    fn a_change_ramps_across_the_buffer_and_lands_on_the_target() {
-        let mut b = vec![1.0; 8]; // 4 frames
-        let mut cur = 1.0;
-        apply_listen(&mut b, &mut cur, 0.0);
+    fn a_change_glides_over_30_ms_in_db_and_lands_on_the_target() {
+        let mut l = Listen::new(1.0);
+        l.set(listen_gain_of(-12.0));
+        let mut b = vec![1.0; 2 * 1500];
+        l.apply(&mut b);
         let left: Vec<f32> = b.iter().step_by(2).copied().collect();
-        assert!(left.windows(2).all(|w| w[1] < w[0]), "{left:?}");
-        assert!(left[3].abs() < 1e-6, "the last frame reaches the target: {left:?}");
+        assert!(left[..1440].windows(2).all(|w| w[1] < w[0]), "down with no step back");
         assert_eq!(b[0], b[1], "both channels get the same gain");
-        assert_eq!(cur, 0.0);
+        // half way in time is half way in dB
+        assert!((20.0 * left[719].log10() + 6.0).abs() < 0.01, "{}", 20.0 * left[719].log10());
+        assert!(left[1438] > listen_gain_of(-12.0));
+        assert!(left[1439..].iter().all(|&x| x == listen_gain_of(-12.0)), "lands on the target");
+    }
+
+    #[test]
+    fn silence_and_back_glide_through_the_floor() {
+        let mut l = Listen::new(1.0);
+        l.set(0.0);
+        let mut b = vec![1.0; 2 * 1500];
+        l.apply(&mut b);
+        assert!(b.windows(2).all(|w| w[1] <= w[0]));
+        assert!(b[2 * 1438] > 0.0 && b[2 * 1438] < 0.001);
+        assert!(b[2 * 1439..].iter().all(|&x| x == 0.0));
+        let mut rest = vec![1.0; 2 * 3000];
+        l.apply(&mut rest);
+        l.set(1.0);
+        let mut b = vec![1.0; 2 * 1500];
+        l.apply(&mut b);
+        assert!(b[0] > 0.0 && b[0] < 0.001, "from the floor: {}", b[0]);
+        assert!(b.windows(2).all(|w| w[1] >= w[0]));
+        assert!(b[2 * 1439..].iter().all(|&x| x == 1.0));
     }
 
     #[test]
     fn a_boost_stays_inside_full_scale() {
         let mut b = vec![0.9, -0.9];
-        let mut cur = 2.0;
-        apply_listen(&mut b, &mut cur, 2.0);
+        Listen::new(2.0).apply(&mut b);
         assert_eq!(b, vec![1.0, -1.0]);
     }
 }

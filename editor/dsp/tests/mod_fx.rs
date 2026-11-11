@@ -398,10 +398,13 @@ fn midside_refuses_bad_values_and_has_no_latency() {
 
 // ===================================================================================== stepgate
 
-/// A step gate that switches in a few frames, 1/4 beat steps.
+/// A step gate that switches as fast as it can (0.5 ms, 24 frames), 1/4 beat steps.
 fn gate(pattern: &str, extra: &str) -> Box<dyn Device> {
-    dev(&format!("stepgate pattern={pattern} note=1/16 attack=0.1ms release=0.1ms {extra}"))
+    dev(&format!("stepgate pattern={pattern} note=1/16 attack=0.5ms release=0.5ms {extra}"))
 }
+
+/// The 0.5 ms ramp starts on the step boundary and crosses 0.5 this many frames later.
+const EDGE: f64 = 11.0;
 
 #[test]
 fn stepgate_steps_land_on_the_song_position() {
@@ -416,7 +419,7 @@ fn stepgate_steps_land_on_the_song_position() {
     }
     // the edges are on the step boundaries
     for (k, f) in rising(&y[0], 0.5).iter().enumerate() {
-        let want = if k == 0 { 3.0 * 6000.0 } else { (3 + 4 * k) as f64 * 6000.0 };
+        let want = EDGE + if k == 0 { 3.0 * 6000.0 } else { (3 + 4 * k) as f64 * 6000.0 };
         assert!((f - want).abs() < 3.0, "edge {k} at {f}, expected {want}");
     }
 }
@@ -475,7 +478,7 @@ fn stepgate_attack_and_release_are_the_set_times() {
 #[test]
 fn stepgate_stays_in_time_after_a_seek() {
     let pattern = "x-x--x-x";
-    let mk = || dev(&format!("stepgate pattern={pattern} note=1/16 attack=0.1ms release=0.1ms"));
+    let mk = || gate(pattern, "");
     // the song plays from the start, then the transport jumps to beat 10.3; edges at 10.5, 10.75, ... (0.25 beat steps)
     let x = dc(48000);
     let seek_to = 10.3;
@@ -491,7 +494,9 @@ fn stepgate_stays_in_time_after_a_seek() {
         let beat = seek_to + (pos - 9600) as f64 * 2.0 / SR;
         let step = ((beat / 0.25).floor() as i64).rem_euclid(8) as usize;
         let on = pattern.as_bytes()[step] == b'x';
-        let near_edge = ((beat / 0.25) - (beat / 0.25).round()).abs() * 6000.0 < 8.0;
+        // the ramp runs over the 24 frames after the boundary
+        let after = ((beat / 0.25) - (beat / 0.25).round()) * 6000.0;
+        let near_edge = after > -2.0 && after < 26.0;
         if !near_edge && (y[0][pos] > 0.5) != on {
             wrong += 1;
         }
@@ -499,7 +504,7 @@ fn stepgate_stays_in_time_after_a_seek() {
     assert_eq!(wrong, 0, "{wrong} frames are in the wrong step after the seek");
     // the first edge after the seek: 10.5 is (10.5 - 10.3) beats on = 4800 frames
     let first = rising(&y[0][9600..], 0.5).into_iter().chain(falling(&y[0][9600..], 0.5)).fold(f64::MAX, f64::min);
-    assert!((first - 4800.0).abs() < 4.0, "first edge {first}");
+    assert!((first - 4800.0 - EDGE).abs() < 4.0, "first edge {first}");
     // a device that never saw the first part gives the same gain, from the first step
     let mut fresh = mk();
     let z = run_t(fresh.as_mut(), &dc(38400), 480, &|pos, t| {
@@ -527,7 +532,7 @@ fn stepgate_follows_a_tempo_ramp() {
     assert!(z.len() > 25, "{}", z.len());
     for (k, f) in z.iter().enumerate() {
         let beat = (k + 1) as f64 * 0.5;
-        let want = map.frame_of_beat(beat);
+        let want = map.frame_of_beat(beat) + EDGE;
         assert!((f - want).abs() < 4.0, "opening {k} at frame {f}, the song reaches beat {beat} at {want}");
     }
 }

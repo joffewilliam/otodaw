@@ -43,18 +43,13 @@ fn bell_peaks_at_its_gain_and_is_flat_far_away() {
 
 #[test]
 fn bell_matches_the_analytic_response() {
-    // RBJ bell: |H|^2 from the analog prototype with frequency pre-warping is what the digital
-    // design reproduces exactly at the centre; away from it the digital response follows the
-    // bilinear map. Check the -3 dB-style points against the cookbook's own formula, evaluated
-    // independently here.
+    // The bell has the analog shape all the way up the band (`biquad::matched`), not the shape
+    // squashed by the bilinear map. Checked against the analog formula, evaluated independently.
     let (fc, g, q) = (2000.0f64, -9.0f64, 1.5f64);
     let mut e = eq(&[("mode", 2.0), ("freq", fc), ("gain", g), ("q", q)]);
     let a = 10f64.powf(g / 40.0);
-    for f in [100.0, 500.0, 1000.0, 1500.0, 2000.0, 3000.0, 6000.0, 20000.0] {
-        // bilinear-mapped analog response: s = j tan(w/2) / tan(w0/2)
-        let w = std::f64::consts::PI * f / (SR / 2.0);
-        let w0 = std::f64::consts::PI * fc / (SR / 2.0);
-        let wn = (w / 2.0).tan() / (w0 / 2.0).tan();
+    for f in [100.0, 500.0, 1000.0, 1500.0, 2000.0, 3000.0, 6000.0, 20000.0, 40000.0] {
+        let wn = f / fc;
         // analog peaking: H(s) = (s^2 + s A/Q + 1) / (s^2 + s /(A Q) + 1), s = j wn
         let (nr, ni) = (1.0 - wn * wn, wn * a / q);
         let (dr, di) = (1.0 - wn * wn, wn / (a * q));
@@ -91,8 +86,8 @@ fn cuts_follow_the_butterworth_curve_for_each_slope() {
             for r in [0.25, 0.5, 0.8, 1.0, 1.25, 2.0, 4.0] {
                 // lowcut passes above fc; highcut passes below
                 let f = if mode == 0.0 { fc * r } else { fc / r };
-                // the bilinear transform maps the analog Butterworth curve through tan(w/2)
-                let wn = (std::f64::consts::PI * f / SR).tan() / (std::f64::consts::PI * fc / SR).tan();
+                // the analog Butterworth curve (the sections are `biquad::matched`)
+                let wn = f / fc;
                 let want = if mode == 0.0 { -10.0 * (1.0 + wn.powi(-2 * order)).log10() } else { -10.0 * (1.0 + wn.powi(2 * order)).log10() };
                 let got = gain_at(&mut e, f);
                 assert!((got - want).abs() < 0.5, "mode {mode} slope {slope} at {f} Hz: got {got} want {want}");

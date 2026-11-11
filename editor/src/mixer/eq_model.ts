@@ -87,7 +87,7 @@ function norm(b: number[], a: number[]): Coef {
   return { b0: b[0] / a[0], b1: b[1] / a[0], b2: b[2] / a[0], a1: a[1] / a[0], a2: a[2] / a[0] };
 }
 
-/** dsp/src/biquad.rs `rbj`: the RBJ cookbook filter. */
+/** dsp/src/biquad.rs `rbj`: the RBJ cookbook filter (the notch, and the fallback of `matched`). */
 export function rbj(kind: Kind, f: number, gainDb: number, q: number, sr: number): Coef {
   f = Math.min(sr * 0.49, Math.max(5, f));
   q = Math.max(q, 0.05);
@@ -122,6 +122,146 @@ export function rbj(kind: Kind, f: number, gainDb: number, q: number, sr: number
   }
 }
 
+type P3 = [number, number, number];
+
+/** `|P(jx)|^2` of `p[0] s^2 + p[1] s + p[2]`. */
+function pmag2(p: P3, x: number): number {
+  const re = p[2] - p[0] * x * x;
+  return re * re + p[1] * p[1] * x * x;
+}
+
+/** dsp/src/biquad.rs `map_roots`: the roots of `p` mapped to the z plane by `z = e^s`. */
+function mapRoots(p: P3, w0: number): [number, number] {
+  const disc = p[1] * p[1] - 4 * p[0] * p[2];
+  if (disc >= 0) {
+    const r = Math.sqrt(disc);
+    const p1 = ((-p[1] + r) / (2 * p[0])) * w0;
+    const p2 = ((-p[1] - r) / (2 * p[0])) * w0;
+    return [-(Math.exp(p1) + Math.exp(p2)), Math.exp(p1 + p2)];
+  }
+  const re = (-p[1] / (2 * p[0])) * w0;
+  const im = Math.min(Math.PI, (Math.sqrt(-disc) / (2 * p[0])) * w0);
+  return [-2 * Math.exp(re) * Math.cos(im), Math.exp(2 * re)];
+}
+
+const quadForm = (a1: number, a2: number): P3 => [(1 + a1 + a2) ** 2, (1 - a1 + a2) ** 2, -4 * a2];
+
+function quadRoom(b: P3): number {
+  if (b[0] < 0 || b[1] < 0) return -1;
+  const w = 0.5 * (Math.sqrt(b[0]) + Math.sqrt(b[1]));
+  return w * w + b[2];
+}
+
+function quadNum(b: P3): P3 {
+  const s0 = Math.sqrt(Math.max(0, b[0]));
+  const s1 = Math.sqrt(Math.max(0, b[1]));
+  const w = 0.5 * (s0 + s1);
+  const b0 = 0.5 * (w + Math.sqrt(Math.max(0, w * w + b[2])));
+  return [b0, 0.5 * (s0 - s1), b0 > 0 ? -b[2] / (4 * b0) : 0];
+}
+
+/** dsp/src/biquad.rs `match3`. */
+function match3(n: P3, d: P3, f0: number, fm: number, sr: number): Coef | null {
+  const w0 = (2 * Math.PI * f0) / sr;
+  const [a1, a2] = mapRoots(d, w0);
+  const a = quadForm(a1, a2);
+  const h2 = (f: number) => pmag2(n, f / f0) / pmag2(d, f / f0);
+  const q1 = Math.sin((Math.PI * fm) / sr) ** 2;
+  const q0 = 1 - q1;
+  const q2 = 4 * q0 * q1;
+  const b0 = h2(0) * a[0];
+  const b1 = h2(sr * 0.5) * a[1];
+  const b2 = (h2(fm) * (a[0] * q0 + a[1] * q1 + a[2] * q2) - b0 * q0 - b1 * q1) / q2;
+  let b: P3 = [b0, b1, b2];
+  if (n[0] !== 0) {
+    const [z1, z2] = mapRoots(n, w0);
+    const zf = quadForm(z1, z2);
+    const s = b0 / zf[0];
+    const z: P3 = [b0, zf[1] * s, zf[2] * s];
+    const need = 0.25 * quadRoom(z);
+    if (!(quadRoom(b) >= need)) {
+      const from = b;
+      const at = (t: number): P3 => [from[0] + (z[0] - from[0]) * t, from[1] + (z[1] - from[1]) * t, from[2] + (z[2] - from[2]) * t];
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 12; i++) {
+        const t = 0.5 * (lo + hi);
+        if (quadRoom(at(t)) >= need) hi = t;
+        else lo = t;
+      }
+      b = at(hi);
+    }
+  }
+  if (!(quadRoom(b) >= 0)) return null;
+  const nb = quadNum(b);
+  return { b0: nb[0], b1: nb[1], b2: nb[2], a1, a2 };
+}
+
+/** dsp/src/biquad.rs `match_bell`. */
+function matchBell(ab: number, q: number, f0: number, sr: number): Coef | null {
+  const w0 = (2 * Math.PI * f0) / sr;
+  const [a1, a2] = mapRoots([1, 1 / (ab * q), 1], w0);
+  const a = quadForm(a1, a2);
+  const p1 = Math.sin(0.5 * w0) ** 2;
+  const p0 = 1 - p1;
+  const g2 = ab ** 4;
+  const r1 = (a[0] * p0 + a[1] * p1 + a[2] * 4 * p0 * p1) * g2;
+  const r2 = (-a[0] + a[1] + 4 * (p0 - p1) * a[2]) * g2;
+  const b0 = a[0];
+  const b2 = (r1 - r2 * p1 - b0) / (4 * p1 * p1);
+  const b1 = r2 + b0 + 4 * (p1 - p0) * b2;
+  const b: P3 = [b0, b1, b2];
+  if (!(quadRoom(b) >= 0)) return null;
+  const nb = quadNum(b);
+  return { b0: nb[0], b1: nb[1], b2: nb[2], a1, a2 };
+}
+
+const invert = (c: Coef): Coef => ({ b0: 1 / c.b0, b1: c.a1 / c.b0, b2: c.a2 / c.b0, a1: c.b1 / c.b0, a2: c.b2 / c.b0 });
+
+/** dsp/src/biquad.rs `matched`: the filter the eq runs, with the analog shape up to the top of the band. */
+export function matched(kind: Kind, f: number, gainDb: number, q: number, sr: number): Coef {
+  f = Math.min(sr * 0.49, Math.max(5, f));
+  q = Math.max(q, 0.05);
+  const nyq = sr * 0.5;
+  const a = 10 ** (gainDb / 40);
+  const ab = Math.max(a, 1 / a);
+  let out: Coef | null = null;
+  switch (kind) {
+    case "notch":
+      break;
+    case "bell": {
+      const c = matchBell(ab, q, f, sr);
+      out = c && (a >= 1 ? c : invert(c));
+      break;
+    }
+    case "lowshelf":
+    case "highshelf": {
+      const r = Math.sqrt(ab) / q;
+      const low = kind === "lowshelf";
+      const n: P3 = low ? [ab, ab * r, ab * ab] : [1, r, ab];
+      const d: P3 = low ? [ab, r, 1] : [ab * ab, ab * r, ab];
+      const c = match3(n, d, f, Math.min(f * Math.sqrt(ab), 0.8 * nyq), sr);
+      out = c && (a >= 1 === low ? c : invert(c));
+      break;
+    }
+    case "lp":
+      out = match3([0, 0, 1], [1, 1 / q, 1], f, Math.min(0.8 * nyq, Math.max(0.5 * nyq, f)), sr);
+      break;
+    case "hp": {
+      const w0 = (2 * Math.PI * f) / sr;
+      const [a1, a2] = mapRoots([1, 1 / q, 1], w0);
+      const af = quadForm(a1, a2);
+      const p1 = Math.sin(0.5 * w0) ** 2;
+      const p0 = 1 - p1;
+      const r = (Math.sqrt(af[0] * p0 + af[1] * p1 + af[2] * 4 * p0 * p1) * q) / (4 * p1);
+      out = { b0: r, b1: -2 * r, b2: r, a1, a2 };
+      break;
+    }
+  }
+  if (out && [out.b0, out.b1, out.b2, out.a1, out.a2].every(Number.isFinite)) return out;
+  return rbj(kind, f, gainDb, q, sr);
+}
+
 /** dsp/src/biquad.rs `butter_q`: the Q of section `k` of a Butterworth filter of `sections` sections. */
 export function butterQ(sections: number, k: number): number {
   const n = 2 * sections;
@@ -133,9 +273,9 @@ export function sections(b: Pick<Band, "mode" | "freq" | "gain" | "q" | "slope">
   if (isCut(b.mode)) {
     const n = Math.min(4, Math.max(1, Math.round(b.slope / 12)));
     const kind: Kind = b.mode === "lowcut" ? "hp" : "lp";
-    return Array.from({ length: n }, (_, k) => rbj(kind, b.freq, 0, butterQ(n, k), sr));
+    return Array.from({ length: n }, (_, k) => matched(kind, b.freq, 0, butterQ(n, k), sr));
   }
-  return [rbj(b.mode as Kind, b.freq, b.gain, b.q, sr)];
+  return [matched(b.mode as Kind, b.freq, b.gain, b.q, sr)];
 }
 
 type Cx = [number, number];

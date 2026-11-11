@@ -16,7 +16,9 @@ All the code is our own. The only dependency is the engine. Tests use `hound` (A
 - **Parameters.** Every value has a name, a unit and a range (`params()`), and takes set values
   and per-frame automation lanes. Changes are smoothed over 20 ms. Modulation runs every 16
   frames, counted from the device's own frame counter, so the output is the same at any block
-  size.
+  size. In the synth and the sampler, the values worked out at those points (pitch, level, pan,
+  filter cutoff, resonance and drive, and in the synth pulse width and the shaper) move a step
+  every frame between them, so they leave no 16-frame steps.
 - **Denormals.** Filter and envelope states that fall under 1e-20 become 0.
 - **State.** `save_state` and `load_state` store every parameter. Samples belong to the host and
   are not in the state.
@@ -54,15 +56,29 @@ The sampler and the synth take the engine's expression events (see "Expression e
 `Sampler` plays one sample, or a key map of zones (`Zone`: key range, velocity range, root key,
 tune, gain, round-robin group).
 
-- Start, end, reverse, and a forward or ping-pong loop with a crossfade.
+- Start, end, reverse, and a forward or ping-pong loop with a crossfade. Loop points are whole
+  frames. Where the reading kernel reaches across a loop's ends, it reads the frames the loop
+  plays there (the start again after the end; the turned frames of a ping-pong loop), not the
+  sample's own neighbours, so a seamless loop stays seamless. The crossfade blends the loop's last
+  frames with the frames before its start; a loop with fewer frames before its start than after
+  its end (for example one from the sample's start) blends its first frames with the frames after
+  its end instead. Either way the loop keeps its length.
 - Amp and filter envelopes, a filter (low, band, high, notch, 12 or 24 dB; the 24 dB low pass
   is a ladder with drive), key tracking and velocity.
 - Mono or poly, legato, glide, a voice limit and stealing without clicks. Expression: see
   "Expression".
-- **Resampling.** Windowed sinc with 16 zero crossings. Pitching up reads half-rate copies made
-  when the sample loads, and lowers the cutoff, so nothing folds back. The kernel comes from
-  64 precomputed tables for read ratios 1 to 2, each made at its ratio's lower cutoff, with 256
-  points per zero crossing. Linear reading is a setting for a lo-fi sound.
+- **Release.** A release of 0 ms plays as 1 ms, so a note off mid-wave doesn't click. A note
+  starts where its sample or slice starts, so the attack can stay at 0.
+- **Resampling.** Kaiser-windowed sinc with 32 zero crossings each side (beta 10, about -100 dB
+  stop band). Its cutoff is 0.475 of the rate at the recorded pitch and below, and 0.455 of the
+  output rate when pitching up, so at a 48 kHz output it is flat within 0.01 dB to 20 kHz, and
+  when pitching up it is more than 90 dB down from the output's Nyquist frequency on. Pitching
+  up reads half-rate copies made when the sample loads, and a halved copy read at its own rate
+  takes the pitch-up cutoff, so nothing folds back at whole octaves. The kernel comes from 64
+  precomputed tables for read ratios 1 to 2, each made at its ratio's lower cutoff, with 256
+  points per zero crossing. The sampler and the drum sampler always read this way: the old linear
+  reading setting (`Interpolation`) is retired. It keeps its id, so older states load, and it is
+  hidden and changes nothing.
 - **Slice mode.** Slices come from markers, from a beat grid, or from transients
   (`detect_slices`). Each slice plays on its own key from `Slice key` up and has its own pitch,
   gain and reverse. Slices get short fades at both ends.
@@ -99,17 +115,35 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
   square with pulse width) or a wavetable with a position. Unison up to 8 with detune and
   spread. Phase-modulation FM from any oscillator, itself included.
 - **Classic shapes.** Each jump of a saw or square, and each corner of a triangle, is corrected
-  with a band-limited step or ramp at its exact time. This adds 16 frames of latency, which the
-  synth reports for the engine's delay compensation.
+  with a band-limited step or ramp at its exact time. The step is a Kaiser-windowed sinc with 48
+  zero crossings each side and its cutoff a little under Nyquist (0.468 of the rate), so it is
+  more than 80 dB down from Nyquist on and harmonics above Nyquist are removed, not folded back.
+  It is flat to 0.44 of the rate (flat at 20 kHz for 48 kHz, -0.7 dB at 20 kHz for 44.1 kHz). A
+  jump that lands exactly on a frame gets the right value on every frame.
+- **Latency.** 52 frames: 48 for the band-limited steps and 4 for the path after the
+  oscillators (going up to 4 times the rate and back, or the same plain delay). The synth reports
+  it for the engine's delay compensation.
 - **Wavetables.** Factory tables: Analog, Vowel, Talk, FM, Sync. Each table has band-limited
   copies in half-octave steps. The oscillator reads the copy whose top harmonic stays under the
-  alias limit.
+  alias limit, and fades into the next copy over the last semitone before the change, so no
+  harmonic switches on or off at once. Copies hold 45 or more samples per cycle of the top
+  harmonic (32, 22 and 16 for the three largest, which play only below 94 Hz at 48 kHz) and are
+  read with 4-point Lagrange interpolation.
 - Sub oscillator (sine or square, one or two octaves down) and noise with a color control.
 - Two filters (any mode, filter 1 with drive), serial or parallel, with a shaper (soft, hard,
   fold, asymmetric) between them.
+- **Oversampling.** Stages that bend the signal run above the sample rate, through half-band
+  all-pass filter pairs (`halfband.rs`). When the patch has filter drive, a ladder filter or the
+  shaper, each voice's filters and shaper run at 4 times the rate (8 times for the hard and fold
+  shapers; half that from 88.2 kHz on). When one oscillator phase-modulates another, the
+  oscillators run at 4 times the rate (2 from 88.2 kHz on). A patch with neither runs at the
+  sample rate. A change to the path while a note plays (drive coming in, for example) does not
+  click.
 - Three envelopes (amp, 2, 3), two LFOs (7 shapes, free or synced to the song, retrigger), and
-  an 8-slot mod matrix with 12 sources and 27 targets.
-- Mono or poly up to 32 voices, legato, glide, stealing without clicks. Expression: see
+  an 8-slot mod matrix with 12 sources and 27 targets. Envelope attacks and releases of 0 ms play
+  as 1 ms, so a note doesn't start or stop mid-wave in one frame.
+- Mono or poly up to 32 voices, legato, glide, stealing without clicks. A stolen voice fades over
+  4 ms, or over one cycle of its pitch for a note under 250 Hz, up to 20 ms. Expression: see
   "Expression".
 
 ### Factory presets
@@ -187,12 +221,17 @@ All at 48 kHz unless stated.
 | --- | --- |
 | Sampler pitch, keys 21 to 108 | worst 0.055 cents |
 | Synth pitch, all shapes and wavetables, keys 24 to 108 | worst 0.017 cents |
-| Sampler pitch-up aliasing, +3 to +31 st, sinc and linear | sinc -88 to -92 dB; linear -27 to -8 dB |
-| Synth saw aliasing under 20 kHz, 2.1 to 10.8 kHz notes | classic -88 to -91 dB; wavetable -72 to -86 dB; plain saw -14 to -5 dB |
+| Sampler pitch-up fold-back, +3 to +36 st (`tests/sampler_quality.rs`) | under -100 dB (the kernel before this one: -88 to -92 dB; linear: -27 to -8 dB) |
+| Sampler level at 20 kHz against 1 kHz, -0.05 to +24 st | within 0.1 dB (the kernel before this one: 0.7 dB down) |
+| Synth classic saw, square and triangle aliasing, 0.99 to 12.5 kHz notes (`tests/synth_quality.rs`) | under -100 dB, anywhere and under 20 kHz (before the 48-crossing step: -18 to -30 dB from 19.5 to 24 kHz) |
+| Synth wavetable aliasing, 55 Hz to 5 kHz notes | under -95 dB |
+| Synth wavetable copy change under vibrato | under -100 dB off the note's lines (before the fade: -43 dB) |
+| Synth with 12 dB of drive or shaper | under 20 kHz, -80 to -120 dB by case (limits in `drive_and_shaper_do_not_fold_back`) |
 | Synth saw glide 1 to 12.5 kHz, energy under the fundamental | -109.5 dB |
 | Envelope timing (10, 20, 30 ms) | attack peak at frame 480 of 480; silent 1443 frames after the note off (want 1440) |
 | Synth FM sidebands vs the formula | within 0.01 dB |
-| Stealing, largest frame step | synth 0.047 (three free voices 0.064); sampler 0.027 (two clean voices 0.035) |
+| Stealing, largest frame step | synth 0.047 (three free voices 0.064); sampler 0.027 (two clean voices 0.035), measured before the synth's fade became one cycle long |
+| Synth low note stolen at a peak (98 Hz by 24.5 Hz) | largest change under 2 times the tone's own (a 4 ms fade gave 2.8) |
 | Loop seam, largest step | 0.219 without crossfade, 0.029 with 30 ms |
 | Transients in Lofi Drum Loop 150 | 42 slices, 39 matched to `edit.py onsets` (43) |
 | Transients in Chorus Saw Bass 150 A# | the same 8 as `edit.py onsets` |
@@ -203,6 +242,10 @@ pick rows, for example `cpu sinc pad`). Each row is the fastest of 5 runs. "Befo
 4a27025 measured with the same `cpu` example. Both columns were measured on 2026-11-06 with
 other work loading the machine, so the numbers are higher than on a quiet machine; compare the
 columns with each other.
+
+All the CPU tables in this section were measured before the sampler's 32-zero-crossing kernel,
+the synth's 48-crossing steps and its oversampling. They have not been measured again since.
+Linear reading is gone, so the `cpu` example no longer has the "Sampler, linear" row.
 
 | Instrument | Before, 1 voice | After, 1 voice | Before, 32 voices | After, 32 voices |
 | --- | --- | --- | --- | --- |
@@ -237,7 +280,8 @@ What changed:
   aliasing -88.1 to -92.4 dB, pitch-down -89.0 to -89.1 dB, worst pitch error 0.055 cents.
   Each copy has 47 zero frames on both sides (`GUARD`), enough for the widest table row (at most 39
   taps before the read point and 43 after it, with the padding to 8 taps), so every read
-  inside the sample uses the table.
+  inside the sample uses the table. With the 32-zero-crossing kernel the guard is now 78 frames
+  (a half width of 71 frames at the lowest cutoff, plus up to 7 frames of padding).
 - **Synth.** Cheaper wavetable and oscillator reads, and unison detune and pan are worked out
   only when their controls change. Worst pitch error stays 0.017 cents.
 - **Targets.** The sinc sampler at 32 voices is under 30% mono and 34% stereo. Pad (66.9%)
@@ -408,8 +452,10 @@ rounding helpers for every f32 up to 2^24:
 
 | Test file | Covers |
 | --- | --- |
-| `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT, rounding helpers (`util.rs`) |
+| `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT, rounding helpers (`util.rs`), the half-band filters (`halfband.rs`: pass band and fold-back going down, up then down is the signal delayed) |
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
+| `tests/sampler_quality.rs` | the reading kernel's pass band and fold-back, loops read through the seam, the crossfade of a loop that starts at the sample start, values that move every frame, the 0 ms release, the retired linear setting |
+| `tests/synth_quality.rs` | band-limited steps, wavetable reads and copy fades, phase modulation, ladder, drive and shaper above the rate, values that move every frame, the 1 ms attack and release, a note's start through the ladder, drive coming in mid-note, the one-cycle steal fade |
 | `tests/instrument.rs` | The instrument file player of `sampler.rs`: zone choice, round robin, one-shots, choke groups, late zones, loops, the parameters. Its audio is sines it makes. |
 | `tests/drums.rs` | `drums.rs` |
 | `tests/synth.rs` | `synth/` (including the AVX2 unison code and the SIMD filters of `filter.rs` against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
@@ -421,7 +467,6 @@ The sampler and drum tests read real samples from the sample library
 
 ## Limits
 
-- The synth's shaper is not oversampled, so hard clip and fold add some aliasing.
 - Velocity layers switch hard; there is no crossfade between layers.
 - Loop points stored in a WAV file's `smpl` chunk are not read.
 - Synth LFOs that are not retriggered ignore the LFO rate targets of the mod matrix.

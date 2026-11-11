@@ -275,13 +275,17 @@ fn bad_options_are_refused_and_nothing_is_written() {
 }
 
 /// SHA-256 of the mix and of the `lead` stem of the default export of each format, taken from
-/// the code as it was before the options were added.
+/// the code as it was before the options were added, and taken again for three changes made on
+/// purpose: the engine smooths a looped clip's seam (the song's clips loop a tone), every mix
+/// changed with the master (the limiter holds its gain for 20 ms, the bus clipper runs at 8x), and
+/// the 24-bit WAV and FLAC stems changed with the rounding (to the nearest step, not down).
+/// `MUSIC_PRINT_HASHES=1` prints the hashes and skips the comparison.
 const BEFORE: &[(Format, &str, &str, &str)] = &[
-    (Format::Wav24, "t.wav", "0a96a7df88b87154742ffa20f11e82636f6f2537a6a09d2fcfc586fbca1abeb1", "d1df5d66a960f2548fec12c166b828c4e4b156820de999a4d4aa0d73410ffe49"),
-    (Format::Wav32f, "t.wav", "4cb6f257ace7ac2abe0c67045b1e0f8ec5f69565935e7f7b629ac32f2a2465cb", "f7a010a7b2b4292d9a994681693096e4a3fb6535802ad31f5143e59b57160570"),
-    (Format::Mp3, "t.mp3", "5bc72b206a0a737cc0ec7099e672d0f0838582d14efad58054c2c9a93f0a5b9c", "9aa82ad05efb0f5c1d683a8cdfcc4c189b092883b107d7331bc5086a5c6168a2"),
-    (Format::Flac, "t.flac", "3af80c2e4d7aaf7a9cb08d10d740fd9be134fc165f3b182850f5386326e6f63d", "9c886b399bee6910b910a3a2ea02c5f695777ffb631eeee8f36608d9b5b12f8c"),
-    (Format::Ogg, "t.ogg", "3b55168556cdccb5ac97b7a304cc87e655780e9b8a6179acd5ae75383c64d65f", "fdaf14565312ac3b35409f23de1c96c884a899dc13dd3a7604a8f2dbfc3adc9f"),
+    (Format::Wav24, "t.wav", "95d09420f35eea7e9d293d8636ea5ed1b9e577d6c317ff46d70a67051fc00856", "47d2b4fe27884f2e4003ab8e39171affa0226e60f824284f04c32867b8fe741d"),
+    (Format::Wav32f, "t.wav", "7acddfd88d43e202380c027372e5e56df0218e2af26e95374e991d357415d5a9", "becff07ef4b0d054ebade16d179a46efbce272af9e623972dd915a1708133861"),
+    (Format::Mp3, "t.mp3", "62c33cd798fb6c62b764ad3a3411b8e1318e59e93d887574abb383cf5971125d", "e6550696df1652da93ddffbffd0451f772a86760afaca49c6b7fed8ed3f303ee"),
+    (Format::Flac, "t.flac", "d4fdcf889207dbef269966b9e79b567158d090f72699c587368c50d88a30ed57", "a2d4bed42272cf73f2e7c167c212efee744f8961ecb730a0a2152ee78b527448"),
+    (Format::Ogg, "t.ogg", "17e3e52e242111844fa9d862447f4414131ec3a1c5003beae9977fbd329a955b", "44d066693ce6027d7d51baea60744561932290b09374e3e385b6a2a1ab552b3b"),
 ];
 
 fn hash(f: &Path) -> String {
@@ -294,8 +298,13 @@ fn the_default_export_is_the_same_file_as_before() {
         let ext = name.rsplit('.').next().unwrap();
         let d = scratch("golden");
         renderer().export(&song(), &spec(&d, *format, 1, 4, Stems::Tracks), &mut NoCtl).unwrap();
-        assert_eq!(&hash(&d.join(name)), mix, "{format:?} mix");
-        assert_eq!(&hash(&d.join(format!("t_stems/lead.{ext}"))), stem, "{format:?} stem");
+        let (got_mix, got_stem) = (hash(&d.join(name)), hash(&d.join(format!("t_stems/lead.{ext}"))));
+        println!("{format:?} {got_mix} {got_stem}");
+        if std::env::var("MUSIC_PRINT_HASHES").is_ok() {
+            continue;
+        }
+        assert_eq!(&got_mix, mix, "{format:?} mix");
+        assert_eq!(&got_stem, stem, "{format:?} stem");
         // asking for what the defaults are gives the same bytes
         let e = scratch("golden_explicit");
         let explicit = ExportOptions { rate: Some(48000), dither: None, kbps: (*format == Format::Mp3).then_some(320) };

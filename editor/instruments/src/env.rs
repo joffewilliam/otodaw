@@ -41,6 +41,10 @@ pub struct AdsrTimes {
     pub release: f32,
 }
 
+/// Shortest attack and release where a 0 ms setting would start or stop a wave mid-cycle in one
+/// frame, which clicks (the synth's envelopes, the sampler's release).
+pub const MIN_EDGE_MS: f32 = 1.0;
+
 impl AdsrTimes {
     pub fn from_ms(a: f32, d: f32, s: f32, r: f32, sr: f64) -> AdsrTimes {
         let k = (sr / 1000.0) as f32;

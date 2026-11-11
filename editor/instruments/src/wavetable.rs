@@ -3,8 +3,11 @@
 //!
 //! Each copy keeps the harmonics up to a limit: 512, then half-octave steps down to 1. The
 //! oscillator picks the copy whose top harmonic stays under the alias limit at the note's
-//! frequency. Copies are stored at 32 samples per top harmonic (at least 8 for the 512-harmonic
-//! copy), so the images of linear reading stay far under the harmonics.
+//! frequency, and fades into the next copy over the last semitone before the change, so no
+//! harmonic switches on or off at once. Copies are stored at 45 or more samples per cycle of the
+//! top harmonic (32, 22 and 16 for the three largest copies, which play only below 94 Hz at
+//! 48 kHz) and read with 4-point Lagrange interpolation, whose error at 45 samples per cycle is
+//! 101 dB under the harmonic it comes from.
 //!
 //! The factory tables are our own, built from formulas: Analog (sine to triangle to saw to square
 //! to thin pulse), Vowel (sung vowels a, e, i, o, u), Talk (a moving resonance, for talking
@@ -20,7 +23,8 @@ const LEVELS: usize = 19;
 struct Level {
     harm: usize,
     len: usize,
-    /// frames * (len + 1): each frame has one wrap-around sample at the end
+    /// frames * (len + PAD): each frame is its last sample, the cycle, then its first two
+    /// samples again, so the four samples around any point are next to each other
     data: Vec<f32>,
 }
 
@@ -30,6 +34,12 @@ pub struct Wavetable {
     frames: usize,
     levels: Vec<Level>,
 }
+
+/// Samples a stored frame has besides its cycle (one before, two after).
+const PAD: usize = 3;
+/// The next copy fades in over this ratio of pitch before a copy's top harmonic reaches the
+/// limit (one semitone).
+const FADE: f64 = 1.059_463_094_359_295_3;
 
 /// Harmonic limit of copy `l`: 512 / 2^(l/2).
 fn harm_of(l: usize) -> usize {
@@ -45,8 +55,10 @@ impl Wavetable {
         let mut levels = Vec::with_capacity(LEVELS);
         for l in 0..LEVELS {
             let harm = harm_of(l);
-            let len = (32 * harm).next_power_of_two().clamp(256, 4096);
-            let mut data = Vec::with_capacity(frames * (len + 1));
+            // at least 45 samples per cycle of the top harmonic, as far as 8192 samples go
+            let want = (32 * harm).next_power_of_two();
+            let len = (if want < 45 * harm { 2 * want } else { want }).clamp(1024, 8192);
+            let mut data = Vec::with_capacity(frames * (len + PAD));
             for sp in spectra {
                 let mut re = vec![0f64; len];
                 let mut im = vec![0f64; len];
@@ -59,8 +71,10 @@ impl Wavetable {
                     im[len - k] = -im[k];
                 }
                 ifft(&mut re, &mut im);
+                data.push(re[len - 1] as f32);
                 data.extend(re.iter().map(|&v| v as f32));
                 data.push(re[0] as f32);
+                data.push(re[1] as f32);
             }
             levels.push(Level { harm, len, data });
         }
@@ -123,6 +137,19 @@ impl Wavetable {
         (fits(level) || level == LEVELS - 1) && (level == 0 || !fits(level - 1))
     }
 
+    /// How much of copy `level + 1` to mix in at phase step `inc` (0..1): 0 until the copy's top
+    /// harmonic is within a semitone of the limit, 1 when it reaches it (where `level_for` moves
+    /// on to the next copy, so the change is seamless).
+    #[inline]
+    pub fn fade_for(&self, level: usize, inc: f64, limit: f64) -> f32 {
+        if level + 1 >= LEVELS {
+            return 0.0;
+        }
+        let need = limit / inc.abs().max(1e-9);
+        let h = self.levels[level].harm as f64;
+        (((h * FADE - need) / (h * (FADE - 1.0))).clamp(0.0, 1.0)) as f32
+    }
+
     /// The two frames around table position `pos` (0..1) in copy `level`, for reading many
     /// phases at one position (unison voices). `FramePair::read` gives the same values as
     /// `read`.
@@ -137,30 +164,24 @@ impl Wavetable {
         let ff = fp - f0 as f32;
         let f0 = f0 as usize;
         let f1 = (f0 + 1).min(last);
-        let stride = lv.len + 1;
+        let stride = lv.len + PAD;
         FramePair { a: &lv.data[f0 * stride..(f0 + 1) * stride], b: &lv.data[f1 * stride..(f1 + 1) * stride], ff, one: ff <= 0.0 || f0 == f1 }
+    }
+
+    /// The frames around `pos` in copy `level` and, when `fade` is above 0, in the next copy,
+    /// which gets that share of the mix.
+    #[inline]
+    pub fn frames_mix(&self, level: usize, fade: f32, pos: f32) -> Frames<'_> {
+        let lo = self.frames_at(level, pos);
+        let two = fade > 0.0 && level + 1 < LEVELS;
+        let hi = if two { self.frames_at(level + 1, pos) } else { self.frames_at(level, pos) };
+        Frames { lo, hi, w: fade, two }
     }
 
     /// Value at `phase` (0..1) and table position `pos` (0..1) in copy `level`.
     #[inline]
     pub fn read(&self, level: usize, pos: f32, phase: f64) -> f32 {
-        let lv = &self.levels[level];
-        let fp = pos.clamp(0.0, 1.0) * (self.frames - 1) as f32;
-        let f0 = (fp as usize).min(self.frames - 1);
-        let f1 = (f0 + 1).min(self.frames - 1);
-        let ff = fp - f0 as f32;
-        let x = phase * lv.len as f64;
-        let i = (x as usize).min(lv.len - 1);
-        let t = (x - i as f64) as f32;
-        let stride = lv.len + 1;
-        let a = &lv.data[f0 * stride + i..f0 * stride + i + 2];
-        let va = a[0] + (a[1] - a[0]) * t;
-        if ff <= 0.0 || f0 == f1 {
-            return va;
-        }
-        let b = &lv.data[f1 * stride + i..f1 * stride + i + 2];
-        let vb = b[0] + (b[1] - b[0]) * t;
-        va + (vb - va) * ff
+        self.frames_at(level, pos).read(phase)
     }
 
     /// The table for drawing: at most `frames` cycles at evenly spaced table positions (the
@@ -197,7 +218,7 @@ impl Wavetable {
 
 /// Two neighbouring frames of one copy (from `Wavetable::frames_at`).
 pub struct FramePair<'a> {
-    /// Each frame is the copy's length plus one wrap-around sample.
+    /// Each frame is the copy's length plus `PAD` samples (see `Level::data`).
     a: &'a [f32],
     b: &'a [f32],
     ff: f32,
@@ -205,23 +226,32 @@ pub struct FramePair<'a> {
     one: bool,
 }
 
+/// The 4-point Lagrange weights for a point `t` (0..1) between the second and third sample.
+#[inline(always)]
+fn lagrange(t: f32) -> [f32; 4] {
+    let (tp, tm, t2) = (t + 1.0, t - 1.0, t - 2.0);
+    [((t * tm) * t2) * (-1.0 / 6.0), ((tp * tm) * t2) * 0.5, ((tp * t) * t2) * -0.5, ((tp * t) * tm) * (1.0 / 6.0)]
+}
+
 impl FramePair<'_> {
     /// Value at `phase` (0..1).
     #[inline]
     pub fn read(&self, phase: f64) -> f32 {
         let a = self.a;
-        let len = a.len() - 1;
+        let len = a.len() - PAD;
         let x = phase * len as f64;
         // the same index as `(x as usize).min(len - 1)` for every x (negative and NaN give 0),
         // through a 32-bit conversion
         let i = ((x as i32).max(0) as usize).min(len - 1);
         let t = (x - i as i32 as f64) as f32;
-        let va = a[i] + (a[i + 1] - a[i]) * t;
+        let c = lagrange(t);
+        let s: &[f32; 4] = a[i..i + 4].try_into().unwrap();
+        let va = (s[0] * c[0] + s[1] * c[1]) + (s[2] * c[2] + s[3] * c[3]);
         if self.one {
             return va;
         }
-        let b = &self.b[..a.len()];
-        let vb = b[i] + (b[i + 1] - b[i]) * t;
+        let s: &[f32; 4] = self.b[i..i + 4].try_into().unwrap();
+        let vb = (s[0] * c[0] + s[1] * c[1]) + (s[2] * c[2] + s[3] * c[3]);
         va + (vb - va) * self.ff
     }
 
@@ -234,36 +264,91 @@ impl FramePair<'_> {
     #[inline(always)]
     pub unsafe fn read4(&self, phase: std::arch::x86_64::__m256d) -> std::arch::x86_64::__m128 {
         use std::arch::x86_64::*;
-        let len = self.a.len() - 1;
+        let len = self.a.len() - PAD;
         let x = _mm256_mul_pd(phase, _mm256_set1_pd(len as f64));
         let i = _mm_min_epi32(_mm_max_epi32(_mm256_cvttpd_epi32(x), _mm_setzero_si128()), _mm_set1_epi32(len as i32 - 1));
         let t = _mm256_cvtpd_ps(_mm256_sub_pd(x, _mm256_cvtepi32_pd(i)));
         let mut ix = [0i32; 4];
         _mm_storeu_si128(ix.as_mut_ptr() as *mut __m128i, i);
-        let (a0, a1) = pairs(self.a, &ix);
-        let va = _mm_add_ps(a0, _mm_mul_ps(_mm_sub_ps(a1, a0), t));
+        // `lagrange`, lane by lane
+        let (tp, tm, t2) = (_mm_add_ps(t, _mm_set1_ps(1.0)), _mm_sub_ps(t, _mm_set1_ps(1.0)), _mm_sub_ps(t, _mm_set1_ps(2.0)));
+        let c0 = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(t, tm), t2), _mm_set1_ps(-1.0 / 6.0));
+        let c1 = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(tp, tm), t2), _mm_set1_ps(0.5));
+        let c2 = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(tp, t), t2), _mm_set1_ps(-0.5));
+        let c3 = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(tp, t), tm), _mm_set1_ps(1.0 / 6.0));
+        let dot = |f: &[f32]| {
+            let [s0, s1, s2, s3] = quads(f, &ix);
+            _mm_add_ps(_mm_add_ps(_mm_mul_ps(s0, c0), _mm_mul_ps(s1, c1)), _mm_add_ps(_mm_mul_ps(s2, c2), _mm_mul_ps(s3, c3)))
+        };
+        let va = dot(self.a);
         if self.one {
             return va;
         }
-        let (b0, b1) = pairs(&self.b[..self.a.len()], &ix);
-        let vb = _mm_add_ps(b0, _mm_mul_ps(_mm_sub_ps(b1, b0), t));
+        let vb = dot(&self.b[..self.a.len()]);
         _mm_add_ps(va, _mm_mul_ps(_mm_sub_ps(vb, va), _mm_set1_ps(self.ff)))
     }
 }
 
-/// Samples `f[i]` and `f[i + 1]` for four indices, each pair in one 64-bit load.
+/// The frames of a copy and of the next copy, mixed (from `Wavetable::frames_mix`).
+pub struct Frames<'a> {
+    lo: FramePair<'a>,
+    hi: FramePair<'a>,
+    /// share of `hi`
+    w: f32,
+    /// `hi` counts
+    two: bool,
+}
+
+impl Frames<'_> {
+    /// Value at `phase` (0..1).
+    #[inline]
+    pub fn read(&self, phase: f64) -> f32 {
+        let a = self.lo.read(phase);
+        if !self.two {
+            return a;
+        }
+        let b = self.hi.read(phase);
+        a + (b - a) * self.w
+    }
+
+    /// `read` at four phases at once, with the same operations lane by lane.
+    ///
+    /// # Safety
+    /// As `FramePair::read4`.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub unsafe fn read4(&self, phase: std::arch::x86_64::__m256d) -> std::arch::x86_64::__m128 {
+        use std::arch::x86_64::*;
+        let a = self.lo.read4(phase);
+        if !self.two {
+            return a;
+        }
+        let b = self.hi.read4(phase);
+        _mm_add_ps(a, _mm_mul_ps(_mm_sub_ps(b, a), _mm_set1_ps(self.w)))
+    }
+}
+
+/// Samples `f[i]` to `f[i + 3]` for four indices: element j of the result holds sample `i + j`
+/// of each index, one index per lane.
 ///
 /// # Safety
-/// AVX2 code only (see `FramePair::read4`); every `i + 1` must be inside `f`.
+/// AVX2 code only (see `FramePair::read4`); every `i + 3` must be inside `f`.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-unsafe fn pairs(f: &[f32], ix: &[i32; 4]) -> (std::arch::x86_64::__m128, std::arch::x86_64::__m128) {
+unsafe fn quads(f: &[f32], ix: &[i32; 4]) -> [std::arch::x86_64::__m128; 4] {
     use std::arch::x86_64::*;
+    debug_assert!(ix.iter().all(|&i| i >= 0 && i as usize + 4 <= f.len()));
     let p = f.as_ptr();
-    let lo = _mm_loadh_pd(_mm_load_sd(p.add(ix[0] as usize) as *const f64), p.add(ix[1] as usize) as *const f64);
-    let hi = _mm_loadh_pd(_mm_load_sd(p.add(ix[2] as usize) as *const f64), p.add(ix[3] as usize) as *const f64);
-    let (lo, hi) = (_mm_castpd_ps(lo), _mm_castpd_ps(hi));
-    (_mm_shuffle_ps::<0b10_00_10_00>(lo, hi), _mm_shuffle_ps::<0b11_01_11_01>(lo, hi))
+    let r0 = _mm_loadu_ps(p.add(ix[0] as usize));
+    let r1 = _mm_loadu_ps(p.add(ix[1] as usize));
+    let r2 = _mm_loadu_ps(p.add(ix[2] as usize));
+    let r3 = _mm_loadu_ps(p.add(ix[3] as usize));
+    // 4 x 4 transpose
+    let t0 = _mm_unpacklo_ps(r0, r1);
+    let t1 = _mm_unpacklo_ps(r2, r3);
+    let t2 = _mm_unpackhi_ps(r0, r1);
+    let t3 = _mm_unpackhi_ps(r2, r3);
+    [_mm_movelh_ps(t0, t1), _mm_movehl_ps(t1, t0), _mm_movelh_ps(t2, t3), _mm_movehl_ps(t3, t2)]
 }
 
 /// Factory table names, in index order.
@@ -475,5 +560,45 @@ mod tests {
                 assert!(t.levels[l - 1].harm as f64 * inc > 0.5, "inc {inc} could use a richer copy");
             }
         }
+    }
+
+    /// Reading between samples, against the exact sine, for a table that is only the top
+    /// harmonic of a copy at full scale (the worst case for reading). The error bound of 4-point
+    /// Lagrange reading is 0.0234 (2 pi / samples per cycle)^4: -101 dB at 45 samples per cycle,
+    /// which every copy up to 181 harmonics has. The three largest copies (256, 362 and 512
+    /// harmonics; 32, 22 and 16 samples per cycle) reach -89, -77 and -65 dB of their top
+    /// harmonics; they play only below 94 Hz at 48 kHz.
+    #[test]
+    fn reading_between_samples_is_accurate() {
+        let pi = std::f64::consts::PI;
+        for (harm, limit) in [(512usize, 5.8e-4), (362, 1.5e-4), (256, 3.6e-5), (181, 9e-6), (128, 2.6e-6), (64, 2.6e-6), (32, 2.6e-6), (8, 1e-6)] {
+            let mut sp = vec![(0.0, 0.0); MAX_HARM];
+            sp[harm - 1] = (0.0, 1.0);
+            let t = Wavetable::from_spectra("top", &[sp]);
+            let l = (0..LEVELS).find(|&l| t.levels[l].harm == harm).unwrap();
+            let mut worst = 0f64;
+            for i in 0..4000 {
+                let ph = (i as f64 * 0.618_033_988_75).fract();
+                let want = (2.0 * pi * harm as f64 * ph).sin();
+                worst = worst.max((t.read(l, 0.0, ph) as f64 - want).abs());
+            }
+            assert!(worst < limit, "harmonic {harm}: worst error {worst}");
+        }
+    }
+
+    #[test]
+    fn the_next_copy_fades_in_before_the_change() {
+        let t = &factory()[0];
+        let l = t.level_for(0.05, 0.5);
+        let h = t.levels[l].harm as f64;
+        // well inside the copy's range: no fade; at the change: all of the next copy
+        assert_eq!(t.fade_for(l, 0.5 / (h * 1.2), 0.5), 0.0);
+        assert!((t.fade_for(l, 0.5 / h, 0.5) - 1.0).abs() < 1e-6);
+        let mid = t.fade_for(l, 0.5 / (h * 1.03), 0.5);
+        assert!(mid > 0.1 && mid < 0.9, "{mid}");
+        // a mix reads between the two copies
+        let (a, b) = (t.read(l, 0.4, 0.3), t.read(l + 1, 0.4, 0.3));
+        let m = t.frames_mix(l, 0.25, 0.4).read(0.3);
+        assert!((m - (a + (b - a) * 0.25)).abs() < 1e-6);
     }
 }

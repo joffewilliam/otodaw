@@ -10,6 +10,17 @@ use crate::biquad::{rbj, Coef, Kind, State};
 use crate::common::{db2a, flush, one_pole_coef, Bank, Core, Fx, PDef};
 use engine::device::{ProcessCtx, Tail};
 
+/// The level match skips a sample whose power, in or out, is more than this many times its
+/// follower's mean power (+30 dB)...
+const MATCH_RISE: f32 = 1000.0;
+/// ...plus this (a sample of power above 0 dBFS, so music from silence never counts as wild)...
+const MATCH_FLOOR: f32 = 1.0;
+/// ...and every sample for this long after one, in ms (the crossover rings after a spike)...
+const MATCH_HOLD_MS: f64 = 1.0;
+/// ...unless it has skipped this long in a row, in ms: then the level has really changed, and the
+/// followers take every sample for the next 400 ms.
+const MATCH_RUN_MS: f64 = 50.0;
+
 pub const DEPTH: usize = 0;
 pub const TIME: usize = 1;
 pub const LOW: usize = 2;
@@ -77,6 +88,13 @@ pub struct MultibandCore {
     py: f32,
     gm: f32,
     c_lm: f32,
+    /// Frames still to skip, frames skipped in a row, frames before skipping is allowed again.
+    skip: u32,
+    run: u32,
+    cool: u32,
+    hold_n: u32,
+    run_n: u32,
+    cool_n: u32,
 }
 
 impl Core for MultibandCore {
@@ -102,12 +120,21 @@ impl Core for MultibandCore {
             py: 0.0,
             gm: 1.0,
             c_lm: 0.0,
+            skip: 0,
+            run: 0,
+            cool: 0,
+            hold_n: 0,
+            run_n: 0,
+            cool_n: 0,
         }
     }
     fn prepare(&mut self, sr: f64, _max_block: usize, _bank: &Bank) {
         self.sr = sr;
         self.cp = one_pole_coef(3.0, sr);
         self.c_lm = one_pole_coef(400.0, sr);
+        self.hold_n = (MATCH_HOLD_MS * 0.001 * sr).round() as u32;
+        self.run_n = (MATCH_RUN_MS * 0.001 * sr).round() as u32;
+        self.cool_n = (0.4 * sr).round() as u32;
     }
     fn tail(&self, _bank: &Bank) -> Tail {
         Tail::Frames((self.sr * 0.3) as u64)
@@ -121,6 +148,9 @@ impl Core for MultibandCore {
         self.px = 0.0;
         self.py = 0.0;
         self.gm = 1.0;
+        self.skip = 0;
+        self.run = 0;
+        self.cool = 0;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let mut blk = bank.block(ctx.events, ctx.automation);
@@ -186,9 +216,34 @@ impl Core for MultibandCore {
                 y[0] += bands[b][0] * g;
                 y[1] += bands[b][1] * g;
             }
-            // level match to the input, slow; hold the gain while the input is quiet
-            self.px += (0.5 * (x[0] * x[0] + x[1] * x[1]) - self.px) * self.c_lm;
-            self.py += (0.5 * (y[0] * y[0] + y[1] * y[1]) - self.py) * self.c_lm;
+            // level match to the input, slow; hold the gain while the input is quiet. Both
+            // followers skip a wild sample (see `MATCH_RISE`). Without that, one input sample of
+            // 1000 filled both for seconds, and the gain sat at the spike's own output-to-input
+            // ratio, which the band gains set, until it had decayed: 2.9 dB low for 3 s at the
+            // default depth, 8.7 dB at depth 1. Now it is within 0.1 dB after 1.5 s. Limiting
+            // the sample instead does not work here: the crossover spreads the spike over many
+            // output samples, so each follower would keep a different share of it. On normal
+            // material nothing is skipped: the drum loop in the regression test comes out as
+            // before to the bit.
+            let pin = 0.5 * (x[0] * x[0] + x[1] * x[1]);
+            let pout = 0.5 * (y[0] * y[0] + y[1] * y[1]);
+            if self.cool > 0 {
+                self.cool -= 1;
+            } else if pin > MATCH_RISE * self.px + MATCH_FLOOR || pout > MATCH_RISE * self.py + MATCH_FLOOR {
+                self.skip = self.hold_n.max(1);
+            }
+            if self.skip > 0 {
+                self.skip -= 1;
+                self.run += 1;
+                if self.run >= self.run_n {
+                    self.skip = 0;
+                    self.cool = self.cool_n;
+                }
+            } else {
+                self.run = 0;
+                self.px += (pin - self.px) * self.c_lm;
+                self.py += (pout - self.py) * self.c_lm;
+            }
             self.px = flush(self.px);
             self.py = flush(self.py);
             let (ex, ey) = (self.px.sqrt(), self.py.sqrt());

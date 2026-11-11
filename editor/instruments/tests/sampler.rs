@@ -1,4 +1,4 @@
-//! Sampler: pitch accuracy, pitch-up quality against linear reading, glide, loop crossfade,
+//! Sampler: pitch accuracy, pitch-up and pitch-down quality, glide, loop crossfade,
 //! click-free stealing, key map (velocity layers, round robin), slice mode on real loops, state,
 //! and no NaN or denormal output.
 //!
@@ -9,7 +9,7 @@ mod common;
 use common::*;
 use engine::Device;
 use instruments::sampler::p;
-use instruments::{DetectOptions, Interp, SampleBuf, Sampler, Slice, Zone};
+use instruments::{DetectOptions, SampleBuf, Sampler, Slice, Zone};
 use std::sync::Arc;
 
 const SR: f64 = 48000.0;
@@ -19,17 +19,14 @@ fn pitch_is_within_a_cent_across_the_keyboard() {
     let src = sine_sample(SR, 440.0, 1.0);
     let mut worst = 0f64;
     for key in (21u8..=108).step_by(3) {
-        for interp in [Interp::Sinc, Interp::Linear] {
-            let mut s = Sampler::with_sample(src.clone(), 69.0);
-            s.set_param(p::INTERP, if interp == Interp::Sinc { 1.0 } else { 0.0 });
-            let n = 24000;
-            let out = render(&mut s, SR, 256, 4000 + n, &Script::new().on(0, key, 1.0, 1));
-            let want = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
-            let f = measure_freq(&out[0][4000..], SR, want);
-            let c = cents(f, want).abs();
-            worst = worst.max(c);
-            assert!(c < 1.0, "key {key} {interp:?}: {f:.4} Hz, want {want:.4} ({c:.3} cents)");
-        }
+        let mut s = Sampler::with_sample(src.clone(), 69.0);
+        let n = 24000;
+        let out = render(&mut s, SR, 256, 4000 + n, &Script::new().on(0, key, 1.0, 1));
+        let want = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
+        let f = measure_freq(&out[0][4000..], SR, want);
+        let c = cents(f, want).abs();
+        worst = worst.max(c);
+        assert!(c < 1.0, "key {key}: {f:.4} Hz, want {want:.4} ({c:.3} cents)");
     }
     println!("sampler pitch: worst error {worst:.4} cents over keys 21..108");
 }
@@ -72,20 +69,14 @@ fn pitching_up_does_not_alias() {
     // 37 cents of fine tune keep the ratios off whole numbers, where aliases would land on
     // harmonics and hide
     println!("sampler pitch-up, energy not at harmonics (dB below the harmonics):");
-    println!("  semitones   sinc      linear");
     for semis in [3u8, 7, 12, 19, 24, 31] {
-        let mut row = vec![];
-        for interp in [1.0, 0.0] {
-            let mut s = Sampler::with_sample(src.clone(), 60.0);
-            s.set_param(p::INTERP, interp);
-            s.set_param(p::FINE, 37.0);
-            let out = render(&mut s, SR, 256, 8000 + (1 << 16), &Script::new().on(0, 60 + semis, 1.0, 1));
-            let f0 = 1000.0 * 2f64.powf((semis as f64 + 0.37) / 12.0);
-            row.push(non_harmonic_db(&out[0][8000..], f0));
-        }
-        println!("  +{semis}.37{:<6} {:<9.1} {:.1}", "", row[0], row[1]);
-        assert!(row[0] < -80.0, "+{semis} st: sinc leaves {:.1} dB of aliasing", row[0]);
-        assert!(row[0] < row[1] - 20.0, "+{semis} st: sinc {:.1} dB is not much better than linear {:.1} dB", row[0], row[1]);
+        let mut s = Sampler::with_sample(src.clone(), 60.0);
+        s.set_param(p::FINE, 37.0);
+        let out = render(&mut s, SR, 256, 8000 + (1 << 16), &Script::new().on(0, 60 + semis, 1.0, 1));
+        let f0 = 1000.0 * 2f64.powf((semis as f64 + 0.37) / 12.0);
+        let d = non_harmonic_db(&out[0][8000..], f0);
+        println!("  +{semis}.37 st: {d:.1}");
+        assert!(d < -80.0, "+{semis} st: {d:.1} dB of aliasing");
     }
 }
 

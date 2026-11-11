@@ -228,8 +228,8 @@ text: **Format**, the options of the format, **Range**, **Stems** and **Folder**
 | Field | Choices |
 |---|---|
 | **Format** | WAV 16-bit, WAV 24-bit (the default), WAV 32-bit float, MP3, FLAC 24-bit, Ogg Vorbis, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
-| **Sample rate** | 44.1, 48 (the default), 88.2 or 96 kHz; not for a MIDI file. An MP3 offers 44.1 and 48 kHz only. The renderer works at 48 kHz, so any other rate is the final mix (and each stem) resampled with the project's offline resampler (`resample_poly`: Kaiser-windowed polyphase in f64); the length in seconds and the tempo stay the same. A choice an MP3 can't hold shows as 48 kHz. |
-| **Dither** | WAV 16-bit only: TPDF (the default) or Off. Triangular noise of one bit either way is added after any resampling and just before the cut to 16 bits. 24-bit, float, FLAC, MP3 and Ogg have no dither. |
+| **Sample rate** | 44.1, 48 (the default), 88.2 or 96 kHz; not for a MIDI file. An MP3 offers 44.1 and 48 kHz only. The renderer works at 48 kHz, so any other rate is the final mix (and each stem) resampled with the project's high-quality offline converter (`resample_hq`: Kaiser-windowed polyphase in f64, flat to 20 kHz, 120 dB down from the lower Nyquist); the length in seconds and the tempo stay the same. A choice an MP3 can't hold shows as 48 kHz. |
+| **Dither** | WAV 16-bit only: TPDF (the default) or Off. Triangular noise of one bit either way is added after any resampling and just before the round to 16 bits. The mix and each stem get their own noise, set by the file's name, so the same export gives the same files again. Off rounds each sample to the nearest step. 24-bit, float, FLAC, MP3 and Ogg have no dither. |
 | **Bit rate** | MP3 only: 128, 192, 256 or 320 kbps (the default), constant bit rate. |
 | **Range** | Whole song; **Loop**, only while part of the song loops (the bars the loop touches); then one entry per section. |
 | **Stems** | None; **Per output** (each track in no group, each group and each return); **Per track** (every track, group and return). Stems are the post-fader signal before the master, as `render ... stems`. |
@@ -241,7 +241,12 @@ runs. The folder starts at the default each time.
 - **Files.** The mix is `<song>.wav` (or `.mp3`) for the whole song, `<song>_<section>` when the
   bars are exactly a section, and `<song>_bars_<a>-<b>` for other ranges. Stems go in
   `<name>_stems\<track>.wav`. `<name>_report.txt` has the render figures (before master, master,
-  final loudness and true peak) and the `measure` report for the range. A range that ends at the
+  final loudness and true peak) and the `measure` report for the range. A change of rate and an
+  MP3 or Ogg encode move the peaks, so the mix's true peak is measured again on the file (the
+  decoded file for MP3 and Ogg). Over -1 dBTP, the level is lowered to keep it under; an MP3 or
+  Ogg is encoded and checked again, up to 6 times. When the rate is not 48 kHz, the format is MP3
+  or Ogg, or the level was lowered, the report has a `file:` line with the rate, the file's true
+  peak and how far the level was lowered. The final loudness and true peak are the file's. The report also lists each stem's peak. A range that ends at the
   song's last bar includes the 4 s tail, as `render` does. A new export replaces files with the same
   names. A stems folder from an earlier export of ours (only WAV and MP3 files) is replaced whole,
   so stems of tracks the song no longer has don't stay.
@@ -257,7 +262,9 @@ runs. The folder starts at the default each time.
   written (`Can't write to ...`), a file that is open in another program (`Can't replace ...`), a
   missing sample or plugin, bars outside the song. If the report can't be made, the audio is
   still written, and the dialog and the report file say so. Notes from plugins (missing, crashed
-  or lost blocks) show in the dialog and go at the end of the report file.
+  or lost blocks) show in the dialog and go at the end of the report file. A stem that clips in a
+  16-bit or 24-bit WAV or a FLAC (stems are taken before the master, so a loud track can go over
+  full scale) gets `Stem "<name>" clips by <n> dB.` in the report, and the dialog shows it too.
 - **Done** shows how many files were written and how many problems the report lists, with **Show
   folder** and **Close**.
 - Code: `editor/src/export/` (`model.ts` the choices and text, `controller.ts` the behaviour,

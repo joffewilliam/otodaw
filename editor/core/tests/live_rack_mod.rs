@@ -231,7 +231,9 @@ fn fnv(x: &[Vec<f32>; 2]) -> u64 {
 
 /// The hash of the render of a pattern song that uses neither new key, taken with the code before
 /// these keys existed (the same test, run on the commit this work started from). It must not move.
-const BEFORE: [(Play, u64); 2] = [(Play::Place, 0x1a52db452e849071), (Play::Clip, 0x1a52db452e849071)];
+/// Taken again when the master changed on purpose (the limiter holds its gain 20 ms before the
+/// release, the bus clipper runs at 8x); it was 0x1a52db452e849071.
+const BEFORE: [(Play, u64); 2] = [(Play::Place, 0xd1369f2a14198f00), (Play::Clip, 0xd1369f2a14198f00)];
 
 #[test]
 fn a_song_with_neither_key_renders_byte_for_byte_as_before() {

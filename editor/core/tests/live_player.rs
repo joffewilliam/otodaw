@@ -238,9 +238,16 @@ sends = { verb = -6.0 }"#,
         rig.align(stopped);
         rig.player.seek(0);
         rig.player.play();
-        let out = rig.run(6 * 48000 + lat, SIZES);
+        let out = rig.run(6 * 48000 + lat + PLAY_FADE, SIZES);
         rig.player.stop();
-        let (worst, first, n) = compare(&out, lat, &r.audio);
+        // the first play comes out of silence; the others while the tails ring, which fade out
+        // over the 240 frames before the play starts
+        let wait = if k == 0 { 0 } else { PLAY_FADE };
+        if wait > 0 {
+            assert!(out[..2 * wait].iter().any(|v| *v != 0.0), "play {}: no tail to fade", k + 1);
+            assert_eq!(&out[2 * (wait - 1)..2 * wait], &[0.0, 0.0], "play {}: the tail fades to silence", k + 1);
+        }
+        let (worst, first, n) = compare(&out, lat + wait, &r.audio);
         assert!(n >= 6 * 48000, "{n}");
         assert!(rms(&out[2 * (lat + 2 * 48000)..2 * (lat + 4 * 48000)]) > 1e-3, "play {}: the lead is silent", k + 1);
         assert_eq!(worst, 0.0, "play {} (after {stopped} blocks stopped) differs from offline from frame {first:?}", k + 1);
@@ -345,13 +352,13 @@ fn faders_change_at_once() {
     let a = rig.run(48000, SIZES);
     let at = rig.timeline();
     rig.change(&song_text(7, "", -60.0));
-    // peaks from before the change
-    let _ = rig.run(480, &[480]);
+    // peaks from before the change, and the fader's 30 ms glide
+    let _ = rig.run(1920, &[480]);
     let _ = rig.player.levels();
     let b = rig.run(4800, &[480]);
     // the graph waits for the bar; the fader doesn't
     let pending = rig.player.eng.pending_at.load(Ordering::Relaxed);
-    assert!(pending > at + 4800, "this test needs the switch after the window it measures");
+    assert!(pending > at + 1920 + 4800, "this test needs the switch after the window it measures");
     let kick = rig.player.levels()["outputs"]["kick"].as_f64().unwrap();
     assert!(kick < 0.01, "kick at -60 dB still peaks {kick}");
     assert!(rms(&b[2 * 2400..]) < rms(&a) * 0.9, "the mix should drop with the kick down");

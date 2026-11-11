@@ -162,6 +162,69 @@ fn audio_threads_never_touch_the_heap() {
     run(&mut audio, &mut eng, 48000, &sizes);
     eng.seek(55_555);
     run(&mut audio, &mut eng, 48000, &sizes);
+    // fades at a switch: an insert bypassed, then removed (it fades out, then goes to the bin);
+    // a volume lane added, edited and removed; a device parameter's lane edited; an insert with
+    // latency added, then replaced by one with less (the other paths move, their delay lines
+    // fade from the old ones); faders and a send gliding across the switches; play while the
+    // sound still rings (a fade out first)
+    let edited = |f: &dyn Fn(&mut engine::GraphSpec)| {
+        let mut s = demo::small_song(sr, block, 140.0, 8, 1, true, &kit);
+        s.nodes.retain(|n| n.id != NodeId(demo::ids::ECHO));
+        for n in s.nodes.iter_mut() {
+            n.sends.clear();
+        }
+        f(&mut s);
+        s
+    };
+    let flat = |v: f32| engine::automation::Curve::new(vec![engine::automation::Point { frame: 0, value: v, shape: engine::automation::Shape::Hold }]).unwrap();
+    let vol = |v: f32| engine::Lane { target: engine::Target::Volume, curve: flat(v) };
+    let latent = |id: u64, frames: u32| DeviceSlot::new(id, engine::devices::LatencyDelay::new(frames));
+    let steps: [&dyn Fn(&mut engine::GraphSpec); 8] = [
+        &|s| s.nodes[0].inserts[0].bypass = true,
+        &|s| {
+            s.nodes[0].inserts.remove(0);
+        },
+        &|s| {
+            s.nodes[0].inserts.remove(0);
+            s.nodes[0].automation.push(vol(-6.0));
+        },
+        &|s| {
+            s.nodes[0].inserts.remove(0);
+            s.nodes[0].automation.push(vol(-12.0));
+            for l in s.nodes[1].automation.iter_mut() {
+                l.curve = flat(900.0);
+            }
+        },
+        &|s| {
+            s.nodes[0].inserts.remove(0);
+            s.nodes[1].automation.clear();
+        },
+        &|s| {
+            s.nodes[0].inserts[0] = latent(950, 64);
+        },
+        &|s| {
+            s.nodes[0].inserts[0] = latent(951, 32);
+        },
+        &|s| {
+            s.nodes[0].inserts.remove(0);
+        },
+    ];
+    for (k, f) in steps.iter().enumerate() {
+        eng.submit(edited(*f)).unwrap();
+        for j in 0..40 {
+            eng.set_fader(NodeId(demo::ids::BASS), -3.0 - 0.1 * (k * 40 + j) as f32, 0.2, j % 16 == 0);
+            eng.set_master_gain(-0.02 * (k * 40 + j) as f32);
+            run(&mut audio, &mut eng, 96000 / 20, &sizes);
+        }
+        assert!(eng.settled(), "step {k}");
+    }
+    eng.stop();
+    run(&mut audio, &mut eng, 300, &sizes);
+    eng.play();
+    run(&mut audio, &mut eng, 300, &sizes);
+    eng.stop();
+    eng.play();
+    run(&mut audio, &mut eng, 48000, &sizes);
     // the big graph through the worker pool
     eng.submit(demo::big(sr, block, 30, 4, 8, &kit)).unwrap();
     run(&mut audio, &mut eng, 3 * 96000, &sizes);
@@ -169,7 +232,7 @@ fn audio_threads_never_touch_the_heap() {
     let after = counts();
     assert_eq!(shared.devices_missing.load(Ordering::Relaxed), 0);
     assert_eq!(shared.garbage_leaked.load(Ordering::Relaxed), 0);
-    assert!(shared.swaps.load(Ordering::Relaxed) >= 5, "swaps: {}", shared.swaps.load(Ordering::Relaxed));
+    assert!(shared.swaps.load(Ordering::Relaxed) >= 11, "swaps: {}", shared.swaps.load(Ordering::Relaxed));
     // allow the sanity test's single vec (one alloc, one free) if it ran in parallel
     let allocs = after.0 - base.0;
     let frees = after.1 - base.1;

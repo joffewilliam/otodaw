@@ -10,6 +10,7 @@ pub mod expr;
 pub mod fft;
 pub mod drums;
 pub mod filter;
+pub mod halfband;
 pub mod lfo;
 pub mod params;
 pub mod sample;
@@ -19,7 +20,7 @@ pub mod synth;
 pub mod util;
 pub mod wavetable;
 
-pub use sample::{Interp, SampleBuf};
+pub use sample::SampleBuf;
 pub use sampler::{Later, Sampler, Slice, Zone};
 pub use drums::Drums;
 pub use synth::Synth;

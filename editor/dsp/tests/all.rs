@@ -240,6 +240,19 @@ fn reported_latency_matches_the_delay_of_the_sound() {
                 d.set_param(p.id, 0.0);
             }
         }
+        // the filter's own phase delays the peak of a click: measure it as a 20 Hz notch, which
+        // passes the click as it is
+        if n == "filter" {
+            for p in d.params() {
+                match p.name.as_str() {
+                    "mode" => d.set_param(p.id, 6.0),
+                    "cutoff" => d.set_param(p.id, 20.0),
+                    "res" => d.set_param(p.id, 0.0),
+                    "type" => d.set_param(p.id, 1.0),
+                    _ => {}
+                }
+            }
+        }
         let x = impulse(24000, 5000, 0.05);
         let y = run(d.as_mut(), &x, SR);
         let at = y[0].iter().enumerate().fold((0f32, 0usize), |m, (i, v)| if v.abs() > m.0 { (v.abs(), i) } else { m }).1;

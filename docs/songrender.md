@@ -38,9 +38,12 @@ It returns the mix, the master, every track's post-fader stem, LUFS, true peak a
 each bar.
 
 The master stage (`master.rs`) is a port of `engine._master_clipped`: gain to the genre's
-`[mix] loudness_lufs` common value, but never louder than -14 LUFS (`MAX_LUFS`), the bus clipper (4x oversampled hard clip 0.5 dB over the ceiling) and the
+`[mix] loudness_lufs` common value, but never louder than -14 LUFS (`MAX_LUFS`), the bus clipper (8x oversampled hard clip 0.5 dB over the ceiling) and the
 true-peak limiter at -1.25 dBTP, repeated until the loudness is within 0.2 LU of the target.
-On the Python mix it gives the Python master to -142 dB.
+After a peak the limiter holds its gain for 20 ms (`HOLD_MS`), then releases over 60 ms.
+Without the hold, the release let the gain come back between the peaks of a bass note. The
+master no longer gives Python's waveform: its gain is 0 to 0.7 dB over Python's, in the same
+number of steps. `tests/regression.rs` compares it with a stored Rust output.
 
 The master gain stays inside -60 to +24 dB, and nothing else changes while it does. One definition
 holds the limit: `engine::loudness::limit_master_gain`, with the same two numbers in
@@ -83,8 +86,13 @@ builds: a fresh device offline, a kept device live.
 
 Of the song's effects, `clip` and `sat` (oversampled) and the sidechain duck (32 frames) have
 latency. The engine's `comp` and `gate` have a look-ahead that sets their latency (1 ms, 48 frames
-at 48 kHz, unless the effect line says `lookahead=`). A changed effect line makes a new device,
-so its latency is read again.
+at 48 kHz, unless the effect line says `lookahead=`). A built-in effect keeps its playing
+device while only values that can be set as it plays change, or only its `bypass` word: the
+player sends the new values to the device (`Mapped::params`), which smooths them, and the engine
+fades the bypass. The device's key (`BuiltFx`) is what a playing device can't be given: the
+effect, its whole-step parameters (choices and switches), the parameters that change its latency,
+a convolution reverb's sample, a step gate's pattern, and the track its sidechain key comes
+from. A change to any of those makes a new device, so its latency is read again.
 
 Fixed:
 
@@ -206,9 +214,11 @@ crate the model can use (for example `editor/library`), and gain `table` and the
 Errors the user can fix (bars outside the song, no BPM yet, a missing sample) are `User` errors
 with the same text as Python; file errors are `Internal`.
 
-WAV files are written as libsndfile writes `PCM_24`: the sample times 2^31 rounded to even, then
-shifted right 8 bits. A plain round to 24 bits differs from soundfile by one step on about 40% of
-the samples, so `samples::write_wav` does the same arithmetic. `tests/seam.rs` checks the bytes.
+WAV files have the plain 44-byte header libsndfile writes for `PCM_24`. Each sample is rounded
+to the nearest 24-bit step, a tie to the even one (`samples::quantize`, which FLAC export uses
+too). libsndfile rounds to 32 bits and then cuts the low 8 bits off, which rounds down: half a
+step of offset, and a sample can be one step lower than Rust writes it. `tests/seam.rs` checks
+the bytes.
 
 `seam::report_lines` gives the lines `python -m daw.render` prints for a render, genre check
 included.
@@ -267,6 +277,22 @@ render of the bars with every stem kept (the measure report needs them), then th
   mix.
 - Stems: `Outputs` are the tracks with kind `return` or no group (groups included), `Tracks` are all.
   They are the post-fader signal before the master and as long as the mix.
+- Another rate: the mix and stems go through `resample::Poly::hq` (`resample_hq`), flat to 20 kHz
+  and 120 dB down from the lower Nyquist, in f64, with the length and timing of `resample_poly`.
+- Dither (16-bit WAV): triangular (TPDF) noise of one step, added before the round to the nearest
+  step. Each file gets its own noise, seeded from its name inside the export (`name_seed`, FNV-1a),
+  so the same export gives the same bytes again. With dither off, each sample rounds to the
+  nearest step.
+- True peak of the file (`write_mix`): a change of rate and a lossy encode move the peaks, so the
+  mix's true peak is measured again on what the file holds: the resampled audio, or the decoded
+  MP3 or Ogg Vorbis file. Over -1 dBTP, the level is lowered by the excess. A lossy file is then
+  encoded and checked again, at most 6 times (`LOSSY_TRIES`). The report gets the line
+  `file: <rate> Hz, true peak <x> dBTP` (with `, level lowered <n> dB to keep it under -1 dBTP`
+  when it was lowered) when the rate is not 48 kHz, the format is lossy, or the level was lowered.
+  The report's LUFS and true peak are those of the file.
+- Stem lines: the report lists `stem peaks (dBFS): ...`. For 16-bit and 24-bit WAV and FLAC,
+  which cut at full scale, each stem 0.05 dB or more over it gets `Stem "<name>" clips by <n> dB.`
+  `clip_warnings` picks those lines out for the export dialog.
 - Progress and cancel: `engine::render::render_graph_with` calls a hook after every block, and
   `render::render_song_ctl` passes it on; the MP3 encoder asks every 0.8 s of audio. The master,
   measure and file writes are checked between steps. A cancelled render leaves the render cache as it
@@ -405,6 +431,11 @@ cargo run --release -p music-songrender --example fx_parity -- ../tools/music/so
 
 Rust minus Python. Level is RMS. Band max is the largest difference over 10 octave bands.
 Null is the difference signal against the Python signal (lower is closer).
+
+These figures were measured before the master's 8x clipper and limiter hold and the changes to
+`eq`, `clip`, `sat`, `drive`, `chorus` and the synth (see `docs/dsp.md` and
+`docs/instruments.md`). They have not been measured again, and the rows for those parts no
+longer hold. The master stage alone no longer nulls against Python's (see "The render").
 
 | Part | Level dB | LUFS | True peak dB | Band max dB | Null dB |
 |---|---|---|---|---|---|
@@ -569,8 +600,11 @@ within 0.3 dB. The Rust editor keeps its level and does not copy Rubber Band's.
 Sources are read as `edit.load_audio` reads them: WAV (`hound`), AIFF and AIFF-C (`edits::decode`:
 PCM, `sowt`, `fl32`) and MP3 (`nanomp3`, a port of minimp3, MIT or Apache-2.0, with the encoder
 delay and padding removed as libsndfile does it), then mono to both sides and other rates to
-48 kHz through `resample_poly`. All 18 MP3 and AIFF files of the library give Python's frame
-count and null at -128 to -140 dB against Python's read (`examples/decode_parity.rs`).
+48 kHz through `resample_hq` (`resample::Poly::hq`: flat to 20 kHz, 120 dB down from the lower
+Nyquist, with `resample_poly`'s length and timing). All 18 MP3 and AIFF files of the library give
+Python's frame count. When they were read through `resample_poly`, as Python does, they nulled at
+-128 to -140 dB against Python's read (`examples/decode_parity.rs`). Files at another rate now
+differ from Python's read by the converter; that null has not been measured again.
 
 The analysis the edits need is in `analysis`: the root note (`edit.measure_root` with
 `analysis.yin_pitch`), the chroma key (`sample_analysis.chroma_key`), the onsets of `chop onsets`
@@ -864,9 +898,10 @@ the time. A Rust Surge sample, plug-in load and calibration included, builds in 
 | `tests/notes.rs` | 4 | Note player against a port of `play_notes` (restarts, chokes, releases, glides, slide notes) at block sizes 512, 129, 37 and 16. |
 | `tests/duck.rs` | 1 | Duck against a port of `render._duck` at three settings and block sizes, grid off the render start. |
 | `tests/cache.rs` | 4 | The render cache: cold and warm cached renders against the full render, bit for bit (master, mix, every stem), for the whole song and a bar range; 22 kinds of change, each checked bit for bit against a full render of the changed song and for the exact set of tracks rendered again; a new bar range; a removed track. |
-| `tests/seam.rs` | 8 | The WAV bytes against libsndfile's rounding; the WAV, MP3 and stem files a render writes; no extra files without `mp3` or `stems`; bars outside the song; `sounding` per plain track per bar and its threshold; the `measure` report; a song with no BPM. |
+| `tests/fx_edit_live.rs` | 4 | A built-in effect edited while the song plays, through the real mapping and the engine's real-time path: a changed value goes to the playing device, a reverb tail rings on when a value changes, bypass keeps the device and crossfades, a change the device can't take builds a new one and crossfades. |
+| `tests/seam.rs` | 8 | The WAV bytes rounded to the nearest 24-bit step (with the values where libsndfile rounds down); the WAV, MP3 and stem files a render writes; no extra files without `mp3` or `stems`; bars outside the song; `sounding` per plain track per bar and its threshold; the `measure` report; a song with no BPM. |
 | `src/cache.rs` | 1 | A kept signal (silent, mono, stereo and short chunks, -0.0) reads back bit for bit at any offset and past its end. |
-| `src/master.rs`, `src/resample.rs` | 4 | Reflecting filters, limiter ceiling, `firwin` against scipy, resampled sine. |
+| `src/master.rs`, `src/resample.rs` | 21 | Reflecting filters, limiter ceiling; the bus clipper (leaves a mix that doesn't clip as it is, aliases stay low, clips at its threshold; `ClipFilter` flat to 20 kHz and 100 dB down from 24 kHz); the limiter's hold (no distortion of a bass tone, gain held on a bass note with harmonics, release after the hold, the follower never over what a step asks for); the master gain limit (sparse, very quiet and silent mixes, a normal mix reaches its target); `firwin` against scipy; `resample_hq` (flat to 20 kHz, no alias or image over 100 dB down, `resample_poly`'s length and timing, rates that share no factor); resampled sine. |
 | `src/measure/` | 9 | FFT against a direct DFT and a sine in its bin; rounding and percentiles; the genre check's allowed range; BS.1770 loudness against the engine's (within 0.1 LU: the K-weighting tables differ in the fourth digit); section kinds, drum words, medians, range text. |
 | `src/seam/mp3.rs` | 3 | Frame size at 320 kbps and the Info tag; silence and inputs of 0, 1, 1151 and 1153 frames; unequal channels. |
 

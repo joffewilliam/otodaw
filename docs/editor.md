@@ -1290,7 +1290,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/tests/live_player.rs` (`..._with_a_crossfade`) | `cargo test -p music-editor-core --test live_player crossfade` | Two overlapping looped clips with equal-power fades null live against offline across a tempo change, and differ from straight fades |
 | `core/tests/midi_export.rs` | `cargo test -p music-editor-core --test midi_export` | MIDI export read back by MIDI import: the same notes (note clips, a pattern, cut clips), tempo steps for a ramp, signatures, markers, one track per song track, ranges |
 | `model/tests/commands.rs` (`export_midi_*`) | `cargo test -p music-model --test commands export_midi` | `export midi`: the file, a range, a name with no extension, errors, the song file untouched |
-| `songrender/tests/export_options.rs` | `cargo test -p music-songrender --test export_options` | WAV 16/24/float, FLAC and Ogg at 44.1/48/88.2/96 kHz read back (bits, rate, frames), resampled mix keeps tempo (shift test), dither noise floor measured (present with TPDF, absent off, not on 24-bit/float), MP3 bit rate and rate read from the frame headers, bad options refused with nothing written, default export hashes equal to the code before the options |
+| `songrender/tests/export_options.rs` | `cargo test -p music-songrender --test export_options` | WAV 16/24/float, FLAC and Ogg at 44.1/48/88.2/96 kHz read back (bits, rate, frames), resampled mix keeps tempo (shift test), dither noise floor measured (present with TPDF, absent off, not on 24-bit/float), MP3 bit rate and rate read from the frame headers, bad options refused with nothing written, default export hashes equal to the code before the options (taken again when the engine began to smooth a looped clip's seam; with that smoothing off the files are the ones from before) |
 | `songrender/tests/export.rs` (`flac_*`, `ogg_*`) | `cargo test -p music-songrender --test export` | FLAC is the 24-bit WAV sample for sample (decoded with claxon), Ogg decodes (lewton) to the same length and within the measured error of the WAV (-38 dB under the signal on a render, -30 dB on loud noise), FLAC and Ogg stems, cancel |
 | `core/src/backups/tests.rs`, `core/src/versions/tests.rs` (idle backup) | `cargo test -p music-editor-core backups` | Backups: copy, keep N, remove the oldest, no copy when nothing changed, a failure never stops the save and gives the error, open a backup with Undo, the idle timer in a repository and in a plain folder |
 | `core/tests/consolidate.rs` | `cargo test -p music-editor-core --test consolidate` | `consolidate` on the Rust renderer: the new sample matches the clips on the track (gain, fades, reverse, stretch, start), the track's effect is not in it |
@@ -1337,8 +1337,9 @@ BS.1770 weighting). Its fader is the listening volume: how loud the speakers pla
 bottom to +6 dB at the top, 0 dB as the song is (double-click for 0 dB, same scale as the other
 faders). It is for listening only: the song has no master volume, so it sends no command, makes no
 undo step and isn't in renders or exports. The window sends it as `invoke('listen_volume', { db })`;
-`editor_core::output` applies it after the test taps, ramped across each buffer so a drag makes no
-clicks, and keeps the sound inside full scale. The level is kept on this PC (`localStorage`,
+`editor_core::output` applies it after the test taps and keeps the sound inside full scale. The
+level glides in dB to each new value, as the faders do (`smooth::Glide`), so a drag makes no
+zipper noise and a single move takes 30 ms. The level is kept on this PC (`localStorage`,
 `master.listen_db`) and set again at start.
 
 **What each gesture sends.** Every change is a command line sent through `edit` as one batch
@@ -1362,7 +1363,8 @@ clicks, and keeps the sound inside full scale. The level is kept on this PC (`lo
 | Reorder | `fx <t> move <n> to <n>` |
 
 A fader or pan drag is heard while you drag it: the page tells the player the value (`preview`),
-which applies it to the output at once without touching the song. On mouse-up the page sends the
+which applies it to the output without touching the song. The engine glides the fader or pan to
+each value (at least 30 ms), so the drag makes no zipper noise. On mouse-up the page sends the
 one command and stops the preview. A drag that ends where it started sends nothing.
 
 **Meters are real.** The player's mixer holds one atomic per output and one for the master. The

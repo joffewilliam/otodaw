@@ -1,4 +1,4 @@
-//! CPU use of each effect: time to process audio at 96 kHz in blocks of 256 frames, as a share of
+//! CPU use of each effect: time to process audio at 96 kHz (or `BENCH_SR`) in blocks of 256 frames, as a share of
 //! the real time the audio lasts.
 //!
 //!     cargo run --release -p music-dsp --example bench
@@ -12,10 +12,14 @@ use dsp::testutil::*;
 use engine::device::{Device, Event, ProcessCtx};
 use std::time::Instant;
 
-const SR: f64 = 96000.0;
+fn sr() -> f64 {
+    std::env::var("BENCH_SR").ok().and_then(|v| v.parse().ok()).unwrap_or(96000.0)
+}
 const BLOCK: usize = 256;
 
 fn bench(spec_text: &str, seconds: f64) -> f64 {
+    #[allow(non_snake_case)]
+    let SR = sr();
     let n = (seconds * SR) as usize / BLOCK * BLOCK;
     let x = noise(0.3, 1, n);
     let mut best = f64::MAX;
@@ -68,6 +72,9 @@ fn main() {
         ("limiter", "limiter", "limiter gain=12dB"),
         ("clip", "clip 6dB", "clip 24dB soft=100% true_peak=1"),
         ("sat", "sat 6dB", "sat 24dB curve=tube"),
+        ("tape", "tape", "tape drive=24dB wow=100% flutter=100%"),
+        ("multiband", "multiband", "multiband"),
+        ("stepgate", "stepgate", "stepgate"),
         ("filter", "filter lp 1kHz", "filter lp 1kHz res=0.4"),
         ("filter svf", "filter lp 1kHz type=svf", "filter lp 1kHz res=0.4 type=svf"),
         ("transient", "transient 3dB -3dB", "transient 4dB 3dB"),
@@ -79,10 +86,10 @@ fn main() {
         ("reverb", "reverb", "reverb size=85% wet=100%"),
         ("width", "width 1.2", "width 1.5 above=2kHz"),
         ("crush", "crush", "crush 4 rate=8kHz"),
-        ("pitch", "pitch 3", "pitch 12 formant_comp=1"),
+        ("pitch", "pitch 3", "pitch 12 formant_comp=on"),
         ("gain", "gain 3dB", "gain -6dB"),
     ];
-    println!("96 kHz, blocks of {BLOCK} frames, stereo; share of one core in real time (best of 3)");
+    println!("{} Hz, blocks of {BLOCK} frames, stereo; share of one core in real time (best of 3)", sr());
     println!("{:<9} {:>10} {:>10} {:>14}", "effect", "default", "heavy", "latency (48k)");
     let mut worst: f64 = 0.0;
     // an optional first argument runs only the effect of that name

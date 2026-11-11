@@ -10,7 +10,9 @@
 //!
 //! Ids: `Ids` gives each track the same `NodeId` for the life of the song and each device slot
 //! the same `DeviceId` while its settings stay the same, so a live engine keeps unchanged devices
-//! (`DeviceSlot::keep`) with their state.
+//! (`DeviceSlot::keep`) with their state. A built-in effect keeps its device while only values
+//! that can be set as it plays change (`BuiltFx`): the new values go to the playing device
+//! (`Mapped::params`), which smooths them, and its bypass is the slot's, which the engine fades.
 
 use crate::duck::Duck;
 use crate::notes::{NotePlayer, Program, SLIDE_CC};
@@ -124,9 +126,9 @@ pub struct Mapped {
     pub spec: GraphSpec,
     /// Track name -> node id, in song order.
     pub nodes: IndexMap<String, NodeId>,
-    /// New values for kept devices: (device, parameter, value). A built-in instrument keeps
-    /// its device when only its values change, so the notes it plays go on; the player sets
-    /// these (`Engine::set_param`).
+    /// New values for kept devices: (device, parameter, value). A built-in instrument or effect
+    /// keeps its device when only its values change, so its notes and tails go on and nothing
+    /// clicks; the player sets these (`Engine::set_param`).
     pub params: Vec<(DeviceId, u32, f64)>,
 }
 
@@ -881,16 +883,93 @@ fn convolution_sample(spec: &str) -> Option<&str> {
     t.find_map(|x| x.strip_prefix("sample="))
 }
 
-/// The key of a built-in effect in the device list: its string, and for a convolution reverb with a
-/// song sample, what that sample holds now, so a changed sample builds the device again.
-fn fx_key(song: &Song, samples: &mut dyn SampleSource, f: &str) -> String {
-    match convolution_sample(f) {
-        Some(n) => match samples.content_key(song, n) {
-            Ok(k) => format!("fx:{f}:{k}"),
-            Err(e) => format!("fx:{f}:{e}"),
-        },
-        None => format!("fx:{f}"),
+/// The ids of a built-in effect's parameters that change its latency (a compressor's lookahead):
+/// found by trying each one at both ends of its range, once per effect and sample rate. A device
+/// whose latency changes needs a new graph, so these are part of the device's key.
+fn latency_params(effect: &str, sr: f64, max_block: usize) -> Vec<u32> {
+    use std::sync::{Mutex, OnceLock};
+    static FOUND: OnceLock<Mutex<HashMap<(String, u64), Vec<u32>>>> = OnceLock::new();
+    let found = FOUND.get_or_init(Default::default);
+    let key = (effect.to_string(), sr.to_bits());
+    if let Some(v) = found.lock().unwrap().get(&key) {
+        return v.clone();
     }
+    let latency = |set: Option<(u32, f64)>| -> Option<u32> {
+        let mut d = dsp::spec::parse(effect).ok()?;
+        if let Some((id, v)) = set {
+            d.set_param(id, v);
+        }
+        d.prepare(sr, max_block);
+        Some(d.latency())
+    };
+    let mut out = vec![];
+    if let (Some(rest), Ok(d)) = (latency(None), dsp::spec::parse(effect)) {
+        for p in d.params().iter().filter(|p| p.steps.is_none()) {
+            if [p.min, p.max].iter().any(|v| latency(Some((p.id, *v))) != Some(rest)) {
+                out.push(p.id);
+            }
+        }
+    }
+    found.lock().unwrap().insert(key, out.clone());
+    out
+}
+
+/// A built-in effect of a track's chain, built from its string.
+struct BuiltFx {
+    dev: Box<dyn engine::device::Device>,
+    /// What a playing device can't be given: the effect, its choices and switches (whole-step
+    /// parameters), the parameters that change its latency, a convolution reverb's sample (what
+    /// the sample holds now), a step gate's pattern, and the track its key comes from. A device
+    /// with the same key is kept, and the other values are set on it as it plays.
+    key: String,
+    /// Every parameter's value, as the string sets it.
+    values: Vec<(u32, f64)>,
+    params: Vec<engine::device::ParamInfo>,
+    /// A trailing `bypass` word is the slot's, not the effect's: the effect is built from the
+    /// rest and the engine passes the audio by it (with none of its latency).
+    bypass: bool,
+    /// `key=<track>` is the slot's: where the effect's sidechain comes from.
+    keyed: Option<String>,
+    vocoder: bool,
+}
+
+fn build_fx(song: &Song, samples: &mut dyn SampleSource, f: &str, sr: f64, max_block: usize) -> Result<BuiltFx, String> {
+    let bypass = f.ends_with(" bypass");
+    let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f };
+    let keyed = music_model::fx::key_of(spec).map(|k| k.to_string());
+    let plain;
+    let spec = if spec.split_whitespace().any(|w| w.starts_with("key=")) {
+        plain = music_model::fx::with_key(spec, None);
+        plain.as_str()
+    } else {
+        spec
+    };
+    let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n))?;
+    let params = dev.params();
+    let values: Vec<(u32, f64)> = params.iter().map(|p| (p.id, dev.param(p.id))).collect();
+    let effect = spec.split_whitespace().next().unwrap_or("");
+    let moves_latency = latency_params(effect, sr, max_block);
+    let mut key = format!("fx:{}", dev.info().name);
+    for (p, (id, v)) in params.iter().zip(&values) {
+        if p.steps.is_some() || moves_latency.contains(id) {
+            key.push_str(&format!(":{id}={v}"));
+        }
+    }
+    if let Some(n) = convolution_sample(spec) {
+        match samples.content_key(song, n) {
+            Ok(k) => key.push_str(&format!(":sample={n}:{k}")),
+            Err(e) => key.push_str(&format!(":sample={n}:{e}")),
+        }
+    }
+    if effect == "stepgate" {
+        if let Some(p) = spec.split_whitespace().find_map(|w| w.strip_prefix("pattern=")) {
+            key.push_str(&format!(":pattern={p}"));
+        }
+    }
+    if let Some(k) = &keyed {
+        key.push_str(&format!(":key={k}"));
+    }
+    Ok(BuiltFx { dev, key, values, params, bypass, keyed, vocoder: is_vocoder(spec) })
 }
 
 /// The audio of a song sample as an impulse response for the convolution reverb.
@@ -985,10 +1064,19 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         } else if let Some(p) = plug_inst {
             keys.push(crate::plugins::slot_key(p, opts.offline));
         }
+        // the built-in effects are built here: a device's key comes from the device
+        let mut built: Vec<Option<BuiltFx>> = vec![];
         for f in chain {
             match plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
-                Some(p) => keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass"))),
-                None => keys.push(fx_key(song, samples, f)),
+                Some(p) => {
+                    keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass")));
+                    built.push(None);
+                }
+                None => {
+                    let b = build_fx(song, samples, f, sr, opts.max_block).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
+                    keys.push(b.key.clone());
+                    built.push(Some(b));
+                }
             }
         }
         // a track with a vocoder takes its side-chain as the modulator; it is ducked only when the depth is above 0 dB
@@ -1087,7 +1175,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         }
         // per chain place: the plugin parameter ids (None for a built-in effect)
         let mut fx_plug: Vec<Option<Vec<u32>>> = vec![];
-        for f in chain {
+        for (f, built) in chain.iter().zip(built) {
             if let Some(p) = plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
                 let (did, kept) = dev_ids[slot_i];
                 let mut s = if kept && keep(did) {
@@ -1117,31 +1205,23 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 n.inserts.push(s);
                 continue;
             }
-            // a trailing `bypass` word is the slot's, not the effect's: the effect is built from
-            // the rest and the engine passes the audio by it (with none of its latency)
-            let bypass = f.ends_with(" bypass");
-            let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
-            // `key=<track>` is the slot's: where the effect's sidechain comes from
-            let keyed = music_model::fx::key_of(spec).map(|k| k.to_string());
-            let plain;
-            let spec = if spec.split_whitespace().any(|w| w.starts_with("key=")) {
-                plain = music_model::fx::with_key(spec, None);
-                plain.as_str()
-            } else {
-                spec
-            };
-            let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n)).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
-            let params = dev.params();
+            let BuiltFx { dev, values, params, bypass, keyed, vocoder, .. } = built.expect("a built-in effect was built above");
             // the live engine's analysers are read by the editor (taps.rs)
             let row = if opts.offline { None } else { dev.tap() };
             let (did, kept) = dev_ids[slot_i];
             let fresh = !(kept && keep(did));
+            if fresh {
+                ids.builtin_values.insert(did.0, values);
+            } else {
+                // the playing device stays: it gets the values that changed
+                changed_values(ids, did, values, &mut set_values);
+            }
             let mut s = slot(dev, &mut slot_i);
             if !opts.offline {
                 crate::taps::place(&t.name, fx_dev.len() + 1, did.0, if fresh { row } else { None });
             }
             s.bypass = bypass;
-            if is_vocoder(spec) && !t.sidechain.is_empty() {
+            if vocoder && !t.sidechain.is_empty() {
                 let from = t.sc_from().unwrap_or_default();
                 let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
                 s = s.sidechain(key_id, Tap::PreFader);
