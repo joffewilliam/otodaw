@@ -2,7 +2,7 @@
 
 | Command | Example | Does |
 |---|---|---|
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved ("Balance rules" in this topic). The same goes for key problems on tracks whose pitch this turn changed, and for a key that was not checked since those changes (topic `key`). |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first ("What done checks" in this topic). |
 | `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering ("Finding repeats" in this topic). |
 
 ## Balance rules
@@ -15,17 +15,41 @@ so read the numbers instead of trusting the mix to be fine.
 | One thing owns the low end. | `same frequencies` names two tracks that both fill `sub` or `bass` at the same moments, 25% or more of that band each, for about 9 seconds. Cut one with eq or duck one with `sidechain`. |
 | One thing is the loudest at any moment. | `too loud` names a track 3 dB or more over the kick's hits, a hat less than 9 dB under them, a backing sound over the vocal, or anything but kick and bass with half of all the tracks' energy. Turn it down or thin it. |
 | The sound gets fuller and thinner between sections. | The `fullness` line in `levels`: how many tracks play and how far the level moves across the bars. The same count all the way through means the song stands still. |
-| Every sound gets treated. | `done` lists each track you added sound to that has no active effect. A bypassed effect, a level trim, an effect on a group or a send doesn't count. |
+| Only the kick and the bass go under 60 Hz. | `rumble` names any other track with energy down there. Cut it: `eq <track> add lowcut 80Hz`. |
 
 To say what a track does when the sound can't, use `track set <t> job=`: `kick`, `drum`, `hat`,
 `bass`, `vocal`, `lead` or `pad` (`none` works it out from the sound; a name with `vocal` or `vox`
-in it counts as a vocal). To say a track has no effects on purpose, such as a lo-fi sample, use
-`track set <t> raw="<why>"`.
+in it counts as a vocal). `done` doesn't count effects: an effect that changes none of these
+numbers gains nothing, and a track with no effect is fine when the numbers are.
 
-`done` only looks at tracks this turn added or gave new clips or an instrument (the raw check) and
-tracks this turn changed (the loud check), so a small edit stays small. It needs a render with stems
-newer than your last change: `levels render=all` or `render all stems`. When it stops, fix the lines
-or say why in the next `done`'s summary; the next `done` goes through.
+## What done checks
+
+A turn that only changed tracks is checked for those tracks: `too loud` and `same frequencies` on
+them, and their key. A turn that built at least half of the tracks the song plays answers for the
+whole song. It needs a render of the whole song with stems, newer than your last change:
+`levels render=all`.
+
+Lines in the numbered list keep `done` from going through until they are gone:
+
+| Line | It means | Fix |
+| --- | --- | --- |
+| `only repeats` | Every track plays the same 1, 2, 4 or 8 bars for more than 16 bars, or under 20% of the bars are new. A bar that the render plays 1.5 dB louder or softer, or 12% brighter or darker, than the bar it repeats counts as changed. | The line names bars and commands: a new ending, a track that leaves, an octave, a fill, a ramp. |
+| `silent` | More than 2 bars in a row with nothing in them. | Write something into them, or cut them. |
+| `too much low end`, `dull top end`, `thin mids`, `too bright`, `too much mid`, `thin low end` | A band is 3 dB or more outside what the genre's reference tracks measured. | The line names the tracks that hold the band and the dB to move. |
+| `mono` | Left and right are the same with three or more tracks beside kick and bass. | Pan two apart, give one a chorus or a stereo reverb. |
+| `no drums`, `no bass` | The genre file has them and no track plays them. | Add them, or write "no drums" and why in the summary. |
+| `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add it or set `song bars=`; a missing instrument can be named in the summary instead. |
+
+Lines after "fix these too" stop `done` once. Fix them, or say why in the summary; the next `done`
+goes through and lists them as still unresolved: `no change` (more than 16 bars with the same
+level, brightness and tracks), `build doesn't rise`, `drop not bigger`, `rumble`,
+`part never changes` (a track that isn't drums plays its bars six times over or more with nothing
+automated on it), the same band lines when 1 to 3 dB outside, and `asked for` when a named
+instrument plays in under a third of the bars.
+
+A `done` that goes through still lists what is left, what it found of the user's first message
+and notes such as a long song with no automation. Read them: going through isn't the same as good.
+A genre file can change the limits in `[checks]` (topic `genres`).
 
 ## Finding repeats
 

@@ -124,6 +124,16 @@ fresh_moves = []             # ways real producers keep it fresh inside the styl
 tracks = [ ]                 # { file, artist, track, bpm, feel, key_guess, seconds_measured }
 notes = ""
 
+# [checks]
+# Optional. What done, levels and measure hold a song of this genre against, where the defaults
+# are wrong for it. Leave a key out to keep its default.
+# loop_bars_max = 16         # more bars than this in which every track only loops stop done; 0 allows any loop
+# new_bars_min_percent = 20  # at least this share of the bars is not a bar heard before
+# same_bars_max = 16         # more bars than this with the same level, brightness and tracks get a line; 0 allows any
+# drums = false              # the genre has no drums ([drums] kit says it has)
+# bass = false               # the genre has no bass
+# mono = true                # a mono mix is right for the genre
+
 [references]
 # For listening study only. Never copy from them.
 listen = [ ]                 # { artist = "", track = "", year = 0, listen_for = "" }
