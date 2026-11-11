@@ -1,5 +1,5 @@
-//! Shared helpers for the temporary audit examples (audit_synth.rs, audit_sampler.rs).
-//! Untracked; safe to delete.
+//! Shared helpers for the audit examples (audit_synth.rs, audit_sampler.rs) and the sound-quality
+//! tests (tests/synth_quality.rs, tests/sampler_quality.rs), which include this file.
 #![allow(dead_code)]
 
 use engine::{Device, Event, ProcessCtx, Transport};

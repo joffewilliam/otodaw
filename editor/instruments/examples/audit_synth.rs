@@ -252,7 +252,7 @@ fn mip() {
     println!("
 == Wavetable: copy change under vibrato +-0.1 st (LFO 46.875 Hz), 48000 Hz ==");
     println!("   (off-lattice under 16 kHz = splatter from harmonics above Nyquist/limit switching on and off)");
-    for (hz, name) in [(1272.7, "at the 22/16-harmonic change"), (1150.0, "away from a change"), (2545.4, "at the 11/8-harmonic change"), (2300.0, "away from a change")] {
+    for (hz, name) in [(1272.7, "the 22/16-harmonic change before the fix"), (1150.0, "away from a change"), (2545.4, "the 11/8-harmonic change before the fix"), (2300.0, "away from a change"), (1090.9, "at the 22/16-harmonic change, limit at Nyquist"), (2181.8, "at the 11/8-harmonic change, limit at Nyquist"), (3000.0, "at the 8/5-harmonic change, limit at Nyquist"), (2120.0, "inside the fade before the 11/8 change")] {
         for (table, pos, tn) in [(0.0, 0.4, "Analog saw"), (3.0, 1.0, "FM index 8")] {
             let mut s = bare(sr);
             s.set_param(p::osc(0, p::MODE), 1.0);
@@ -331,6 +331,25 @@ fn fm(sr: f64) {
                 tune(&mut s, 1, hz);
                 let x = steady(&mut s, sr, key, N);
                 row(&format!("{name} {hz}, FM amount {amt}"), &harmonic_report(&x, sr, &[f0], 0));
+            }
+        }
+    }
+    // modulators with jumps: the carrier's phase jumps with them
+    for (shape, name) in [(2.0, "saw"), (3.0, "square")] {
+        for hz in [987.77, 2637.02] {
+            for amt in [0.25, 0.3] {
+                let mut s = bare(sr);
+                s.set_param(p::osc(0, p::SHAPE), 0.0);
+                s.set_param(p::osc(0, p::FM_FROM), 2.0);
+                s.set_param(p::osc(0, p::FM), amt);
+                s.set_param(p::osc(1, p::ON), 1.0);
+                s.set_param(p::osc(1, p::SHAPE), shape);
+                s.set_param(p::osc(1, p::LEVEL), 0.0);
+                s.set_param(p::osc(1, p::RANDOM), 0.0);
+                let (key, f0) = tune(&mut s, 0, hz);
+                tune(&mut s, 1, hz);
+                let x = steady(&mut s, sr, key, N);
+                row(&format!("sine {hz} from a {name}, FM amount {amt}"), &harmonic_report(&x, sr, &[f0], 0));
             }
         }
     }
@@ -479,8 +498,9 @@ fn test_synth() {
 }
 
 fn main() {
-    let arg = std::env::args().nth(1).unwrap_or_else(|| "all".into());
-    let want = |s: &str| arg == "all" || arg == s;
+    // sections to run (any number); none or "all" runs every section
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let want = |s: &str| args.is_empty() || args.iter().any(|a| a == "all" || a == s);
     if want("osc") {
         osc(48000.0);
         osc(44100.0);

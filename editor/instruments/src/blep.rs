@@ -208,11 +208,28 @@ impl Ring {
     /// `take` for the frame that was current at index `w` (from `now`), after `next` moved on.
     #[inline]
     pub fn take_at(&mut self, w: usize) -> (f32, f32) {
-        let i = (w + RING - DELAY) % RING;
+        self.take_late(w, 0)
+    }
+
+    /// `take_at`, `extra` frames later still: the frame `DELAY + extra` back from index `w`.
+    /// `extra` plus the frames written ahead (`next`) must stay under `RING - 2 * DELAY`.
+    #[inline]
+    pub fn take_late(&mut self, w: usize, extra: usize) -> (f32, f32) {
+        let i = (w + 2 * RING - DELAY - extra) % RING;
         let out = (self.l[i], self.r[i]);
         self.l[i] = 0.0;
         self.r[i] = 0.0;
         out
+    }
+
+    /// Add a value to the frame `back` frames before the current one (`back` <= DELAY, so the
+    /// frame has not been taken yet).
+    #[inline]
+    pub fn add_back(&mut self, back: usize, l: f32, r: f32) {
+        debug_assert!(back <= DELAY);
+        let i = (self.w + RING - back) % RING;
+        self.l[i] += l;
+        self.r[i] += r;
     }
 
     pub fn clear(&mut self) {

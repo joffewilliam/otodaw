@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use engine::{Device, Event, ProcessCtx};
-use instruments::blep::DELAY;
+use instruments::synth::LATENCY;
 use instruments::synth::{dst, p, presets, src, Synth};
 
 const SR: f64 = 48000.0;
@@ -130,9 +130,9 @@ fn saw_sweep_aliasing() {
     let x = &out[0];
     let n = 4096;
     let mut worst = -200f64;
-    let mut f = start + DELAY + 2048;
+    let mut f = start + LATENCY + 2048;
     while f + n < x.len() {
-        let mid = f + n / 2 - start - DELAY;
+        let mid = f + n / 2 - start - LATENCY;
         let key = 84.0 + 43.0 * (mid as f64 / (3.0 * SR)).min(1.0);
         let f0 = hz(key);
         let sp = spectrum(&x[f..f + n], n);
@@ -168,7 +168,7 @@ fn envelope_timing_is_exact() {
     // 10 ms attack, 20 ms decay to 0.5, 30 ms release at 48 kHz: 480, 960 and 1440 frames
     let (on, off) = (1000, 6000);
     let e = envelope((10.0, 20.0, 0.5, 30.0), on, off, 9000);
-    let t0 = on + DELAY;
+    let t0 = on + LATENCY;
     let near = |i: usize| -> f64 {
         // the nearest frame where the division is defined
         (0..40).flat_map(|d| [i + d, i.saturating_sub(d)]).map(|k| e[k]).find(|v| v.is_finite()).unwrap()
@@ -185,7 +185,7 @@ fn envelope_timing_is_exact() {
     assert!(near(s_at - 200) > 0.5008, "decay arrives early: {}", near(s_at - 200));
     assert!((near(t0 + 480 + 107) - 0.75).abs() < 0.03, "decay shape {}", near(t0 + 480 + 107));
     // release: from 0.5 at the note off (plus latency) to silence 1440 frames later
-    let r0 = off + DELAY;
+    let r0 = off + LATENCY;
     assert!((near(r0) - 0.5).abs() < 0.01);
     assert!(near(r0 + 1200) > 0.0005, "release ends early: {}", near(r0 + 1200));
     let end = (r0..9000).find(|&k| e[k].is_finite() && e[k].abs() < 1e-6).unwrap();
@@ -224,15 +224,15 @@ fn mono_legato_glides() {
     let w = 4096;
     let at = |f: usize, key: f64| cents(measure_freq(&out[0][f..f + w], SR, hz(key)), hz(key));
     assert!(at(40000, 60.0).abs() < 1.0);
-    assert!(at(48000 + DELAY + 9600 + 2000, 72.0).abs() < 1.0, "after the glide up");
-    assert!(at(96000 + DELAY + 9600 + 2000, 60.0).abs() < 1.0, "back to the held note");
+    assert!(at(48000 + LATENCY + 9600 + 2000, 72.0).abs() < 1.0, "after the glide up");
+    assert!(at(96000 + LATENCY + 9600 + 2000, 60.0).abs() < 1.0, "back to the held note");
     // half way through the glide up, about 66
-    let mid = measure_freq(&out[0][48000 + DELAY + 4800 - 512..48000 + DELAY + 4800 + 512], SR, hz(66.0));
+    let mid = measure_freq(&out[0][48000 + LATENCY + 4800 - 512..48000 + LATENCY + 4800 + 512], SR, hz(66.0));
     let st = 12.0 * (mid / hz(60.0)).log2();
     assert!((st - 6.0).abs() < 0.8, "mid glide at {st:.2} semitones");
     // legato: one voice the whole time, no restart (no gap in level)
     let lvl = |a: usize| rms(&out[0][a..a + 960]);
-    assert!(lvl(48000 + DELAY) > 0.9 * lvl(40000));
+    assert!(lvl(48000 + LATENCY) > 0.9 * lvl(40000));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn synced_lfo_follows_the_song() {
         assert!(flips.len() >= 5, "block {block}: flips {flips:?}");
         for f in &flips {
             let grid = 12000.0;
-            let d = (*f as f64 - DELAY as f64) / grid;
+            let d = (*f as f64 - LATENCY as f64) / grid;
             let err = (d - d.round()).abs() * grid;
             assert!(err <= 2.0 * w as f64, "block {block}: flip at {f} is {err} frames off the half-beat grid");
         }
@@ -392,7 +392,7 @@ fn params_have_names_and_ranges() {
     }
     assert_eq!(s.param_id("Filter 1 cutoff"), Some(p::F1_CUT));
     assert_eq!(s.param_id("B FM amount"), Some(p::osc(1, p::FM)));
-    assert_eq!(s.latency(), DELAY as u32);
+    assert_eq!(s.latency(), LATENCY as u32);
 }
 
 /// The SIMD state variable filters (both channels in one register) give the same samples as the
