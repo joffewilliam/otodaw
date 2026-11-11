@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>otodaw: synth screen mockup</title>
+<style>
+  body { margin: 0; padding: 20px 24px 60px; background: #16181c; color: #e8e8e8; font: 15px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .lead { color: #9aa0a8; margin: 0 0 22px; font-size: 14px; }
+  .sec { margin: 0 0 44px; padding-top: 14px; border-top: 1px solid #2a2e35; }
+  .q { color: #9aa0a8; margin: 0 0 12px; font-size: 14px; }
+  .pbtn { background: #2a2e35; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .pbtn:hover { background: #333842; }
+  .pbtn.on { background: #3d6fd8; border-color: #3d6fd8; }
+  .pbtn.pick { margin-left: 12px; }
+  .pbtn.pick.on { background: #2f8a46; border-color: #2f8a46; }
+  .ctl { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; flex-wrap: wrap; }
+  .what { color: #c9ced6; font-size: 14px; margin: 0 0 12px; min-height: 40px; max-width: 900px; }
+  textarea.pnotes { width: 100%; box-sizing: border-box; min-height: 110px; background: #1e2126; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 10px; font: 14px/1.4 system-ui, sans-serif; }
+  #saved { position: fixed; top: 8px; right: 12px; z-index: 50; color: #9aa0a8; font-size: 13px; background: #16181c; padding: 2px 8px; border-radius: 4px; border: 1px solid #2a2e35; }
+  #saved:empty { display: none; }
+  #saved.bad { color: #e5745f; border-color: #e5745f; }
+  .fit { position: relative; overflow: hidden; }
+  .fit > .fit-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .cols { display: flex; gap: 40px; align-items: flex-start; }
+  .col h3 { margin: 0 0 8px; font: 600 18px system-ui, sans-serif; color: #e8e8e8; }
+  .col p { margin: 0 0 10px; font: 14px/1.4 system-ui, sans-serif; color: #9aa0a8; }
+
+  /* ---------- app look (colours from editor/src/theme_model.ts, dark) ---------- */
+  .app { font: 12px/1.3 "Segoe UI", system-ui, sans-serif; color: #d6d9de; user-select: none; }
+  .app * { box-sizing: border-box; }
+  .frame { width: 1600px; height: 900px; position: relative; display: flex; flex-direction: column; background: #16181c; border: 1px solid #30343c; border-radius: 6px; overflow: hidden; }
+  .tbar { height: 32px; flex: none; display: flex; align-items: center; background: #16181c; border-bottom: 1px solid #25282f; position: relative; }
+  .tbar .ico { width: 16px; height: 16px; margin: 0 6px 0 10px; border-radius: 3px; background: #3d6fd8; }
+  .tbar .m { padding: 0 9px; color: #c9ced6; }
+  .tbar .nm { position: absolute; left: 0; right: 0; text-align: center; color: #aeb4bd; pointer-events: none; }
+  .tbar .wb { margin-left: auto; display: flex; }
+  .tbar .wb i { width: 46px; height: 32px; display: flex; align-items: center; justify-content: center; color: #d6d9de; font-style: normal; font-size: 11px; }
+  .top { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #25282f; border-bottom: 1px solid #30343c; }
+  .btn { height: 26px; padding: 0 10px; border-radius: 4px; border: 1px solid #3a3f48; background: #31353e; color: #e3e6ea; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #3a3f48; }
+  .field { padding: 4px 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
+  .ws { position: relative; flex: 1; min-height: 0; background: #16181c; }
+  .panel { position: absolute; display: flex; flex-direction: column; overflow: hidden; background: #1f2126; }
+  .ptitle { height: 28px; flex: none; line-height: 28px; padding: 0 10px; font-weight: 600; color: #c9ced6; background: #25282f; border-bottom: 1px solid #30343c; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .pbody { flex: 1; min-height: 0; position: relative; }
+
+  /* timeline */
+  .tl-ruler { height: 24px; margin-left: 190px; border-bottom: 1px solid #30343c; position: relative; color: #8b929c; font-size: 11px; }
+  .tl-ruler span { position: absolute; top: 5px; }
+  .tl-row { height: 56px; display: flex; border-bottom: 1px solid #25282f; }
+  .tl-h { width: 190px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: #23262d; border-right: 1px solid #30343c; cursor: pointer; }
+  .tl-h:hover { background: #2a2d34; }
+  .tl-row.sel .tl-h { background: #2b3550; }
+  .tl-h i { width: 4px; height: 34px; border-radius: 2px; flex: none; }
+  .tl-h b { flex: 1; font-weight: 600; color: #e3e6ea; }
+  .tl-h u { text-decoration: none; width: 20px; height: 20px; border-radius: 3px; background: #31353e; border: 1px solid #3a3f48; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #aeb4bd; }
+  .tl-l { flex: 1; position: relative; background: repeating-linear-gradient(90deg, transparent 0 87px, #25282f 87px 88px); }
+  .tl-c { position: absolute; top: 5px; bottom: 5px; border-radius: 3px; opacity: 0.85; overflow: hidden; }
+  .tl-c::after { content: ""; position: absolute; inset: 14px 4px 6px; background: repeating-linear-gradient(90deg, #fff5 0 6px, transparent 6px 14px, #fff3 14px 17px, transparent 17px 26px); border-radius: 2px; }
+
+  /* mixer strip (from editor/src/mixer/mixer.css) */
+  .mx { position: absolute; inset: 0; display: flex; gap: 2px; padding: 4px; background: #1b1d22; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #3a3f48 transparent; }
+  .mx-strip { flex: none; width: 132px; display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; background: #25282f; border: 1px solid #30343c; border-radius: 4px; overflow: hidden; }
+  .mx-strip.sel { border-color: #5b8def; }
+  .mx-bar { flex: none; height: 4px; }
+  .mx-name { flex: none; padding: 0 6px; font-weight: 600; color: #e3e6ea; }
+  .mx-ins { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
+  .mx-slot { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 5px; border-radius: 3px; background: #31353e; }
+  .mx-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #7fc08f; }
+  .mx-add { height: 18px; border-radius: 3px; color: #8b929c; border: 1px dashed #3a3f48; display: flex; align-items: center; justify-content: center; }
+  .mx-pan { flex: none; display: grid; grid-template-columns: 1fr 30px; align-items: center; gap: 4px; padding: 0 6px 0 8px; }
+  .mx-pan-rail { position: relative; height: 14px; }
+  .mx-pan-rail::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: #3a3f48; }
+  .mx-pan-rail i { position: absolute; top: 2px; width: 6px; height: 10px; margin-left: -3px; border-radius: 2px; background: #d6d9de; }
+  .mx-pan span { text-align: right; color: #aeb4bd; }
+  .mx-fm { flex: 1; min-height: 60px; display: flex; gap: 6px; justify-content: center; padding: 0 6px; }
+  .mx-fader { position: relative; width: 44px; }
+  .mx-fader::before { content: ""; position: absolute; left: 23px; top: 6px; bottom: 6px; width: 4px; border-radius: 2px; background: #16181c; }
+  .mx-fader i { position: absolute; left: 14px; width: 22px; height: 12px; border-radius: 2px; background: linear-gradient(#e3e6ea, #aeb4bd); box-shadow: 0 1px 3px #0009; }
+  .mx-meter { width: 12px; margin: 6px 0; border-radius: 2px; background: #16181c; position: relative; overflow: hidden; }
+  .mx-meter i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#d4b13f, #7fc08f 30%); }
+  .mx-val { flex: none; margin: 0 6px; text-align: center; padding: 1px 0; border-radius: 3px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
+  .mx-btns { flex: none; display: flex; gap: 4px; padding: 0 6px; }
+  .mx-btns span { flex: 1; height: 22px; border-radius: 4px; border: 1px solid #3a3f48; background: #31353e; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  /* new: the instrument slot */
+  .mx-inst { flex: none; margin: 0 4px; border-radius: 3px; background: #2b3550; border: 1px solid #4a5f8f; cursor: pointer; overflow: hidden; }
+  .mx-inst:hover { border-color: #5b8def; background: #33406a; }
+  .mx-inst .ln { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 5px; }
+  .mx-inst .ln i { width: 3px; height: 12px; border-radius: 1px; flex: none; }
+  .mx-inst .ln b { font-weight: 600; color: #e3e6ea; }
+  .mx-inst .ln span { color: #aeb4bd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mx-inst .pic { height: 30px; background: #17191d; border-bottom: 1px solid #30343c; position: relative; }
+  .mx-inst .pic svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .mx-inst.none { background: transparent; border: 1px dashed #3a3f48; cursor: default; }
+  .mx-inst.none .ln { justify-content: center; color: #5c626c; }
+
+  /* ---------- the synth ---------- */
+  .sy { display: flex; flex-direction: column; background: #16181c; color: #d6d9de; }
+  .sy-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: #25282f; border-bottom: 1px solid #30343c; }
+  .sy-head[data-drag] { cursor: grab; }
+  .sy-cbar { width: 4px; height: 22px; border-radius: 2px; background: var(--c); flex: none; }
+  .sy-tn { font-weight: 600; font-size: 13px; color: #e3e6ea; }
+  .sy-kind { color: #8b929c; }
+  .sy-pre { display: flex; align-items: center; height: 26px; border-radius: 4px; background: #17191d; border: 1px solid #30343c; margin-left: 10px; }
+  .sy-pre i { width: 24px; text-align: center; font-style: normal; color: #8b929c; cursor: pointer; }
+  .sy-pre b { min-width: 150px; text-align: center; font-weight: 600; color: #e3e6ea; }
+  .sy-grow { flex: 1; }
+  .sy-scope { width: 90px; height: 24px; border-radius: 3px; background: #17191d; border: 1px solid #30343c; position: relative; }
+  .sy-scope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ib { width: 26px; height: 26px; border-radius: 4px; border: 1px solid #3a3f48; background: #31353e; color: #d6d9de; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+  .ib:hover { background: #3a3f48; }
+  .ib.on { background: #3d6fd8; border-color: #3d6fd8; color: #fff; }
+  .ib svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+  .sy-sects { height: 30px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: #1f2126; border-bottom: 1px solid #30343c; }
+  .sy-sects span { height: 22px; padding: 0 10px; border-radius: 4px; display: flex; align-items: center; color: #aeb4bd; cursor: pointer; }
+  .sy-sects span:hover { background: #2a2d34; }
+  .sy-sects span.on { background: #31353e; color: #fff; }
+  .sy-rows { display: flex; flex-direction: column; gap: 1px; flex: 1; min-height: 0; }
+  .sy-r { display: flex; gap: 1px; flex: 1; min-height: 0; }
+  .sy-r.scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #3a3f48 transparent; }
+  .blk { background: #1f2126; padding: 6px 8px 4px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .blk.dim > :not(.blk-t) { opacity: 0.35; }
+  .blk-t { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; color: #c9ced6; font-weight: 600; white-space: nowrap; }
+  .blk-t .pw { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+  .blk.dim .pw { background: transparent; border: 1px solid #5c626c; }
+  .blk-t .sp { flex: 1; }
+  .ch { height: 18px; padding: 0 5px; border-radius: 3px; background: #2a2d34; border: 1px solid #3a3f48; color: #d6d9de; font-size: 11px; font-weight: 400; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .ch em { font-style: normal; color: #8b929c; font-size: 8px; }
+  .ch.on { border-color: var(--c); color: #fff; }
+  .disp { flex: 1; min-height: 30px; background: #17191d; border: 1px solid #30343c; border-radius: 3px; position: relative; overflow: hidden; }
+  .disp svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .disp .g { stroke: #25282f; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .tr { fill: none; stroke: var(--c); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .trf { fill: var(--c); opacity: 0.14; stroke: none; }
+  .hd { fill: #17191d; stroke: var(--c); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .kn { display: grid; grid-template-columns: repeat(var(--cols), 1fr); row-gap: 2px; flex: none; }
+  .k { display: flex; flex-direction: column; align-items: center; cursor: ns-resize; }
+  .k span { font-size: 10px; line-height: 12px; color: #8b929c; white-space: nowrap; }
+  .k .kd { fill: #2a2d34; stroke: #4a505b; stroke-width: 1; }
+  .k .kt { fill: none; stroke: #3a3f48; stroke-width: 2.5; stroke-linecap: round; }
+  .k .kv { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; }
+  .k .kl { stroke: #e3e6ea; stroke-width: 1.8; stroke-linecap: round; }
+  .k:hover .kd { stroke: var(--c); }
+  .mm { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
+  .mm div { display: grid; grid-template-columns: 1fr 12px 1fr 70px; gap: 4px; align-items: center; height: 18px; flex: none; }
+  .mm div s { text-decoration: none; text-align: center; color: #5c626c; }
+  .mm .amt { height: 6px; border-radius: 3px; background: #17191d; position: relative; }
+  .mm .amt i { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--c); border-radius: 3px; }
+  .mm .off { color: #5c626c; }
+  .mm .off .ch { color: #5c626c; }
+
+  /* windows inside the frame */
+  .win { position: absolute; z-index: 10; border: 1px solid #4a505b; border-radius: 6px; overflow: hidden; box-shadow: 0 16px 40px #000a; background: #16181c; display: flex; flex-direction: column; }
+  .wtabs { height: 32px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; background: #16181c; cursor: grab; }
+  .wtab { height: 26px; padding: 0 8px; border-radius: 5px 5px 0 0; background: #1f2126; color: #aeb4bd; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .wtab i { width: 8px; height: 8px; border-radius: 2px; }
+  .wtab.on { background: #25282f; color: #fff; }
+  .wtab u { text-decoration: none; color: #8b929c; padding: 0 2px; border-radius: 3px; }
+  .wtab u:hover { background: #b8362d; color: #fff; }
+  .wtabs .sy-grow { align-self: stretch; }
+  .wtabs .ib { align-self: center; width: 22px; height: 22px; }
+  .foldrow { z-index: 20; position: absolute; left: 0; right: 0; bottom: 0; height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: #25282f; border-top: 1px solid #30343c; }
+  .fold { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 0; border-radius: 4px; background: #1f2126; border: 1px solid #3a3f48; cursor: pointer; overflow: hidden; }
+  .fold:hover { border-color: var(--c); }
+  .fold > i { width: 4px; align-self: stretch; background: var(--c); }
+  .fold b { font-weight: 600; color: #e3e6ea; }
+  .fold span { color: #8b929c; }
+  .fold .sy-scope { width: 54px; height: 16px; }
+  .chat { padding: 10px 12px; color: #8b929c; }
+</style>
+</head>
+<body>
+<div id="saved"></div>
+<h1>Synth screen</h1>
+<p class="lead">Three choices. The mockups are clickable. Bass, Lead, Pad and Pluck are synth tracks.</p>
+
+<div class="sec">
+  <h2>1. Where open synths go</h2>
+  <p class="q">To open a synth, click its instrument slot at the top of a mixer strip, or the track's name in the playlist.</p>
+  <div class="ctl" id="placectl"></div>
+  <p class="what" id="placewhat"></p>
+  <div class="fit" id="framefit"><div class="fit-in app" id="frame"></div></div>
+</div>
+
+<div class="sec">
+  <h2>2. Synth layout</h2>
+  <p class="q">Both are shown at the same scale. The windows in section 1 use the layout you pick here.</p>
+  <div class="fit" id="layfit"><div class="fit-in" id="lay"></div></div>
+</div>
+
+<div class="sec">
+  <h2>3. Mixer strip</h2>
+  <p class="q">The strip gets one new part: an instrument slot above the effects. Click it to open the synth.</p>
+  <div class="cols" id="strips"></div>
+</div>
+
+<div class="sec">
+  <h2>Notes</h2>
+  <textarea class="pnotes" id="pnotes"></textarea>
+</div>
+
+<script>
+// ================================================================== picks (saved to disk)
+const NAME = "synth";
+let picks = {};
+let wanted = 0, stored = 0, sending = false, loaded = false;
+const savedEl = document.getElementById("saved");
+function showSaved(t, bad) { savedEl.textContent = t; savedEl.className = bad ? "bad" : ""; }
+function save() { wanted++; showSaved("Saving"); flush(); }
+async function flush() {
+  if (sending || !loaded) return;
+  sending = true;
+  while (stored < wanted) {
+    const n = wanted;
+    try {
+      const r = await fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) });
+      if (!r.ok) throw new Error(r.status);
+      stored = n;
+    } catch (e) {
+      showSaved("Not saved, retrying", true);
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+  sending = false;
+  showSaved("Saved");
+}
+addEventListener("beforeunload", e => { if (stored < wanted) { e.preventDefault(); e.returnValue = ""; } });
+function loadPicks() {
+  fetch("/picks/" + NAME).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(p => {
+    picks = Object.assign(p || {}, picks);
+    loaded = true;
+    document.getElementById("pnotes").value = picks.notes || "";
+    if (picks.place) S.mode = picks.place;
+    drawAll();
+    if (stored < wanted) flush(); else showSaved("");
+  }).catch(() => { showSaved("Not connected, retrying", true); setTimeout(loadPicks, 1500); });
+}
+let nt = 0;
+document.getElementById("pnotes").addEventListener("input", e => {
+  picks.notes = e.target.value;
+  clearTimeout(nt);
+  nt = setTimeout(save, 400);
+});
+
+// ================================================================== song
+const TRACKS = [
+  { id: "bass", name: "Bass", color: "#5b8def", kind: "synth", preset: "Reese", osc: [["Classic", "saw"], ["Classic", "saw"], null], lfo: ["sine", "tri"], clips: [[0, 4], [4, 4], [8, 8]] },
+  { id: "lead", name: "Lead", color: "#e0864a", kind: "synth", preset: "Lead", osc: [["Classic", "square"], ["Classic", "saw"], null], lfo: ["tri", "sine"], clips: [[4, 4], [12, 4]] },
+  { id: "pad", name: "Pad", color: "#56b37f", kind: "synth", preset: "Pad", osc: [["Wavetable", "Vowel"], ["Wavetable", "Analog"], ["Classic", "sine"]], lfo: ["sine", "sine"], clips: [[0, 8], [8, 8]] },
+  { id: "pluck", name: "Pluck", color: "#c46fd1", kind: "synth", preset: "Pluck", osc: [["Wavetable", "FM"], ["Classic", "tri"], null], lfo: ["saw", "sine"], clips: [[2, 2], [6, 2], [10, 2], [14, 2]] },
+  { id: "drums", name: "Drums", color: "#d4b13f", kind: "drums", preset: "8 pads", clips: [[0, 16]] },
+  { id: "vocal", name: "Vocals", color: "#4fb6c4", kind: "samples", clips: [[4, 3], [12, 3]] },
+];
+const T = id => TRACKS.find(t => t.id === id);
+
+function rng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) >>> 0;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// ================================================================== drawn parts
+const f1 = n => n.toFixed(1);
+function arc(cx, cy, r, a0, a1) {
+  const p = a => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${f1(x0)} ${f1(y0)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${f1(x1)} ${f1(y1)}`;
+}
+function knob(label, v) {
+  const a = -135 + 270 * v;
+  const x = 17 + 9 * Math.sin(a * Math.PI / 180), y = 17 - 9 * Math.cos(a * Math.PI / 180);
+  const x0 = 17 + 4 * Math.sin(a * Math.PI / 180), y0 = 17 - 4 * Math.cos(a * Math.PI / 180);
+  return `<div class="k"><svg width="34" height="34" viewBox="0 0 34 34"><path class="kt" d="${arc(17, 17, 14.5, -135, 135)}"/>${v > 0.01 ? `<path class="kv" d="${arc(17, 17, 14.5, -135, a)}"/>` : ""}<circle class="kd" cx="17" cy="17" r="10.5"/><line class="kl" x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x)}" y2="${f1(y)}"/></svg><span>${label}</span></div>`;
+}
+const knobs = (cols, names, r) => `<div class="kn" style="--cols:${cols}">${names.map(n => knob(n, 0.08 + 0.84 * r())).join("")}</div>`;
+const chip = (t, on) => `<span class="ch${on ? " on" : ""}">${t}<em>&#9662;</em></span>`;
+const sw = (t, on) => `<span class="ch${on ? " on" : ""}">${t}</span>`;
+const grid = `<path class="g" d="M0 40H200M50 0V80M100 0V80M150 0V80"/>`;
+const svg = body => `<svg viewBox="0 0 200 80" preserveAspectRatio="none">${body}</svg>`;
+const line = pts => pts.map((p, i) => (i ? "L" : "M") + f1(p[0]) + " " + f1(p[1])).join("");
+
+function waveVal(shape, ph) {
+  if (shape === "saw") return 2 * ph - 1;
+  if (shape === "square") return ph < 0.5 ? 1 : -1;
+  if (shape === "tri") return 1 - 4 * Math.abs(ph - 0.5);
+  return Math.sin(2 * Math.PI * ph);
+}
+function wavePts(shape, w, h, cycles) {
+  const pts = [], N = 240;
+  for (let i = 0; i <= N; i++) pts.push([i / N * w, h / 2 - waveVal(shape, (i / N * cycles) % 1) * h * 0.36]);
+  return pts;
+}
+function waveDisp(shape) { return svg(grid + `<path class="tr" d="${line(wavePts(shape, 200, 80, 2))}"/>`); }
+function tableDisp(kind, pos) {
+  const F = 9, sel = Math.round(pos * (F - 1));
+  let out = "";
+  for (let f = F - 1; f >= 0; f--) {
+    const m = f / (F - 1), pts = [];
+    for (let i = 0; i <= 64; i++) {
+      const ph = i / 64;
+      let v;
+      if (kind === "FM") v = Math.sin(2 * Math.PI * ph + m * 5 * Math.sin(2 * Math.PI * 2 * ph));
+      else if (kind === "Analog") v = (1 - m) * Math.sin(2 * Math.PI * ph) + m * (2 * ph - 1);
+      else v = Math.sin(2 * Math.PI * ph) * (1 - m * 0.4) + m * 0.6 * Math.sin(2 * Math.PI * 3 * ph) + m * m * 0.4 * Math.sin(2 * Math.PI * 5 * ph);
+      pts.push([18 + f * 6.5 + ph * 112, 66 - f * 5.2 - v * 11]);
+    }
+    const base = 66 - f * 5.2 + 16;
+    out += `<path d="${line(pts)}L${f1(pts[64][0])} ${f1(base)}L${f1(pts[0][0])} ${f1(base)}Z" fill="#17191d"/>`;
+    out += `<path class="tr" style="${f === sel ? "stroke-width:2" : "opacity:.32;stroke-width:1"}" d="${line(pts)}"/>`;
+  }
+  return svg(out);
+}
+function filterDisp(type, cut, res) {
+  const Q = 0.7 + res * 7, pts = [];
+  for (let i = 0; i <= 100; i++) {
+    const f = Math.pow(2, (i / 100 - cut) * 10), den = Math.sqrt((1 - f * f) ** 2 + (f / Q) ** 2);
+    let H = type === "band" ? (f / Q) / den : type === "high" ? f * f / den : 1 / den;
+    if (type === "low24") H *= H;
+    const db = 20 * Math.log10(Math.max(H, 1e-5));
+    pts.push([i * 2, Math.min(84, 14 + (18 - db) / 66 * 66)]);
+  }
+  return svg(grid + `<path class="trf" d="${line(pts)}L200 80L0 80Z"/><path class="tr" d="${line(pts)}"/>`);
+}
+function envDisp(a, d, s, r) {
+  const xa = 6 + a * 44, xd = xa + 8 + d * 44, xs = xd + 46, xr = xs + 8 + r * 44, ys = 72 - s * 60;
+  const p = `M4 72L${f1(xa)} 10Q${f1(xa + (xd - xa) * 0.25)} ${f1(ys)} ${f1(xd)} ${f1(ys)}L${f1(xs)} ${f1(ys)}Q${f1(xs + (xr - xs) * 0.25)} 72 ${f1(xr)} 72`;
+  const hs = [[xa, 10], [xd, ys], [xs, ys], [xr, 72]].map(h => `<rect class="hd" x="${f1(h[0] - 3)}" y="${f1(h[1] - 4)}" width="6" height="8" rx="1"/>`).join("");
+  return svg(`<path class="trf" d="${p}L${f1(xr)} 80L4 80Z"/><path class="tr" d="${p}"/>${hs}`);
+}
+function shaperDisp(drive) {
+  const pts = [], k = 1 + drive * 6;
+  for (let i = 0; i <= 80; i++) { const x = i / 40 - 1; pts.push([i * 2.5, 40 - Math.tanh(x * k) / Math.tanh(k) * 32]); }
+  return svg(grid + `<path class="g" d="M0 72L200 8"/><path class="tr" d="${line(pts)}"/>`);
+}
+function scope(t, w) {
+  const r = rng(t.id + "scope"), pts = [];
+  for (let i = 0; i <= 60; i++) pts.push([i / 60 * 200, 40 + Math.sin(i * 0.55) * 22 * Math.sin(i / 60 * Math.PI) + (r() - 0.5) * 10]);
+  return `<span class="sy-scope">${svg(`<path class="tr" style="stroke-width:1.2" d="${line(pts)}"/>`)}</span>`;
+}
+
+// ================================================================== synth blocks
+function oscBlock(t, i, cols, r) {
+  const o = t.osc[i], name = "Oscillator " + "ABC"[i];
+  const names = ["Position", "Octave", "Semi", "Fine", "Level", "Pan", "Unison", "Detune", "Spread", "Phase", "Random", "FM"];
+  if (!o) return `<div class="blk dim" style="flex:${cols} 1 0"><div class="blk-t"><i class="pw"></i>${name}</div><div class="disp">${svg(grid)}</div>${knobs(cols, names, () => 0.5)}</div>`;
+  const wt = o[0] === "Wavetable", pos = r();
+  if (!wt) names[0] = "Width";
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t"><i class="pw"></i>${name}<i class="sp"></i>${chip(o[0])}${chip(wt ? o[1] : o[1][0].toUpperCase() + o[1].slice(1))}</div>
+    <div class="disp">${wt ? tableDisp(o[1], pos) : waveDisp(o[1])}</div>${knobs(cols, names, r)}</div>`;
+}
+function subBlock(cols, r) {
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Sub and noise</div><div class="disp">${waveDisp("sine")}</div>${knobs(cols, ["Sub", "Octave", "Noise", "Colour"], r)}</div>`;
+}
+function filterBlock(n, cols, r) {
+  const cut = 0.35 + r() * 0.4, res = r() * 0.7;
+  const names = n === 1 ? ["Cutoff", "Resonance", "Drive", "Key", "Envelope"] : ["Cutoff", "Resonance", "Key"];
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Filter ${n}<i class="sp"></i>${chip(n === 1 ? "Low 24" : "Band 12")}${n === 2 ? chip("Serial") : ""}</div>
+    <div class="disp">${filterDisp(n === 1 ? "low24" : "band", cut, res)}</div>${knobs(cols, names, r)}</div>`;
+}
+function shaperBlock(cols, r) {
+  const d = r();
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Shaper<i class="sp"></i>${chip("Soft")}</div><div class="disp">${shaperDisp(d)}</div>${knobs(cols, ["Drive", "Mix"], r)}</div>`;
+}
+function ampBlock(t, cols, r) {
+  const pts = [];
+  for (let i = 0; i <= 120; i++) pts.push([i / 120 * 200, 40 + Math.sin(i * 0.4) * 26 * Math.exp(-i / 90) * (0.7 + 0.3 * Math.sin(i * 0.13))]);
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Amp</div><div class="disp">${svg(grid + `<path class="tr" d="${line(pts)}"/>`)}</div>${knobs(cols, ["Gain", "Pan", "Velocity"], r)}</div>`;
+}
+function voiceBlock(cols, r, mono) {
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Voice<i class="sp"></i>${sw("Mono", mono)}${sw("Legato", mono)}${sw("MPE", false)}</div><div class="disp">${svg(Array.from({ length: 16 }, (_, i) => `<rect x="${8 + i * 11.6}" y="${i < (mono ? 1 : 6) ? 22 : 34}" width="8" height="${i < (mono ? 1 : 6) ? 36 : 12}" rx="1" ${i < (mono ? 1 : 6) ? 'class="trf" style="opacity:.8"' : 'fill="#2a2d34"'}/>`).join(""))}</div>${knobs(cols, ["Voices", "Glide", "Bend", "Tune"], r)}</div>`;
+}
+function envBlock(cols, r) {
+  const v = [r() * 0.3, 0.2 + r() * 0.6, 0.3 + r() * 0.6, 0.2 + r() * 0.6];
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">Envelope<i class="sp"></i>${sw("Amp", true)}${sw("2")}${sw("3")}</div><div class="disp">${envDisp(...v)}</div>
+    <div class="kn" style="--cols:${cols}">${["Attack", "Decay", "Sustain", "Release"].map((n, i) => knob(n, 0.08 + v[i] * 0.84)).join("")}</div></div>`;
+}
+function lfoBlock(t, n, cols, r) {
+  const shape = t.lfo[n - 1];
+  const pts = wavePts(shape, 200, 80, 2);
+  return `<div class="blk" style="flex:${cols} 1 0"><div class="blk-t">LFO ${n}<i class="sp"></i>${chip(shape === "tri" ? "Triangle" : shape[0].toUpperCase() + shape.slice(1))}${chip(n === 1 ? "1/8" : "Free")}</div>
+    <div class="disp">${svg(grid + `<path class="tr" d="${line(pts)}"/><circle class="hd" cx="${f1(pts[70][0])}" cy="${f1(pts[70][1])}" r="3.5"/>`)}</div>${knobs(cols, ["Rate", "Phase", "Retrigger"], r)}</div>`;
+}
+const MM = [["LFO 1", "Filter 1 cutoff", 0.55], ["Envelope 2", "A position", 0.7], ["Velocity", "Amp level", 0.4], ["Mod wheel", "LFO 1 rate", -0.3], ["Key", "Filter 2 cutoff", 0.25]];
+function matrixBlock(t, flex, r) {
+  let rows = "";
+  const used = 3 + Math.floor(r() * 3);
+  for (let i = 0; i < 8; i++) {
+    const m = MM[i];
+    if (m && i < used) {
+      const a = m[2] * (0.6 + r() * 0.4);
+      rows += `<div>${chip(m[0])}<s>&#9656;</s>${chip(m[1])}<span class="amt"><i style="${a >= 0 ? `width:${a * 50}%` : `left:${50 + a * 50}%;width:${-a * 50}%`}"></i></span></div>`;
+    } else rows += `<div class="off">${chip("None")}<s>&#9656;</s>${chip("None")}<span class="amt"></span></div>`;
+  }
+  return `<div class="blk" style="flex:${flex} 1 0"><div class="blk-t">Modulation</div><div class="mm">${rows}</div></div>`;
+}
+
+const SECTS = ["Oscillators", "Filters", "Envelopes and LFOs", "Modulation and voice"];
+const sectOf = {};
+/** The synth of one track. form: "page" (all on one screen), "tabs" (one section at a time), "row" (one row that scrolls). */
+function synth(t, form, key, right, drag) {
+  const r = rng(t.id), mono = t.id === "bass" || t.id === "lead";
+  const head = `<div class="sy-head"${drag ? ` data-drag="${drag}"` : ""}><i class="sy-cbar"></i><span class="sy-tn">${t.name}</span><span class="sy-kind">Synth</span>
+    <span class="sy-pre"><i>&#9666;</i><b>${t.preset}</b><i>&#9656;</i></span><span class="btn">Save</span><i class="sy-grow"></i>${scope(t)}${right || ""}</div>`;
+  const B = {
+    oa: c => oscBlock(t, 0, c, r), ob: c => oscBlock(t, 1, c, r), oc: c => oscBlock(t, 2, c, r), sub: c => subBlock(c, r),
+    f1: c => filterBlock(1, c, r), sh: c => shaperBlock(c, r), f2: c => filterBlock(2, c, r), amp: c => ampBlock(t, c, r), vo: c => voiceBlock(c, r, mono),
+    env: c => envBlock(c, r), l1: c => lfoBlock(t, 1, c, r), l2: c => lfoBlock(t, 2, c, r), mm: c => matrixBlock(t, c, r),
+  };
+  let body;
+  if (form === "page") {
+    body = `<div class="sy-rows"><div class="sy-r">${B.oa(6)}${B.ob(6)}${B.oc(6)}${B.sub(2)}</div>
+      <div class="sy-r">${B.f1(5)}${B.sh(2)}${B.f2(3)}${B.amp(3)}${B.vo(4)}</div>
+      <div class="sy-r">${B.env(4)}${B.l1(3)}${B.l2(3)}${B.mm(7)}</div></div>`;
+  } else if (form === "tabs") {
+    const cur = sectOf[key] || SECTS[0];
+    // every block is built so the values don't change with the section
+    const all = { [SECTS[0]]: B.oa(3) + B.ob(3) + B.oc(3) + B.sub(2), [SECTS[1]]: B.f1(5) + B.sh(2) + B.f2(3) + B.amp(3), [SECTS[2]]: B.env(4) + B.l1(3) + B.l2(3), [SECTS[3]]: B.mm(7) + B.vo(4) };
+    body = `<div class="sy-sects">${SECTS.map(s => `<span class="${s === cur ? "on" : ""}" data-sect="${key}|${s}">${s}</span>`).join("")}</div><div class="sy-rows"><div class="sy-r">${all[cur]}</div></div>`;
+  } else {
+    const w = (c, html) => html.replace(/style="flex:[^"]*"/, `style="flex:none;width:${c * 46 + 18}px"`);
+    body = `<div class="sy-rows"><div class="sy-r scroll">${w(6, B.oa(6))}${w(6, B.ob(6))}${w(6, B.oc(6))}${w(2, B.sub(2))}${w(5, B.f1(5))}${w(2, B.sh(2))}${w(3, B.f2(3))}${w(3, B.amp(3))}${w(4, B.env(4))}${w(3, B.l1(3))}${w(3, B.l2(3))}${w(7, B.mm(7))}${w(4, B.vo(4))}</div></div>`;
+  }
+  return `<div class="sy" style="--c:${t.color};width:100%;height:100%">${head}${body}</div>`;
+}
+const SIZE = { page: [1000, 644], tabs: [700, 384] };
+const layoutForm = () => (picks.layout === "b" ? "tabs" : "page");
+
+// ================================================================== mixer strip
+function strip(t, slot, sel) {
+  const r = rng(t.id + "mx"), lvl = 30 + r() * 50, fad = 20 + r() * 30;
+  let inst;
+  if (t.kind === "samples") inst = `<div class="mx-inst none"><div class="ln">No instrument</div></div>`;
+  else {
+    const pic = slot === "b" ? `<div class="pic" style="--c:${t.color}">${t.kind === "synth" ? (t.osc[0][0] === "Wavetable" ? tableDisp(t.osc[0][1], 0.5) : waveDisp(t.osc[0][1])) : svg(Array.from({ length: 8 }, (_, i) => `<rect x="${10 + i * 23}" y="22" width="18" height="36" rx="3" class="trf" style="opacity:${i % 3 ? 0.35 : 0.9}"/>`).join(""))}</div>` : "";
+    inst = `<div class="mx-inst"${t.kind === "synth" ? ` data-open="${t.id}"` : ""}>${pic}<div class="ln"><i style="background:${t.color}"></i><b>${t.kind === "synth" ? "Synth" : "Drums"}</b><span>${t.preset}</span></div></div>`;
+  }
+  return `<div class="mx-strip${sel ? " sel" : ""}"><div class="mx-bar" style="background:${t.color}"></div><div class="mx-name">${t.name}</div>${inst}
+    <div class="mx-ins"><div class="mx-slot"><i class="mx-dot"></i>EQ</div><div class="mx-slot"><i class="mx-dot"></i>Compressor</div><div class="mx-add">+</div></div>
+    <div class="mx-pan"><div class="mx-pan-rail"><i style="left:${35 + r() * 30}%"></i></div><span>C</span></div>
+    <div class="mx-fm"><div class="mx-fader"><i style="top:${fad}%"></i></div><div class="mx-meter"><i style="height:${lvl}%"></i></div></div>
+    <div class="mx-val">${(-fad / 5).toFixed(1)} dB</div><div class="mx-btns"><span>M</span><span>S</span></div></div>`;
+}
+
+// ================================================================== section 1: the app frame
+const PLACES = {
+  a: ["A. One panel that follows the track", "One Instrument panel in the layout, like the mixer or the piano roll. Select a track and the panel shows its synth. The pin keeps it on one track. Nothing floats, so nothing piles up. Ableton Live and Bitwig work this way."],
+  b: ["B. One window with tabs", "Every open synth is a tab in the same window. One window to move, however many synths are open. Studio One works this way."],
+  c: ["C. Own windows that fold away", "Each synth has its own window, as in FL Studio and Logic. The fold button sends a window to a row at the bottom edge. Click it there to bring it back where it was."],
+};
+const S = {
+  mode: "a", sel: "bass", shown: "bass", pin: false,
+  tabs: ["bass", "lead", "pad"], tab: "bass", winOpen: true, bpos: [330, 96],
+  wins: { bass: { x: 250, y: 56, folded: false }, lead: { x: 290, y: 86, folded: true }, pad: { x: 330, y: 116, folded: true } }, order: ["pad", "lead", "bass"],
+};
+const ICON = {
+  fold: `<svg viewBox="0 0 12 12"><path d="M2 9.5h8"/></svg>`, close: `<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>`,
+  pin: `<svg viewBox="0 0 12 12"><path d="M4 1.5h4l-.6 4 1.6 2H3l1.6-2zM6 7.5v3.5"/></svg>`,
+};
+function drawFrame() {
+  const m = S.mode, form = layoutForm(), [sw_, sh_] = SIZE[form];
+  const folded = m === "c" ? Object.keys(S.wins).filter(id => S.wins[id].folded) : [];
+  const foot = folded.length ? 36 : 0, H = 828 - foot, bh = 320, th = H - bh - 4;
+  const mixW = m === "a" ? 556 : 1000;
+  const tl = `<div class="tl-ruler">${Array.from({ length: 16 }, (_, i) => `<span style="left:${i * 88 + 4}px">${i + 1}</span>`).join("")}</div>` +
+    TRACKS.map(t => `<div class="tl-row${m === "a" && S.sel === t.id ? " sel" : ""}"><div class="tl-h" data-name="${t.id}"><i style="background:${t.color}"></i><b>${t.name}</b><u>M</u><u>S</u></div><div class="tl-l">${t.clips.map(c => `<div class="tl-c" style="left:${c[0] * 88}px;width:${c[1] * 88 - 2}px;background:${t.color}"></div>`).join("")}</div></div>`).join("");
+  let h = `<div class="tbar"><i class="ico"></i>${["File", "Edit", "View", "Play", "Agent", "Help"].map(x => `<span class="m">${x}</span>`).join("")}<span class="nm">Night drive - otodaw</span><span class="wb"><i>&#9472;</i><i>&#9633;</i><i>&#10005;</i></span></div>
+    <div class="top"><span class="btn">&#9654;</span><span class="btn" style="color:#e5745f">&#9679;</span><span class="field">1.1.1</span><span class="field">120 BPM</span><span class="field">F minor</span></div>
+    <div class="ws"><div class="panel" style="left:0;top:0;width:1598px;height:${th}px"><div class="pbody">${tl}</div></div>
+    <div class="panel" style="left:0;top:${th + 4}px;width:${mixW}px;height:${bh}px"><div class="ptitle">Mixer</div><div class="pbody"><div class="mx">${TRACKS.map(t => strip(t, picks.strip === "b" ? "b" : "a", m === "a" && S.sel === t.id)).join("")}</div></div></div>`;
+  if (m === "a") {
+    const t = T(S.shown);
+    h += `<div class="panel" style="left:${mixW + 4}px;top:${th + 4}px;width:${1598 - mixW - 4}px;height:${bh}px"><div class="ptitle">Instrument</div><div class="pbody">${synth(t, "row", "frame-a", `<span class="ib${S.pin ? " on" : ""}" data-pin="1" title="Keep this track's synth here">${ICON.pin}</span>`)}</div></div>`;
+  } else {
+    h += `<div class="panel" style="left:${mixW + 4}px;top:${th + 4}px;width:${1598 - mixW - 4}px;height:${bh}px"><div class="ptitle">Claude</div><div class="pbody"><div class="chat">Make the bass darker in the second half.</div></div></div>`;
+  }
+  if (m === "b" && S.winOpen && S.tabs.length) {
+    const t = T(S.tab);
+    h += `<div class="win" style="left:${S.bpos[0]}px;top:${S.bpos[1]}px;width:${sw_ + 2}px;height:${sh_ + 34}px"><div class="wtabs" data-drag="b">${S.tabs.map(id => `<span class="wtab${id === S.tab ? " on" : ""}" data-tab="${id}"><i style="background:${T(id).color}"></i>${T(id).name}<u data-tabclose="${id}">&#10005;</u></span>`).join("")}<i class="sy-grow"></i><span class="ib" data-winclose="1">${ICON.close}</span></div>
+      <div style="flex:1;min-height:0">${synth(t, form, "frame-b-" + t.id)}</div></div>`;
+  }
+  if (m === "c") {
+    for (const id of S.order) {
+      const w = S.wins[id];
+      if (!w || w.folded) continue;
+      h += `<div class="win" data-win="${id}" style="left:${w.x}px;top:${w.y}px;width:${sw_ + 2}px;height:${sh_ + 2}px">${synth(T(id), form, "frame-c-" + id, `<span class="ib" data-fold="${id}" title="Fold">${ICON.fold}</span><span class="ib" data-close="${id}" title="Close">${ICON.close}</span>`, "c-" + id)}</div>`;
+    }
+    if (foot) h += `<div class="foldrow">${folded.map(id => `<span class="fold" style="--c:${T(id).color}" data-unfold="${id}"><i></i><b>${T(id).name}</b><span>${T(id).preset}</span>${scope(T(id))}</span>`).join("")}</div>`;
+  }
+  h += `</div>`;
+  document.getElementById("frame").innerHTML = `<div class="frame">${h}</div>`;
+  document.getElementById("placectl").innerHTML = Object.keys(PLACES).map(k => `<button class="pbtn${m === k ? " on" : ""}" data-view="${k}">${PLACES[k][0]}</button>`).join("") +
+    `<button class="pbtn pick${picks.place === m ? " on" : ""}" data-pick="place|${m}">${picks.place === m ? "Picked " + m.toUpperCase() : "Pick " + m.toUpperCase()}</button>`;
+  document.getElementById("placewhat").textContent = PLACES[m][1];
+}
+function openSynth(id) {
+  if (T(id).kind !== "synth") return;
+  S.sel = id;
+  if (S.mode === "a") S.shown = id;
+  else if (S.mode === "b") { if (!S.tabs.includes(id)) S.tabs.push(id); S.tab = id; S.winOpen = true; }
+  else {
+    const n = Object.keys(S.wins).length;
+    if (!S.wins[id]) S.wins[id] = { x: 250 + (n % 5) * 40, y: 56 + (n % 5) * 30, folded: false };
+    S.wins[id].folded = false;
+    S.order = S.order.filter(x => x !== id).concat(id);
+  }
+}
+
+// ================================================================== section 2: layouts
+function drawLayouts() {
+  const t = T("pad");
+  const col = (k, title, text, form) => `<div class="col"><h3>${title}</h3><p>${text}</p><div class="app" style="width:${SIZE[form][0]}px;height:${SIZE[form][1]}px;border:1px solid #4a505b;border-radius:6px;overflow:hidden">${synth(t, form, "lay-" + k)}</div>
+    <p style="margin-top:12px"><button class="pbtn pick${picks.layout === k ? " on" : ""}" style="margin:0" data-pick="layout|${k}">${picks.layout === k ? "Picked " + k.toUpperCase() : "Pick " + k.toUpperCase()}</button></p></div>`;
+  document.getElementById("lay").innerHTML = `<div class="cols" style="width:1760px">${col("a", "A. Everything on one screen", "1000 by 644. No hunting for a control, and every display shows at once.", "page")}${col("b", "B. One section at a time", "700 by 384, under half the area. Four sections, bigger displays.", "tabs")}</div>`;
+}
+
+// ================================================================== section 3: strips
+function drawStrips() {
+  const three = slot => `<div class="app" style="display:flex;gap:2px;height:400px;padding:4px;background:#1b1d22;border:1px solid #30343c;border-radius:6px">${["bass", "pad", "drums", "vocal"].map(id => strip(T(id), slot)).join("")}</div>`;
+  const col = (k, title, text) => `<div class="col"><h3>${title}</h3><p>${text}</p>${three(k)}<p style="margin-top:12px"><button class="pbtn pick${picks.strip === k ? " on" : ""}" style="margin:0" data-pick="strip|${k}">${picks.strip === k ? "Picked " + k.toUpperCase() : "Pick " + k.toUpperCase()}</button></p></div>`;
+  document.getElementById("strips").innerHTML = col("a", "A. Name and preset", "One row, 24 pixels.") + col("b", "B. With a picture of the sound", "The first oscillator's wave above the name, 56 pixels.");
+}
+
+// ================================================================== fit, events
+let frameScale = 1;
+function fit(outer, inner, w, hOf) {
+  const s = Math.min(1, outer.clientWidth / w);
+  inner.style.transform = `scale(${s})`;
+  inner.style.width = w + "px";
+  outer.style.height = Math.ceil(hOf() * s) + "px";
+  return s;
+}
+function fitAll() {
+  frameScale = fit(document.getElementById("framefit"), document.getElementById("frame"), 1602, () => 902);
+  const lay = document.getElementById("lay");
+  fit(document.getElementById("layfit"), lay, 1760, () => lay.firstElementChild.offsetHeight);
+}
+function drawAll() { drawFrame(); drawLayouts(); drawStrips(); fitAll(); }
+addEventListener("resize", fitAll);
+
+let moved = false;
+document.addEventListener("click", e => {
+  if (moved) { moved = false; return; }
+  const q = a => { const el = e.target.closest(`[data-${a}]`); return el ? el.dataset[a] : null; };
+  let v;
+  if ((v = q("pick"))) { const [k, val] = v.split("|"); if (picks[k] === val) delete picks[k]; else picks[k] = val; save(); }
+  else if ((v = q("view"))) S.mode = v;
+  else if ((v = q("sect"))) { const [k, s] = v.split("|"); sectOf[k] = s; }
+  else if ((v = q("tabclose"))) { S.tabs = S.tabs.filter(x => x !== v); if (S.tab === v) S.tab = S.tabs[0]; }
+  else if ((v = q("tab"))) S.tab = v;
+  else if (q("winclose")) S.winOpen = false;
+  else if (q("pin")) S.pin = !S.pin;
+  else if ((v = q("fold"))) S.wins[v].folded = true;
+  else if ((v = q("close"))) { delete S.wins[v]; S.order = S.order.filter(x => x !== v); }
+  else if ((v = q("unfold"))) openSynth(v);
+  else if ((v = q("open"))) openSynth(v);
+  else if ((v = q("name"))) {
+    S.sel = v;
+    if (T(v).kind === "synth" && (S.mode !== "a" || !S.pin)) openSynth(v);
+  } else return;
+  drawAll();
+});
+// drag a window by its top
+document.addEventListener("pointerdown", e => {
+  const bar = e.target.closest("[data-drag]");
+  if (!bar || e.button !== 0 || e.target.closest(".ib, .wtab, .btn, .sy-pre")) return;
+  const win = bar.closest(".win");
+  if (!win) return;
+  const id = bar.dataset.drag, x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(win.style.left), t0 = parseFloat(win.style.top);
+  const at = ev => [Math.round(l0 + (ev.clientX - x0) / frameScale), Math.round(Math.max(0, t0 + (ev.clientY - y0) / frameScale))];
+  const move = ev => { const [x, y] = at(ev); win.style.left = x + "px"; win.style.top = y + "px"; if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 3) moved = true; };
+  const up = ev => {
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up);
+    const [x, y] = at(ev);
+    if (id === "b") S.bpos = [x, y];
+    else { const k = id.slice(2); S.wins[k].x = x; S.wins[k].y = y; S.order = S.order.filter(q => q !== k).concat(k); }
+    if (moved) { drawFrame(); setTimeout(() => { moved = false; }, 0); }
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  e.preventDefault();
+});
+
+drawAll();
+loadPicks();
+</script>
+</body>
+</html>
