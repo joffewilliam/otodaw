@@ -15,7 +15,7 @@
 use crate::export::{Ctl, ExportRun};
 use crate::settings::Settings;
 use crossbeam_channel::{select, unbounded, Receiver, Sender};
-use music_model::commands::{waiting_line, Batch, CmdError, Env, OptionSong, Session};
+use music_model::commands::{waiting_line, Batch, CmdError, Env, HostTools, OptionSong, Session};
 use music_model::export::{ExportError, ExportReport, ExportSpec};
 use music_model::py::PyVal;
 use music_model::pybridge::{self, PyBridge};
@@ -368,6 +368,8 @@ pub struct Sessions {
     agent: Option<Sender<Job>>,
     /// The agent batch that went on after its `run` call returned (the newest one).
     background: Arc<Mutex<Option<Arc<Run>>>>,
+    /// The tools that also answer as lines of a batch (`set_host_tools`).
+    host_tools: Arc<Mutex<Option<HostTools>>>,
     no_sound: Option<String>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -377,6 +379,8 @@ impl Sessions {
     pub fn start(settings: music_model::settings::Settings, audio: MakeAudio, no_sound: Option<String>) -> Result<Sessions, String> {
         let (utx, urx) = unbounded::<Job>();
         let (atx, arx) = unbounded::<Job>();
+        let host_tools: Arc<Mutex<Option<HostTools>>> = Default::default();
+        let tools = host_tools.clone();
         let thread = std::thread::Builder::new()
             .name("song-commands".into())
             .spawn(move || {
@@ -387,11 +391,18 @@ impl Sessions {
                     warm: audio.warm,
                     sessions: HashMap::new(),
                     busy: None,
+                    host_tools: tools,
                 };
                 w.run(urx, arx);
             })
             .map_err(|e| format!("song commands: {e}"))?;
-        Ok(Sessions { user: Some(utx), agent: Some(atx), background: Default::default(), no_sound, thread: Some(thread) })
+        Ok(Sessions { user: Some(utx), agent: Some(atx), background: Default::default(), host_tools, no_sound, thread: Some(thread) })
+    }
+
+    /// The tools a batch line may name (the MCP server's `levels` and `guide`): every batch run
+    /// from now on asks `tools` for a line that names one of the agent's tools.
+    pub fn set_host_tools(&self, tools: HostTools) {
+        *self.host_tools.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
     }
 
     /// Why audio commands can't run, or None when they can.
@@ -535,6 +546,7 @@ struct Worker {
     sessions: HashMap<(PathBuf, String), Session>,
     /// The session of the agent batch running now (kept when another song opens).
     busy: Option<(PathBuf, String)>,
+    host_tools: Arc<Mutex<Option<HostTools>>>,
 }
 
 impl Worker {
@@ -590,7 +602,10 @@ impl Worker {
             let s = Session::new(&key.0, Some(&key.1), self.env.clone(), self.backends.clone())?;
             self.sessions.insert(key.clone(), s);
         }
-        Ok(self.sessions.get_mut(key).unwrap())
+        let tools = self.host_tools.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let s = self.sessions.get_mut(key).unwrap();
+        s.host_tools = tools;
+        Ok(s)
     }
 
     /// A job run start to end.

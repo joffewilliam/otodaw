@@ -178,6 +178,27 @@ pub fn file_report(name: &str, path: &Path) -> Result<Report, String> {
     Ok(analyse(name, &d.left, &d.right, d.sr))
 }
 
+/// Whether the song has a render `levels` can read.
+pub fn has_render(song: &Path, settings: &crate::settings::Settings) -> bool {
+    let lay = crate::project::Layout::of(song, settings);
+    last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]).is_some()
+}
+
+/// What the `levels` tool says about the song's last render (`render_text`). This reads and
+/// measures the render's files: call it off the async threads.
+pub fn last_render_text(song: &Path, settings: &crate::settings::Settings) -> Result<String, String> {
+    let lay = crate::project::Layout::of(song, settings);
+    let Some((mix, stems)) = last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
+        return Err("This song has no render yet. Send levels with render: a bar range, a section or all.".into());
+    };
+    let loaded = music_model::song::Song::load(song).ok();
+    let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &lay.name, &mix));
+    let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
+    let plain: HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
+    let key = KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
+    render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref())
+}
+
 /// The text for a render: the mix as `master`, the problems `mix_check` finds, the key lines and
 /// key problems of the last key check when it is this render's (`key`), then each stem as its
 /// track. `bars` places them; without it they are in seconds.

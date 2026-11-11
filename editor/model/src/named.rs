@@ -220,15 +220,18 @@ pub fn octave_in_range(range: (u8, u8), key: &str) -> Option<i64> {
 /// `octave_in_range` of its range. None for everything else (the synth, the drums, the sampler, a
 /// kit, a plugin, an instrument that isn't installed): those keep octave 1.
 pub fn default_octave(settings: &Settings, plugin_id: &str, key: &str) -> Option<i64> {
+    octave_in_range(keys_of(settings, plugin_id)?, key)
+}
+
+/// The lowest and highest key plugin `plugin_id` has, when it is a pitched instrument file or a
+/// generated instrument. None for everything else (see `default_octave`).
+pub fn keys_of(settings: &Settings, plugin_id: &str) -> Option<(u8, u8)> {
     if let Some(g) = crate::builtin::generated(plugin_id) {
-        return octave_in_range(g.range, key);
+        return Some(g.range);
     }
     let lib = instfile::library_in(settings);
     let def = lib.of_plugin(plugin_id)?;
-    if def.kind != Kind::Pitched {
-        return None;
-    }
-    octave_in_range(def.range, key)
+    (def.kind == Kind::Pitched).then_some(def.range)
 }
 
 /// The named instruments a session with these settings has.

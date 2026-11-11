@@ -1051,9 +1051,26 @@ async fn live_levels_report_the_loudest_peak_of_each_output() {
 #[tokio::test(flavor = "multi_thread")]
 async fn levels_read_the_last_render_and_say_when_there_is_none() {
     let (s, _srv, _host, c, _g, _turn) = with_turn("lv_file").await;
-    let (t, err) = call(&c, "levels", json!({})).await;
-    assert!(err && t.starts_with("This song has no render yet."), "{t}");
+    // no render yet: levels with no arguments would render the song first (the opt-in
+    // levels_render_and_measure does that with the real renderer)
+    let song = s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1;
+    assert!(!levels::has_render(&song, &s.settings));
+    assert_eq!(levels::last_render_text(&song, &s.settings).unwrap_err(), "This song has no render yet. Send levels with render: a bar range, a section or all.");
     // the mix and a stems folder beside it
+    a_render_of_two_sines(&s);
+    assert!(levels::has_render(&song, &s.settings));
+    let (t, err) = call(&c, "levels", json!({})).await;
+    assert!(!err, "{t}");
+    assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
+    assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
+    // a steady sine is one long square-like stretch: the problem is listed, with its bars
+    let low = t.lines().find(|l| l.starts_with("low crest: ")).unwrap_or_else(|| panic!("{t}"));
+    assert!(low.starts_with("low crest: bar") && low.contains("peaks are only"), "{t}");
+}
+
+/// A render of the test song as `levels` finds it: the mix (a 1 kHz sine at -6 dBFS) and one stem
+/// (bass, 80 Hz at -12 dBFS), two seconds each.
+fn a_render_of_two_sines(s: &Scratch) {
     let renders = crate::project::Layout::of(&s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1, &s.settings).renders;
     std::fs::create_dir_all(renders.join(format!("{SONG}_all_stems"))).unwrap();
     let wav = |p: PathBuf, amp: f32, f: f64| {
@@ -1068,13 +1085,45 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     };
     wav(renders.join(format!("{SONG}_all.wav")), 0.5, 1000.0);
     wav(renders.join(format!("{SONG}_all_stems")).join("bass.wav"), 0.25, 80.0);
-    let (t, err) = call(&c, "levels", json!({})).await;
-    assert!(!err, "{t}");
-    assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
-    assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
-    // a steady sine is one long square-like stretch: the problem is listed, with its bars
-    let low = t.lines().find(|l| l.starts_with("low crest: ")).unwrap_or_else(|| panic!("{t}"));
-    assert!(low.starts_with("low crest: bar") && low.contains("peaks are only"), "{t}");
+}
+
+/// `guide` and `levels` written as lines of a run answer as the tools do, each line under the
+/// batch's line number. A tool that needs the editor fails the batch with the call to make.
+#[tokio::test(flavor = "multi_thread")]
+async fn guide_and_levels_as_lines_of_a_run_answer_as_the_tools_do() {
+    let (s, _srv, _host, c, _g, _turn) = with_turn("in_batch").await;
+    let (tool, err) = call(&c, "guide", json!({"topic": "tracks"})).await;
+    assert!(!err, "{tool}");
+    let (t, err) = call(&c, "run", json!({"commands": "guide tracks\ntrack add after_guide"})).await;
+    assert!(!err && t.contains("ok: 2 commands") && t.contains("added after_guide"), "{t}");
+    for line in tool.lines().filter(|l| !l.trim().is_empty()) {
+        assert!(t.contains(line), "the batch lacks the guide line '{line}'");
+    }
+    let (index, _) = call(&c, "guide", json!({})).await;
+    let (t, err) = call(&c, "run", json!({"commands": "guide"})).await;
+    assert!(!err && t.contains(index.lines().next().unwrap()), "{t}");
+    let (t, err) = call(&c, "run", json!({"commands": "guide nosuchtopic"})).await;
+    assert!(err && t.contains("line 1 failed: guide nosuchtopic"), "{t}");
+
+    // levels alone reads the last render, as the tool does
+    a_render_of_two_sines(&s);
+    let (tool, err) = call(&c, "levels", json!({})).await;
+    assert!(!err, "{tool}");
+    let (t, err) = call(&c, "run", json!({"commands": "levels\ntrack add after_levels"})).await;
+    assert!(!err && t.contains("ok: 2 commands"), "{t}");
+    for line in tool.lines().filter(|l| !l.trim().is_empty()) {
+        assert!(t.contains(line), "the batch lacks the levels line '{line}'");
+    }
+    // what only the tool can do: the error is the tool call, and the lines before it stay done
+    let (t, err) = call(&c, "run", json!({"commands": "track add before_live\nlevels source=live\ntrack add never"})).await;
+    assert!(err && t.contains("line 2 failed: levels source=live"), "{t}");
+    assert!(t.contains("levels is its own tool, not a command for run. Take this line out of the batch and call the levels tool with {\"source\": \"live\"}."), "{t}");
+    let (t, err) = call(&c, "run", json!({"commands": "status"})).await;
+    assert!(err && t.contains("call the status tool with no arguments"), "{t}");
+    let (t, err) = call(&c, "run", json!({"commands": "levels 1-2 3-4"})).await;
+    assert!(err && t.contains("levels: unexpected '3-4'") && t.contains("usage: levels [<bars>|<section>|all]"), "{t}");
+    let (t, _) = call(&c, "run", json!({"commands": "track"})).await;
+    assert!(t.contains("before_live") && !t.contains("never"), "{t}");
 }
 
 /// Opt-in: the agent asks for a render, with the real Rust renderer and the test riddim's plugins,
@@ -1090,7 +1139,11 @@ async fn levels_render_and_measure() {
     call(&c, "open_song", json!({"name": SONG})).await;
     let (t, err) = call(&c, "levels", json!({"render": "1-2"})).await;
     assert!(!err, "{t}");
+    assert!(!t.starts_with(in_batch::FIRST_RENDER), "{t}");
     assert!(t.contains("master: peak") && t.contains("LUFS") && t.contains("energy by band"), "{t}");
+    // the same as a line of a run
+    let (t, err) = call(&c, "run", json!({"commands": "levels 1-2"})).await;
+    assert!(!err && t.contains("master: peak") && t.contains("ok: 1 command"), "{t}");
     assert!(t.lines().filter(|l| l.contains(": peak") || l.ends_with(": silent")).count() > 1, "tracks follow the master: {t}");
     c.cancel().await.unwrap();
 }

@@ -799,7 +799,7 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
                 e.bypass = bypass;
                 Ok(e)
             }
-            [] => Err("plugin: name the plugin, like: fx lead add plugin \"Surge XT Effects\"".into()),
+            [] => Err("plugin: name the plugin, like: fx lead add plugin \"<plugin name>\" (plugins lists the names)".into()),
             _ => Err(format!("plugin: the song file writes a plugin effect as 'plugin <key>', got '{}'", toks[1..].join(" "))),
         };
     }

@@ -1,6 +1,7 @@
 //! Repeats in note text and step lines, written out when a command takes the text: `(#2 -)*8` is
 //! `#2 -` eight times and `x*4` is `x x x x`. The song file holds the written-out text, so nothing
-//! that reads a song knows about repeats.
+//! that reads a song knows about repeats. A group with no count plays once: `(1 - | 5 -)` only
+//! groups. A repeat around the whole text repeats each voice: `(1 - ; 5 -)*4`.
 
 use std::borrow::Cow;
 
@@ -32,7 +33,9 @@ fn count(s: &str, spaces: bool) -> Option<(&str, usize)> {
 }
 
 /// `text` with its repeats written out. A group of whole bars (`(1 - | 5 -)*2`, or one that ends
-/// in `|`) repeats as bars; any other group repeats inside its bar. Groups may hold groups.
+/// in `|`) repeats as bars; any other group repeats inside its bar. Groups may hold groups. A
+/// group with no `*<times>` after it is there once. A group that holds voices (`;`) has to be the
+/// whole text: each of its voices then repeats as bars.
 pub fn expand(text: &str) -> Result<Cow<'_, str>, String> {
     if !text.contains(['(', ')', '*']) {
         return Ok(Cow::Borrowed(text));
@@ -41,13 +44,36 @@ pub fn expand(text: &str) -> Result<Cow<'_, str>, String> {
     // groups, innermost first
     while let Some(close) = t.find(')') {
         let Some(open) = t[..close].rfind('(') else { return Err(format!("')' with no '(' before it; {HOW}")) };
-        let Some((digits, used)) = count(&t[close + 1..], true) else {
-            return Err(format!("'({})' needs *<times> after it; {HOW}", t[open + 1..close].trim()));
+        let (n, used) = match count(&t[close + 1..], true) {
+            Some((digits, used)) => (times(digits)?, used),
+            // a '*' with no count is a mistake; no '*' at all is a group that plays once
+            None if t[close + 1..].trim_start().starts_with('*') => {
+                return Err(format!("'({})' needs *<times> after it; {HOW}", t[open + 1..close].trim()));
+            }
+            None => (1, 0),
         };
-        let n = times(digits)?;
         let inner = t[open + 1..close].trim();
         if inner.contains(';') {
-            return Err(format!("a repeat can't hold ';': repeat inside each voice; {HOW}"));
+            // voices repeat together only when the group is the whole text
+            if !t[..open].trim().is_empty() || !t[close + 1 + used..].trim().is_empty() {
+                return Err(format!(
+                    "a repeat that holds ';' has to be the whole text; here, repeat inside each voice: (1 - | 5 -)*4 ; (3 - | 7 -)*4; {HOW}"
+                ));
+            }
+            let mut voices = vec![];
+            for v in inner.split(';') {
+                let v = v.trim().trim_matches('|').trim();
+                if v.is_empty() {
+                    return Err(format!("a repeat with an empty voice in it; {HOW}"));
+                }
+                voices.push(vec![v; n].join(" | "));
+            }
+            let all = voices.join(" ; ");
+            if all.len() > MAX_LEN {
+                return Err("the repeats make the text too long".into());
+            }
+            t = all;
+            continue;
         }
         let bars = inner.contains('|');
         let inner = inner.trim_matches('|').trim();
@@ -126,15 +152,33 @@ mod tests {
     }
 
     #[test]
+    fn a_group_with_no_count_plays_once() {
+        assert_eq!(ex("(1 -)"), "1 -");
+        assert_eq!(ex("(1 - | 5 -) | 3 -"), "1 - | 5 - | 3 -");
+        // groups that only group, inside a repeat of bars
+        assert_eq!(ex("((1 1') | (6 6'))*2"), "1 1' | 6 6' | 1 1' | 6 6'");
+    }
+
+    #[test]
+    fn a_repeat_around_the_whole_text_repeats_each_voice() {
+        assert_eq!(ex("(1 - | 5 - ; 3 - | 7 -)*2"), "1 - | 5 - | 1 - | 5 - ; 3 - | 7 - | 3 - | 7 -");
+        assert_eq!(ex(" ( 1 - ; (3 5)*2 ) * 2 "), "1 - | 1 - ; 3 5 3 5 | 3 5 3 5");
+        // not the whole text: the error shows the form that works
+        for t in ["1 - | (1 - ; 5 -)*2", "(1 - ; 5 -)*2 | 1 -", "((1 ; 5)*2 | 3)*2"] {
+            let e = expand(t).unwrap_err();
+            assert!(e.contains("has to be the whole text") && e.contains("(1 - | 5 -)*4 ; (3 - | 7 -)*4"), "{t}: {e}");
+        }
+        assert!(expand("(1 - ; )*2").unwrap_err().contains("empty voice"));
+    }
+
+    #[test]
     fn a_bad_repeat_says_how_one_is_written() {
         for (t, want) in [
-            ("(1 -)", "needs *<times>"),
             ("(1 -)*", "needs *<times>"),
             ("(1 -)*2x", "needs *<times>"),
             ("(1 -", "is not closed"),
             ("1 -)*2", "no '('"),
             ("()*2", "nothing in it"),
-            ("(1 ; 5)*2", "can't hold ';'"),
             ("(1 -)*0", "1 to 512 times"),
             ("x*999", "1 to 512 times"),
             ("* 4", "needs a step before it"),

@@ -14,7 +14,8 @@ it before you move on. You write short commands, never code.
 - Quote values with spaces: `key="D# minor"`. Values take units: `-3dB`, `120Hz`, `120ms`, `35%`,
   `2b` (beats).
 - `help` lists all commands. `help <command>` prints the usage, options and examples for any
-  command.
+  command. For a long command it prints a short form: `help <command> <word>` prints one form or
+  option (`help clip remove`), `help <command> all` all of it.
 
 ## Order of work
 

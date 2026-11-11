@@ -280,11 +280,19 @@ fn the_who_column_and_the_agent_sees_hand_edits() {
     assert!(ok, "{out:?}");
     assert!(out.iter().any(|l| l.contains("you changed")), "the agent hears it touched a hand edit: {out:?}");
     assert!(out.last().unwrap().contains("1 hand edit") && out.last().unwrap().contains("run changes"), "{out:?}");
+    // said once: the next batch is quiet about the same edit, and a new one is said again
+    let (out, ok) = ss.batch(&s.song, "agent:claude", "track set hand_g vol=-5").wait();
+    assert!(ok && !out.iter().any(|l| l.contains("hand edit")), "{out:?}");
+    assert!(ss.batch(&s.song, USER, "track set hand_g vol=-6").wait().1);
+    let (out, ok) = ss.batch(&s.song, "agent:claude", "track set hand_g vol=-7").wait();
+    assert!(ok && out.last().unwrap().contains("2 hand edits"), "{out:?}");
+    let (out, _) = ss.batch(&s.song, "agent:claude", "track").wait();
+    assert!(!out.iter().any(|l| l.contains("hand edit")), "{out:?}");
     let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let (out, ok) = rt.block_on(ss.one(&s.song, "agent:claude", &["changes".to_string()]));
     assert!(ok && out.iter().any(|l| l.contains("track add hand_g")), "{out:?}");
     let rows: Vec<_> = s.log("sess_who").iter().map(|r| r[1].clone()).collect();
-    assert_eq!(rows, ["agent:claude", "user", "agent:claude", "agent:claude"]);
+    assert_eq!(rows, ["agent:claude", "user", "agent:claude", "agent:claude", "user", "agent:claude", "agent:claude", "agent:claude"]);
 }
 
 /// A hand edit runs between two lines of an agent batch, the way it ran between two daw.py

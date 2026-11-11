@@ -112,7 +112,18 @@ pub(super) fn param_value(p: &PluginParamDesc, text: &str, plugin: &str) -> CR<f
         }
     };
     if v < p.min - 1e-9 || v > p.max + 1e-9 {
-        return bad(format!("{plugin} {} {}: outside {} .. {}", p.name, py::g(v), py::g(p.min), py::g(p.max)));
+        // the range with its unit, and the two ways to write a value
+        let unit = if p.unit.trim().is_empty() { String::new() } else { format!(" {}", p.unit.trim()) };
+        let name = if p.name.contains(' ') { format!("\"{}\"", p.name) } else { p.name.clone() };
+        let mid = p.min + (p.max - p.min) / 2.0;
+        return bad(format!(
+            "{plugin} {} {}: outside {} .. {}{unit}. Give the value itself ({name}={}), or a share of the range with % ({name}=50% is halfway)",
+            p.name,
+            py::g(v),
+            py::g(p.min),
+            py::g(p.max),
+            py::g(mid)
+        ));
     }
     if p.read_only {
         return bad(format!("{plugin} {}: read-only (the plugin sets it)", p.name));
@@ -346,7 +357,7 @@ pub(super) fn fx_key(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<St
 pub(super) fn fx_add(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<String>> {
     let x = split_args(rest, &[], Some(&["format", "at"]))?;
     if x.pos.is_empty() {
-        return bad(format!("name the plugin, like: fx {track} add plugin \"Surge XT Effects\" [format=vst3|clap] [at=<n>] (plugins lists them)"));
+        return bad(format!("name the plugin, like: fx {track} add plugin \"<plugin name>\" [format=vst3|clap] [at=<n>] (plugins lists them)"));
     }
     let what = x.pos.join(" ");
     let at = match x.kv.get("at") {

@@ -179,6 +179,9 @@ fn synth_with_a_preset() {
     // errors
     e.fails("fx lead set instrument preset=Nope", "use one of Sub, Reese");
     e.fails("fx lead set instrument \"Filter 1 cutoff\"=99999", "outside");
+    // a share written as 0.5 is under the range in Hz: the error names the unit and the % form
+    let err = e.fails("fx lead set instrument \"Filter 1 cutoff\"=0.5", "Filter 1 cutoff 0.5: outside 20 .. 20000 Hz.");
+    assert!(err.contains("or a share of the range with % (\"Filter 1 cutoff\"=50% is halfway)"), "{err}");
     e.fails("fx lead set instrument Wobble=1", "Synth has no parameter 'Wobble'");
     e.fails("fx lead set instrument sample=kick", "the synth has no single sample");
     e.fails("track set bus instrument=synth", "'bus' is a group track");

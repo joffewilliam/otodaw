@@ -2,6 +2,7 @@
 
 use super::gaps;
 use super::guide;
+use super::in_batch;
 use super::inbox::wrote_while_you_worked;
 use super::levels;
 use super::transport::{Transports, TOOLS as TRANSPORT_TOOLS};
@@ -54,9 +55,9 @@ compare the describing words with what each sound measures, not with its name, s
 description lists different sounds. The rows are one page of what fits: when none is the sound \
 you described, run the next page (page=2) or say it another way before you settle. For a new \
 lead, compare a few candidates with different characters. Choose by attack, sustain, texture and \
-musical role, not the first familiar preset. Load a result with the command it shows. Use a \
-plugin or sampled instrument when one fits. Use a built-in instrument only when nothing else \
-fits, and say why in done. Each result says how it tested: \
+musical role, not the first familiar preset. Load a result with the command it shows. Use an \
+instrument that comes with the app (the Instruments list, first in the results) when one fits \
+the part, and a plugin when it fits the part better. Each result says how it tested: \
 choose from that yourself, and stay inside the notes it plays.
 - Compose the hook's rhythm, rests and phrasing deliberately before expanding its pitches. \
 Explore contrasting short ideas and develop the strongest fit. Avoid defaulting to even eighth \
@@ -176,7 +177,11 @@ fn tool_list() -> Vec<Tool> {
             "run",
             "Runs commands on the song open in the editor, one per line (# starts a comment): the same \
              text as `daw.py <song> -`. Stops at the first failing line. Returns the output. A batch still \
-             running after 4 minutes goes on in the background; status shows the rest.",
+             running after 4 minutes goes on in the background; status shows the rest. The other tools are \
+             not commands. Two of them also answer as a line of a batch: guide <topic>, and levels, levels \
+             <bars>, levels <section> or levels all (it renders those bars first). The rest (status, play, \
+             stop, seek, loop, record, levels with source live, open_song and the project tools) are tool \
+             calls only: such a line fails the batch and its error gives the call to make.",
             schema(json!({
                 "type": "object",
                 "properties": {"commands": {"type": "string", "description": "Command lines, one per line"}},
@@ -267,7 +272,8 @@ fn tool_list() -> Vec<Tool> {
         Tool::new(
             "levels",
             "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
-             (LUFS), energy by band, stereo width and clipping. By default it reads the last render. With render (a bar \
+             (LUFS), energy by band, stereo width and clipping. By default it reads the last render; when the song \
+             has no render yet, it renders all bars first and says so. With render (a bar \
              range, a section or all) it renders that first, with stems, and checks the key: the samples, the written \
              notes and what each track sounds like, with a line for each one that is out of key or out of tune. With \
              source live it measures what plays now for a few seconds (the song must be playing).",
@@ -290,6 +296,9 @@ fn tool_list() -> Vec<Tool> {
 impl Tools {
     pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox, halt: super::Halt, turn: Turn) -> Tools {
         let transports = Arc::new(Transports::new(turn.clone()));
+        // `levels` and `guide` typed as lines of a run answer as the tools do
+        let for_batch = settings.clone();
+        sessions.set_host_tools(Arc::new(move |s, toks| in_batch::line(&for_batch, s, toks)));
         // a recording pass the agent started stops with its turn
         let (weak, h) = (Arc::downgrade(&transports), host.clone());
         turn.on_end(Arc::new(move || {
@@ -440,7 +449,10 @@ impl Inner {
         if source != "render" {
             return fail("source is render or live");
         }
-        if let Some(range) = args.get("render").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        let asked = args.get("render").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        // no render to read yet: the whole song is rendered first, and the reply says so
+        let first_render = asked.is_none() && !levels::has_render(&song, &self.settings);
+        if let Some(range) = asked.or(first_render.then_some("all")) {
             if let Some(busy) = self.busy() {
                 return fail(busy);
             }
@@ -457,18 +469,9 @@ impl Inner {
                 return fail(lines.join("\n"));
             }
         }
-        let lay = crate::project::Layout::of(&song, &self.settings);
-        let Some((mix, stems)) = levels::last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
-            return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
-        };
-        let name = crate::project::Layout::of(&song, &self.settings).name;
-        let loaded = music_model::song::Song::load(&song).ok();
-        let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &name, &mix));
-        let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
-        let plain: std::collections::HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
-        let key = music_model::render_check::KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
-            Ok(t) => text(t),
+        let settings = self.settings.clone();
+        match tokio::task::spawn_blocking(move || levels::last_render_text(&song, &settings)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+            Ok(t) => text(if first_render { format!("{}\n{t}", in_batch::FIRST_RENDER) } else { t }),
             Err(e) => fail(e),
         }
     }
