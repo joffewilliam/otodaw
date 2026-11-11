@@ -315,7 +315,7 @@ params = [
 - The piano roll's keys play on the track's instrument in the live engine (`audition_key`),
   stopped or playing, through the track's fader.
 - `fx <track> set instrument ...` changes it, `automate ... fx=instrument` draws a lane on a
-  parameter, and undo works as for every edit (see `docs/guide/instruments.md`, "Built-in instruments").
+  parameter, and undo works as for every edit (see `docs/guide/synth.md`).
 - `fx <track> show instrument [<words>]` lists its parameters under their sections (the synth:
   `Osc A`, `Sub`, `Noise`, `Filter 1`, `Filters`, `Shaper`, `Amp`, `Amp envelope`, `Envelope 2`,
   `LFO 1`, `Mod 1`, `Voice`): the exact name, the value, the range or the choices, and the

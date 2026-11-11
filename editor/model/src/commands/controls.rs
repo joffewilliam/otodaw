@@ -1,5 +1,5 @@
 //! `fx <track> show <n|effect|instrument> [<words>]`: the controls of a track's instrument or of
-//! an effect in its chain (docs/guide/instruments.md, docs/guide/effects.md), with each control's
+//! an effect in its chain (docs/guide/synth.md, docs/guide/effects.md), with each control's
 //! exact name, its value, its range or choices and the value it started from when that differs.
 //! Also what the other commands share with the list: a choice control's names, a switch's on and
 //! off, and the names closest to a wrong one.
