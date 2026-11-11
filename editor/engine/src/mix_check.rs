@@ -619,7 +619,13 @@ pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, ste
                 }
                 _ => "the whole render".to_string(),
             };
-            problems.insert(0, Problem { kind: "pushed loud", place, track: None, cause: format!("only {who} play; the master raised them {gain:.0} dB to full loudness"), span: (0, n), freq: 0.0 });
+            let up = (gain - PUSHED_GAIN_DB / 2.0).round();
+            let cause = format!(
+                "only {who} play{}, and the master raised the render {gain:.0} dB to reach full loudness, so every level in this report reads {gain:.0} dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about {up:.0} dB (track set {} vol=<its value + {up:.0}>) or add the parts that are missing",
+                if playing.len() == 1 { "s" } else { "" },
+                names[0]
+            );
+            problems.insert(0, Problem { kind: "pushed loud", place, track: None, cause, span: (0, n), freq: 0.0 });
         }
     }
 
@@ -961,7 +967,11 @@ mod tests {
         let bars = Bars { first: 1, starts: (0..=8).map(|b| b as f64 * 1.5).collect() };
         let p = check_file(&d.join("mix.wav"), Some(&stems), Some(&bars)).unwrap();
         let line = p.iter().find(|q| q.kind == "pushed loud").unwrap().line();
-        assert_eq!(line, "pushed loud: bars 1-8: only choir play; the master raised them 20 dB to full loudness", "{p:?}");
+        assert_eq!(
+            line,
+            "pushed loud: bars 1-8: only choir plays, and the master raised the render 20 dB to reach full loudness, so every level in this report reads 20 dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about 16 dB (track set choir vol=<its value + 16>) or add the parts that are missing",
+            "{p:?}"
+        );
         // the phase line names the stem to blame
         assert!(p.iter().find(|q| q.kind == "phase").unwrap().track.is_some(), "{p:?}");
         let _ = std::fs::remove_dir_all(&d);
