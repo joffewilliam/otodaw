@@ -13,7 +13,8 @@
 //! a horn for the treble and a drum for the bass, each turning, slow or fast, with the pitch
 //! and loudness swing that turning gives.
 //!
-//! The organ does not respond to key velocity, and has no sustain pedal.
+//! The organ does not respond to key velocity, and has no sustain pedal. Its wheels are shared by
+//! every key, so pitch bend moves all of it: of the channels' bends the largest counts.
 
 use super::common::{db, one_pole, Generated, Model};
 use crate::params::{Params, CONTROL};
@@ -225,7 +226,10 @@ pub struct Organ {
     click_coef: f32,
     /// Control steps over which a key's contacts spread.
     spread: f32,
+    /// Cents the wheels are tuned by now: the Tune parameter and the pitch bend.
     tune: f32,
+    /// Pitch bend in semitones.
+    bend: f32,
     level: f32,
     drive: f32,
     rotary: Rotary,
@@ -257,6 +261,7 @@ impl Organ {
             click_coef: 0.05,
             spread: 1.0,
             tune: f32::NAN,
+            bend: 0.0,
             level: 1.0,
             drive: 1.0,
             rotary: Rotary::new(),
@@ -340,7 +345,11 @@ impl Model for Organ {
         self.rotary.settle(self.rotary_mode);
     }
 
-    fn note_on(&mut self, key: u8, _velocity: f32, id: u32, p: &Params) {
+    fn bend(&mut self, semis: &[f32; 16], _p: &Params) {
+        self.bend = semis.iter().fold(0.0, |a: f32, s| if s.abs() > a.abs() { *s } else { a });
+    }
+
+    fn note_on(&mut self, key: u8, _velocity: f32, _channel: u8, id: u32, p: &Params) {
         let k = key as usize;
         if !self.keys[k].down {
             // percussion sounds only for a note played from a clear keyboard
@@ -372,8 +381,9 @@ impl Model for Organ {
     fn control(&mut self, p: &Params) {
         let sr = self.sr;
         self.level = db(p.cur(p::LEVEL));
-        if p.cur(p::TUNE) != self.tune {
-            self.retune(p.cur(p::TUNE));
+        let cents = p.cur(p::TUNE) + 100.0 * self.bend;
+        if cents != self.tune {
+            self.retune(cents);
         }
         // more click: the contacts make and break faster
         let seconds = 0.004 * (0.04f32).powf(p.cur(p::CLICK).clamp(0.0, 1.0));

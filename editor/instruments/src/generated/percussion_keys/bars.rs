@@ -190,6 +190,11 @@ struct Voice {
     ringing: bool,
     key: u8,
     id: u32,
+    channel: u8,
+    /// Frequency ratio of its channel's pitch bend.
+    ratio: f32,
+    /// The time it is being stopped within, when it is.
+    stop: Option<f32>,
     bank: Bank<MODES>,
     hz: [f32; MODES],
     t60: [f32; MODES],
@@ -208,7 +213,7 @@ struct Voice {
 
 impl Voice {
     fn new(index: usize) -> Voice {
-        Voice { rng: Rng::new(7 + index as u32), active: false, held: false, dying: false, ringing: true, key: 0, id: 0, bank: Bank::default(), hz: [0.0; MODES], t60: [1.0; MODES], pending: [0.0; MODES], contact_left: 0, contact: 1, knock: 0.0, knock_filter: Svf::default(), gain_l: 1.0, gain_r: 1.0, level: 0.0 }
+        Voice { rng: Rng::new(7 + index as u32), active: false, held: false, dying: false, ringing: true, key: 0, id: 0, channel: 0, ratio: 1.0, stop: None, bank: Bank::default(), hz: [0.0; MODES], t60: [1.0; MODES], pending: [0.0; MODES], contact_left: 0, contact: 1, knock: 0.0, knock_filter: Svf::default(), gain_l: 1.0, gain_r: 1.0, level: 0.0 }
     }
     /// Ring freely, or stop within `stop` seconds.
     fn retune(&mut self, sr: f32, stop: Option<f32>) {
@@ -217,8 +222,11 @@ impl Voice {
                 Some(s) => self.t60[k].min(s),
                 None => self.t60[k],
             };
-            self.bank.tune(k, self.hz[k], t, sr);
+            // a mode that has energy stays under the top frequency when a bend raises it
+            let hz = if self.hz[k] < 0.45 * sr { (self.hz[k] * self.ratio).min(0.449 * sr) } else { self.hz[k] };
+            self.bank.tune(k, hz, t, sr);
         }
+        self.stop = stop;
         self.ringing = stop.is_none();
     }
 }
@@ -237,6 +245,8 @@ pub struct Bars {
     /// of the default setting.
     tube: f32,
     fund_gain: f32,
+    /// Pitch offset of each channel in semitones.
+    bend: [f32; 16],
 }
 
 /// Bar gain without a tube, against the tube's.
@@ -244,7 +254,7 @@ const DIRECT: f32 = 0.3;
 
 impl Bars {
     pub fn new(spec: &'static Spec) -> Bars {
-        Bars { spec, sr: 48000.0, voices: (0..VOICES).map(Voice::new).collect(), pedal: false, motor_phase: 0.0, motor_step: 0.0, motor_depth: 0.0, knock_decay: 0.99, level: 1.0, tube: 0.7, fund_gain: 1.0 }
+        Bars { spec, sr: 48000.0, voices: (0..VOICES).map(Voice::new).collect(), pedal: false, motor_phase: 0.0, motor_step: 0.0, motor_depth: 0.0, knock_decay: 0.99, level: 1.0, tube: 0.7, fund_gain: 1.0, bend: [0.0; 16] }
     }
 
     fn damp_time(key: u8) -> f32 {
@@ -311,9 +321,23 @@ impl Bars {
         }
         self.pedal = false;
         self.motor_phase = 0.0;
+        self.bend = [0.0; 16];
     }
 
-    fn note_on(&mut self, key: u8, velocity: f32, id: u32, p: &Params) {
+    fn bend(&mut self, semis: &[f32; 16]) {
+        self.bend = *semis;
+        let sr = self.sr;
+        for v in &mut self.voices {
+            let ratio = (semis[v.channel as usize & 15] / 12.0).exp2();
+            if v.active && ratio != v.ratio {
+                v.ratio = ratio;
+                let stop = v.stop;
+                v.retune(sr, stop);
+            }
+        }
+    }
+
+    fn note_on(&mut self, key: u8, velocity: f32, channel: u8, id: u32, p: &Params) {
         let s = self.spec;
         let sr = self.sr;
         let i = self.pick(key);
@@ -336,6 +360,8 @@ impl Bars {
         v.dying = false;
         v.key = key;
         v.id = id;
+        v.channel = channel;
+        v.ratio = (self.bend[channel as usize & 15] / 12.0).exp2();
         // a stroke that lands while the mallet of the last one is still on the bar
         if v.contact_left > 0 {
             for k in 0..MODES {
@@ -541,8 +567,11 @@ macro_rules! bars_device {
             fn reset(&mut self) {
                 self.0.reset()
             }
-            fn note_on(&mut self, key: u8, velocity: f32, id: u32, p: &Params) {
-                self.0.note_on(key, velocity, id, p)
+            fn note_on(&mut self, key: u8, velocity: f32, channel: u8, id: u32, p: &Params) {
+                self.0.note_on(key, velocity, channel, id, p)
+            }
+            fn bend(&mut self, semis: &[f32; 16], _p: &Params) {
+                self.0.bend(semis)
             }
             fn note_off(&mut self, id: u32, p: &Params) {
                 self.0.note_off(id, p)

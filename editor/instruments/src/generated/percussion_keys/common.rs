@@ -19,11 +19,14 @@ pub trait Model: Send {
     fn prepare(&mut self, sr: f32, p: &Params);
     /// Silence at once, keep parameters.
     fn reset(&mut self);
-    fn note_on(&mut self, key: u8, velocity: f32, id: u32, p: &Params);
+    fn note_on(&mut self, key: u8, velocity: f32, channel: u8, id: u32, p: &Params);
     fn note_off(&mut self, id: u32, p: &Params);
     /// Release every held note (as if every key and the pedal were let go).
     fn all_notes_off(&mut self, p: &Params);
     fn sustain(&mut self, _down: bool, _p: &Params) {}
+    /// The pitch offset of each channel's notes in semitones (pitch bend and a note clip's bend)
+    /// changed. A model that doesn't take it ignores pitch bend.
+    fn bend(&mut self, _semis: &[f32; 16], _p: &Params) {}
     /// Every `CONTROL` frames, before the audio of those frames.
     fn control(&mut self, p: &Params);
     /// Write `l.len()` frames (at most `CONTROL`); the buffers hold silence on entry.
@@ -36,13 +39,22 @@ pub struct Generated<M: Model> {
     params: Params,
     frame: u64,
     sr: f64,
+    /// Id of `Bend range`, the last parameter of every model.
+    bend_range: u32,
+    /// By channel: pitch bend (-1..1), a note clip's bend (semitones), and the offset in
+    /// semitones the model has now, which glides to what those two ask for.
+    bend: [f32; 16],
+    clip_bend: [f32; 16],
+    semis: [f32; 16],
+    glide: f32,
 }
 
 impl<M: Model> Generated<M> {
     pub fn wrap(model: M) -> Generated<M> {
         let mut params = Params::new();
         M::define(&mut params);
-        let mut g = Generated { model, params, frame: 0, sr: 48000.0 };
+        let bend_range = params.add("Bend range", "st", 0.0, 24.0, 2.0);
+        let mut g = Generated { model, params, frame: 0, sr: 48000.0, bend_range, bend: [0.0; 16], clip_bend: [0.0; 16], semis: [0.0; 16], glide: 1.0 };
         g.prepare(48000.0, 1024);
         g
     }
@@ -63,11 +75,47 @@ impl<M: Model> Generated<M> {
         }
     }
 
+    /// The offset channel `c` is asked to have.
+    fn bend_target(&self, c: usize) -> f32 {
+        self.bend[c] * self.params.cur(self.bend_range) + self.clip_bend[c]
+    }
+
+    /// A control step of the bends: each channel's offset glides to its target (`expr::SMOOTH_MS`,
+    /// as on the synth and the sampler), and the model hears of a change.
+    fn bend_step(&mut self) {
+        let mut changed = false;
+        for c in 0..16 {
+            let d = self.bend_target(c) - self.semis[c];
+            if d != 0.0 {
+                self.semis[c] += if d.abs() > 1e-3 { d * self.glide } else { d };
+                changed = true;
+            }
+        }
+        if changed {
+            self.model.bend(&self.semis, &self.params);
+        }
+    }
+
+    /// Controllers back to rest.
+    fn bend_reset(&mut self) {
+        self.bend = [0.0; 16];
+        self.clip_bend = [0.0; 16];
+        self.semis = [0.0; 16];
+        self.model.bend(&self.semis, &self.params);
+    }
+
     fn event(&mut self, e: &Event) {
         match *e {
-            Event::NoteOn { key, velocity, id, .. } => {
+            Event::NoteOn { key, velocity, channel, id, .. } => {
                 if velocity > 0.0 {
-                    self.model.note_on(key & 127, velocity.clamp(0.0, 1.0), id, &self.params)
+                    // a note starts at the pitch its channel's bend asks for, without the glide
+                    let c = channel as usize & 15;
+                    let t = self.bend_target(c);
+                    if self.semis[c] != t {
+                        self.semis[c] = t;
+                        self.model.bend(&self.semis, &self.params);
+                    }
+                    self.model.note_on(key & 127, velocity.clamp(0.0, 1.0), c as u8, id, &self.params)
                 } else {
                     self.model.note_off(id, &self.params)
                 }
@@ -75,6 +123,8 @@ impl<M: Model> Generated<M> {
             Event::NoteOff { id, .. } => self.model.note_off(id, &self.params),
             Event::AllNotesOff { .. } => self.model.all_notes_off(&self.params),
             Event::Param { id, value, .. } => self.params.set_smooth(id, value),
+            Event::PitchBend { channel, value, .. } => self.bend[channel as usize & 15] = value,
+            Event::ClipBend { channel, semis, .. } => self.clip_bend[channel as usize & 15] = semis,
             Event::Cc { cc: c, value, .. } => match c {
                 cc::SUSTAIN => self.model.sustain(value >= 0.5, &self.params),
                 cc::ALL_NOTES_OFF => self.model.all_notes_off(&self.params),
@@ -98,8 +148,10 @@ impl<M: Model> Device for Generated<M> {
         self.frame = 0;
         self.params.prepare(sample_rate);
         self.params.settle();
+        self.glide = 1.0 - (-(CONTROL as f64) / (sample_rate * crate::expr::SMOOTH_MS / 1000.0)).exp() as f32;
         self.model.prepare(sample_rate as f32, &self.params);
         self.model.reset();
+        self.bend_reset();
         self.model.control(&self.params);
     }
     fn tail(&self) -> Tail {
@@ -117,6 +169,7 @@ impl<M: Model> Device for Generated<M> {
             let phase = (self.frame % CONTROL as u64) as usize;
             if phase == 0 {
                 self.params.control(ctx.automation, i);
+                self.bend_step();
                 self.model.control(&self.params);
             }
             let run = (CONTROL - phase).min(cur.next_offset(ctx.events, n) - i).max(1).min(n - i);
@@ -135,6 +188,7 @@ impl<M: Model> Device for Generated<M> {
     fn reset(&mut self) {
         self.params.settle();
         self.model.reset();
+        self.bend_reset();
         self.model.control(&self.params);
     }
     fn param(&self, id: u32) -> f64 {

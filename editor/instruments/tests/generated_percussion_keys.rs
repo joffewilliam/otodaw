@@ -21,6 +21,10 @@ enum Act {
     Off(u8),
     Pedal(bool),
     AllOff,
+    /// Pitch bend, -1..1.
+    Bend(f32),
+    /// A note clip's bend in semitones.
+    ClipBend(f32),
 }
 
 /// Play a script of (seconds, action) on a device in blocks of `block` frames; left and right.
@@ -44,6 +48,8 @@ fn run(d: &mut dyn Device, script: &[(f64, Act)], seconds: f64, block: usize) ->
                     Act::Off(key) => Event::NoteOff { offset, key, channel: 0, id: key as u32 + 1, velocity: 0.0 },
                     Act::Pedal(down) => Event::Cc { offset, channel: 0, cc: engine::cc::SUSTAIN, value: if down { 1.0 } else { 0.0 } },
                     Act::AllOff => Event::AllNotesOff { offset },
+                    Act::Bend(value) => Event::PitchBend { offset, channel: 0, value },
+                    Act::ClipBend(semis) => Event::ClipBend { offset, channel: 0, semis },
                 });
             }
         }
@@ -137,6 +143,61 @@ fn cowbell_keys_are_a_semitone_apart() {
     for key in [48u8, 60, 67, 72] {
         let off = play(key);
         assert!(off.abs() <= 3.0, "cowbell key {key} is {off:.2} cents out");
+    }
+}
+
+/// The five instruments that follow pitch bend, each with a key and the pitch the key sounds.
+fn bending() -> Vec<(&'static str, u8, f64)> {
+    vec![("marimba", 60, key_hz(60.0)), ("xylophone", 79, key_hz(79.0)), ("vibraphone", 65, key_hz(65.0)), ("cowbell", 60, pk::kit::COWBELL_HZ as f64), ("drawbar organ", 60, key_hz(60.0))]
+}
+
+#[test]
+fn pitch_bend_and_clip_bends_move_the_pitch() {
+    for (name, key, hz) in bending() {
+        let heard = |script: &[(f64, Act)], from: f64, want: f64, range: Option<f64>| {
+            let mut d = pk::make(name).unwrap();
+            if name == "drawbar organ" {
+                set(d.as_mut(), "Rotary speaker", 0.0);
+            }
+            if let Some(r) = range {
+                set(d.as_mut(), "Bend range", r);
+            }
+            let x = mono(d.as_mut(), script, from + 0.4);
+            assert!(x.iter().all(|v| v.is_finite()), "{name}: a bad number");
+            cents(pitch_near(&x[at(from)..], SR, want), want)
+        };
+        let on = (0.01, Act::On(key, 0.8));
+        // the wheel right up: the bend range (2 semitones unless it is set)
+        let off = heard(&[(0.0, Act::Bend(1.0)), on], 0.06, hz * 2f64.powf(2.0 / 12.0), None);
+        assert!(off.abs() <= 3.0, "{name} bent up by the wheel is {off:.2} cents out");
+        let off = heard(&[(0.0, Act::Bend(-0.5)), on], 0.06, hz * 2f64.powf(-3.5 / 12.0), Some(7.0));
+        assert!(off.abs() <= 3.0, "{name} bent down with range 7 is {off:.2} cents out");
+        // a note clip's bend is in semitones whatever the range is
+        let off = heard(&[(0.0, Act::ClipBend(3.0)), on], 0.06, hz * 2f64.powf(3.0 / 12.0), Some(12.0));
+        assert!(off.abs() <= 3.0, "{name} with a clip bend of 3 semitones is {off:.2} cents out");
+        // a bend while the note rings moves it, and back at the centre it is in tune again
+        let off = heard(&[on, (0.1, Act::ClipBend(-2.0))], 0.15, hz * 2f64.powf(-2.0 / 12.0), None);
+        assert!(off.abs() <= 3.0, "{name} bent while ringing is {off:.2} cents out");
+        let off = heard(&[on, (0.05, Act::Bend(1.0)), (0.1, Act::Bend(0.0))], 0.15, hz, None);
+        assert!(off.abs() <= 3.0, "{name} back at the centre is {off:.2} cents out");
+    }
+}
+
+#[test]
+fn a_bend_makes_no_jump_in_the_sound() {
+    // the largest step between two frames is no larger with bends in the middle of a note
+    for (name, key, _) in bending() {
+        let play = |bend: bool| {
+            let mut d = pk::make(name).unwrap();
+            let mut script = vec![(0.0, Act::On(key, 0.8))];
+            if bend {
+                script.extend([(0.2, Act::Bend(1.0)), (0.3, Act::ClipBend(-5.0)), (0.4, Act::Bend(-1.0))]);
+            }
+            let x = mono(d.as_mut(), &script, 0.6);
+            x[at(0.15)..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max)
+        };
+        let (plain, bent) = (play(false), play(true));
+        assert!(bent <= plain * 1.6 + 1e-4, "{name}: largest step {bent} with bends, {plain} without");
     }
 }
 

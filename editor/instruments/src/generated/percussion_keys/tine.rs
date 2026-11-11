@@ -211,7 +211,7 @@ impl Model for Tine {
         self.tremolo_phase = 0.0;
     }
 
-    fn note_on(&mut self, key: u8, velocity: f32, id: u32, p: &Params) {
+    fn note_on(&mut self, key: u8, velocity: f32, _channel: u8, id: u32, p: &Params) {
         let sr = self.sr;
         let i = self.pick(key);
         let k = key as f32;

@@ -389,13 +389,15 @@ pub struct CowbellVoice {
     click: f32,
     click_decay: f32,
     click_filter: Svf,
+    /// Decay time of each mode as last set.
+    t60: [f32; COWBELL_MODES],
     pub active: bool,
     pub level: f32,
 }
 
 impl CowbellVoice {
     pub fn new() -> CowbellVoice {
-        CowbellVoice { bank: Bank::default(), click: 0.0, click_decay: 0.9, click_filter: Svf::default(), active: false, level: 0.0 }
+        CowbellVoice { bank: Bank::default(), click: 0.0, click_decay: 0.9, click_filter: Svf::default(), t60: [1.0; COWBELL_MODES], active: false, level: 0.0 }
     }
 
     /// `hz`: the main mode. `decay` scales the ring (a hand on the bell shortens it). `stick`:
@@ -408,6 +410,7 @@ impl CowbellVoice {
             let f = hz * m.0;
             // upper modes shorten faster than the low pair when the bell is damped
             let t = m.2 * decay.powf(if k < 2 { 1.0 } else { 0.6 });
+            self.t60[k] = t;
             self.bank.tune(k, f, t, sr);
             if f < 0.45 * sr {
                 let reach_gain = 1.0 / (1.0 + (f / reach) * (f / reach));
@@ -461,7 +464,17 @@ impl CowbellVoice {
     /// Stop within `seconds`.
     pub fn stop(&mut self, hz: f32, seconds: f32, sr: f32) {
         for (k, m) in COWBELL.iter().enumerate() {
-            self.bank.tune(k, hz * m.0, m.2.min(seconds), sr);
+            self.t60[k] = m.2.min(seconds);
+            self.bank.tune(k, hz * m.0, self.t60[k], sr);
+        }
+    }
+
+    /// Move the ringing bell to a main mode at `hz` (pitch bend); it goes on dying away as it was.
+    pub fn retune(&mut self, hz: f32, sr: f32) {
+        for (k, m) in COWBELL.iter().enumerate() {
+            // a mode that has energy stays under the top frequency when a bend raises it
+            let f = if hz * m.0 < 0.45 * sr { hz * m.0 } else { (hz * m.0).min(0.449 * sr) };
+            self.bank.tune(k, f, self.t60[k], sr);
         }
     }
 }
@@ -612,7 +625,7 @@ impl Model for Kit {
         self.wires_low.clear();
     }
 
-    fn note_on(&mut self, key: u8, velocity: f32, _id: u32, p: &Params) {
+    fn note_on(&mut self, key: u8, velocity: f32, _channel: u8, _id: u32, p: &Params) {
         let sr = self.sr;
         let stick = p.cur(p::STICK).clamp(0.0, 1.0);
         let power = velocity * velocity;
@@ -786,6 +799,9 @@ pub struct Cowbell {
     /// Noise for each voice.
     rng: Vec<Rng>,
     voices: Vec<(CowbellVoice, u8, u32, f32)>,
+    /// The channel of each voice's note, and the pitch offset of each channel in semitones.
+    channels: [u8; COWBELL_VOICES],
+    bend: [f32; 16],
     level: f32,
 }
 
@@ -795,7 +811,7 @@ fn cowbell_noise() -> Vec<Rng> {
 
 impl Cowbell {
     pub fn new() -> Cowbell {
-        Cowbell { sr: 48000.0, rng: cowbell_noise(), voices: (0..COWBELL_VOICES).map(|_| (CowbellVoice::new(), 0, 0, COWBELL_HZ)).collect(), level: 1.0 }
+        Cowbell { sr: 48000.0, rng: cowbell_noise(), voices: (0..COWBELL_VOICES).map(|_| (CowbellVoice::new(), 0, 0, COWBELL_HZ)).collect(), channels: [0; COWBELL_VOICES], bend: [0.0; 16], level: 1.0 }
     }
 }
 
@@ -831,7 +847,17 @@ impl Model for Cowbell {
         }
     }
 
-    fn note_on(&mut self, key: u8, velocity: f32, id: u32, p: &Params) {
+    fn bend(&mut self, semis: &[f32; 16], _p: &Params) {
+        let sr = self.sr;
+        for (v, c) in self.voices.iter_mut().zip(self.channels) {
+            if v.0.active && semis[c as usize] != self.bend[c as usize] {
+                v.0.retune(v.3 * (semis[c as usize] / 12.0).exp2(), sr);
+            }
+        }
+        self.bend = *semis;
+    }
+
+    fn note_on(&mut self, key: u8, velocity: f32, channel: u8, id: u32, p: &Params) {
         let sr = self.sr;
         let i = match self.voices.iter().position(|v| v.0.active && v.1 == key) {
             Some(i) => i,
@@ -855,15 +881,16 @@ impl Model for Cowbell {
         v.1 = key;
         v.2 = id;
         v.3 = hz;
-        v.0.hit(hz, p.cur(cowbell_p::DECAY), velocity, p.cur(cowbell_p::STICK).clamp(0.0, 1.0), sr);
+        self.channels[i] = channel & 15;
+        v.0.hit(hz * (self.bend[channel as usize & 15] / 12.0).exp2(), p.cur(cowbell_p::DECAY), velocity, p.cur(cowbell_p::STICK).clamp(0.0, 1.0), sr);
     }
 
     fn note_off(&mut self, id: u32, p: &Params) {
         if p.on(cowbell_p::MUTE) {
             let sr = self.sr;
-            for v in &mut self.voices {
+            for (v, c) in self.voices.iter_mut().zip(self.channels) {
                 if v.0.active && v.2 == id {
-                    v.0.stop(v.3, 0.06, sr);
+                    v.0.stop(v.3 * (self.bend[c as usize] / 12.0).exp2(), 0.06, sr);
                 }
             }
         }
