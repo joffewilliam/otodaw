@@ -132,12 +132,19 @@ pub mod inst {
     pub const VELOCITY: u32 = 5;
 }
 
+/// A kit's Velocity sensitivity before it is set.
+pub const KIT_VELOCITY: f64 = 0.8;
+
 /// An instrument file's values before any are set: its own volume, attack and release.
 pub fn file_values(d: &crate::instfile::Def) -> Vec<f64> {
     let mut v = preset_values(INSTRUMENT, "");
     v[inst::VOLUME as usize] = d.gain_db;
     v[inst::ATTACK as usize] = d.envelope.attack_ms;
     v[inst::RELEASE as usize] = d.envelope.release_ms;
+    if d.kind == crate::instfile::Kind::Kit {
+        // a hit's level follows its velocity a little less than a held note's
+        v[inst::VELOCITY as usize] = KIT_VELOCITY;
+    }
     v
 }
 

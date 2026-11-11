@@ -1,6 +1,6 @@
 //! Instrument files (docs/instrument_files.md): one folder per instrument with an
-//! `instrument.toml` and its audio. This module reads the definitions, finds the folders they
-//! live in and finds an instrument by its name. It reads no audio: the player
+//! `instrument.toml` and its audio. This module reads the definitions, and finds the folders
+//! they live in (`named.rs` finds one by its name). It reads no audio: the player
 //! (`instruments::Sampler::instrument`) gets its zones from `songrender::instfile`.
 //!
 //! In a song an instrument file is a built-in instrument with the id `builtin:inst:<id>`
@@ -389,22 +389,6 @@ fn plain(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// Letters changed, added or left out to get from `a` to `b`.
-fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for i in 1..=a.len() {
-        let mut prev = row[0];
-        row[0] = i;
-        for j in 1..=b.len() {
-            let cur = row[j];
-            row[j] = if a[i - 1] == b[j - 1] { prev } else { 1 + prev.min(row[j]).min(row[j - 1]) };
-            prev = cur;
-        }
-    }
-    row[b.len()]
-}
-
 impl Library {
     /// Read every instrument folder in `folders`. An instrument whose id or name an earlier one
     /// has is left out and named in `errors`.
@@ -440,60 +424,6 @@ impl Library {
         self.get(plugin_id.strip_prefix(ID_PREFIX)?)
     }
 
-    /// The instrument with this name or id, any case, or the only one whose name starts with it.
-    pub fn exact(&self, text: &str) -> Option<&Arc<Def>> {
-        let t = plain(text);
-        self.defs.iter().find(|d| plain(&d.name) == t || d.id == t)
-    }
-
-    /// Names close to `text`: they share a word, or a word is a letter or two off.
-    pub fn close(&self, text: &str) -> Vec<String> {
-        let t = plain(text);
-        let ws: Vec<&str> = t.split(' ').filter(|w| w.len() >= 2).collect();
-        let near = |d: &Def| {
-            let name = plain(&d.name);
-            if name.contains(&t) || distance(&name, &t) <= 2 {
-                return true;
-            }
-            let hit = name.split(' ').chain([d.family.as_str()]).any(|n| ws.iter().any(|w| n.starts_with(w) || w.starts_with(n) && n.len() >= 3 || (w.len() >= 4 && distance(n, w) <= 2)));
-            hit
-        };
-        self.defs.iter().filter(|d| near(d)).map(|d| format!("\"{}\"", d.name)).take(8).collect()
-    }
-
-    /// Find an instrument by the name a user typed. The error says what is close.
-    pub fn find(&self, text: &str) -> Result<&Arc<Def>, String> {
-        if let Some(d) = self.exact(text) {
-            return Ok(d);
-        }
-        let t = plain(text);
-        let starts: Vec<&Arc<Def>> = if t.is_empty() { vec![] } else { self.defs.iter().filter(|d| plain(&d.name).starts_with(&t)).collect() };
-        match starts.as_slice() {
-            [one] => Ok(one),
-            [] => {
-                let close = self.close(text);
-                Err(if close.is_empty() {
-                    format!("no instrument '{text}'; instruments <words> lists the ones that fit")
-                } else {
-                    format!("no instrument '{text}'; close: {}", close.join(", "))
-                })
-            }
-            many => Err(format!("'{text}' is the start of {} instruments: {}; give more of the name", many.len(), many.iter().take(8).map(|d| format!("\"{}\"", d.name)).collect::<Vec<_>>().join(", "))),
-        }
-    }
-
-    /// The family names, in name order, each with its instruments.
-    pub fn by_family(&self) -> Vec<(String, Vec<Arc<Def>>)> {
-        let mut out: Vec<(String, Vec<Arc<Def>>)> = vec![];
-        for d in &self.defs {
-            match out.iter_mut().find(|f| f.0 == d.family) {
-                Some(f) => f.1.push(d.clone()),
-                None => out.push((d.family.clone(), vec![d.clone()])),
-            }
-        }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
-    }
 }
 
 // ------------------------------------------------------------------ where the instruments live
@@ -589,11 +519,21 @@ pub fn library() -> Arc<Library> {
     if let Some(f) = chosen() {
         return library_of(&f);
     }
-    match crate::settings::load(None) {
-        Ok(s) => library_of(&folders(&s)),
-        // a settings file that doesn't read still leaves the instruments that come with the app
-        Err(_) => library_of(&[crate::paths::code_dir().join(FOLDER)]),
-    }
+    let mut own = OWN.lock().unwrap_or_else(|e| e.into_inner());
+    let f = match own.as_ref().filter(|o| o.1.elapsed() < LOOK_EVERY) {
+        Some(o) => o.0.clone(),
+        None => {
+            let f = match crate::settings::load(None) {
+                Ok(s) => folders(&s),
+                // a settings file that doesn't read still leaves the instruments that come with the app
+                Err(_) => vec![crate::paths::code_dir().join(FOLDER)],
+            };
+            *own = Some((f.clone(), std::time::Instant::now()));
+            f
+        }
+    };
+    drop(own);
+    library_of(&f)
 }
 
 #[cfg(test)]
@@ -703,31 +643,5 @@ rr = 2
         let gap = parse(&PIANO.replace("vel = [0, 63]", "vel = [20, 40]"), Path::new("x/grand_piano")).unwrap();
         assert_eq!(gap.zones_for(30, 0.01), [0]);
         assert_eq!(gap.zones_for(30, 0.45), [1, 2]);
-    }
-
-    fn lib(names: &[&str]) -> Library {
-        let mut l = Library::default();
-        for n in names {
-            let id = n.to_lowercase().replace(' ', "_");
-            let text = format!("name = \"{n}\"\nfamily = \"{}\"\nkind = \"pitched\"\nlicence = \"CC0-1.0\"\n[[zones]]\nfile = \"a.wav\"\nroot = 60\n", n.split(' ').next_back().unwrap());
-            l.defs.push(Arc::new(parse(&text, Path::new(&id)).unwrap()));
-        }
-        l
-    }
-
-    #[test]
-    fn an_instrument_is_found_by_name_by_start_and_close_names_are_offered() {
-        let l = lib(&["Grand piano", "Grand organ", "Electric piano", "Trombone"]);
-        assert_eq!(l.find("grand PIANO").unwrap().id, "grand_piano");
-        assert_eq!(l.find("  Grand   piano ").unwrap().id, "grand_piano");
-        assert_eq!(l.find("electric_piano").unwrap().name, "Electric piano");
-        assert_eq!(l.find("tromb").unwrap().id, "trombone");
-        assert_eq!(l.find("Grand p").unwrap().id, "grand_piano");
-        assert_eq!(l.find("grand").unwrap_err(), "'grand' is the start of 2 instruments: \"Grand piano\", \"Grand organ\"; give more of the name");
-        assert_eq!(l.find("piano").unwrap_err(), "no instrument 'piano'; close: \"Grand piano\", \"Electric piano\"");
-        assert_eq!(l.find("trombon e").unwrap_err(), "no instrument 'trombon e'; close: \"Trombone\"");
-        assert_eq!(l.find("grand pino").unwrap_err(), "no instrument 'grand pino'; close: \"Grand piano\", \"Grand organ\", \"Electric piano\"");
-        assert_eq!(l.find("zither").unwrap_err(), "no instrument 'zither'; instruments <words> lists the ones that fit");
-        assert!(l.find("").is_err());
     }
 }
