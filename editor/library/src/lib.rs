@@ -639,6 +639,9 @@ pub struct Scope {
     /// Include libraries marked `ai_ok = false`. `find` leaves them out so the agent doesn't pick
     /// them; the panel shows what the producer has, so its counts match its lists.
     pub restricted: bool,
+    /// Leave out the catalogue instruments (`instrument/<name>`). `find` does: `sample` can't
+    /// load one, and instruments are found with `instruments <words>`.
+    pub no_instruments: bool,
 }
 
 /// What a search found.
@@ -986,6 +989,9 @@ impl Library {
         // the records the filters leave, each with the text its name words are looked for in
         let mut base: Vec<(usize, String)> = vec![];
         for (index, rec) in self.records.iter().enumerate() {
+            if scope.no_instruments && rec.is_instrument() {
+                continue;
+            }
             if let Some(k) = &kind {
                 if &rec.kind != k {
                     continue;
@@ -1337,6 +1343,27 @@ mod tests {
         assert!(!ids_of(&lib, "tight clap").contains(&"p/old_bright_clap".to_string()));
     }
 
+    /// `find` (the command model's library, `model.rs`) leaves the catalogue instruments out:
+    /// `sample` can't load one. The sample browser's search still has them.
+    #[test]
+    fn find_leaves_the_catalogue_instruments_out() {
+        use music_model::py::PyVal;
+        use music_model::seams::Library as _;
+        let lib = Library::new(
+            vec![shot("p/fast", "kick", 500.0, 0.5, 0.3, 0.005, 0.1), Record { kind: "instrument".into(), ..rec("instrument/kick", "instrument", "kick") }, Record { kind: "instrument".into(), ..rec("instrument/organ", "instrument", "keys") }],
+            String::new(),
+        );
+        assert_eq!(ids_of(&lib, "kick"), ["p/fast", "instrument/kick"]);
+        let mut model = crate::model::ModelLibrary(lib);
+        let ids = |m: &mut crate::model::ModelLibrary, words: &str| -> (Vec<String>, usize) {
+            let q = m.parse_query(&args(words)).unwrap();
+            let f = m.search(&q).unwrap();
+            (f.rows.iter().map(|r| r.get("id").map(PyVal::str).unwrap_or_default()).collect(), f.total)
+        };
+        assert_eq!(ids(&mut model, "kick"), (vec!["p/fast".to_string()], 1));
+        assert_eq!(ids(&mut model, "organ"), (vec![], 0));
+    }
+
     #[test]
     fn attack_and_tail_filter_and_a_sample_without_the_measurement_is_left_out() {
         let lib = Library::new(
@@ -1548,9 +1575,9 @@ mod tests {
         let q = Query { ty: Some("kick".into()), ..Default::default() };
         let all = lib.find_in(&q, &Scope { restricted: true, ..Default::default() }).unwrap();
         assert_eq!(all.len(), 3);
-        let only_q = lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: true }).unwrap();
+        let only_q = lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: true, ..Default::default() }).unwrap();
         assert_eq!(only_q.len(), 1);
-        assert!(lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: false }).unwrap().is_empty());
+        assert!(lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: false, ..Default::default() }).unwrap().is_empty());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! reports live, and the choices the settings window makes. The editor reads the same file and the
 //! same defaults, and writes it from the settings window (`write_patch`).
 //!
-//! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `plugin_folders`,
+//! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `instrument_folders`, `plugin_folders`,
 //! `song_folders`, `reports`, `mcp_port`, `update_url`, `[preset_favourites]` (plugin id = list of preset names; `favourites`, `set_favourite`), and the tables `[audio]`, `[agent]` (with `[agent.claude]`
 //! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
 //! accept the same keys.
@@ -24,6 +24,9 @@ pub struct Settings {
     pub playback: Playback,
     /// More sample folders for the library (`sample_folders`).
     pub sample_folders: Vec<PathBuf>,
+    /// More folders of instrument files, beside the ones that come with the app
+    /// (`instrument_folders`; docs/instrument_files.md).
+    pub instrument_folders: Vec<PathBuf>,
     /// VST3 and CLAP folders the plugin scanner looks in, beside the standard ones (`plugin_folders`).
     pub plugin_folders: Vec<PathBuf>,
     /// Plugins the user blocked, by id (`vst3:<class id>`, `clap:<plugin id>`; `blocked_plugins`).
@@ -621,6 +624,7 @@ impl Settings {
             mcp_port,
             playback,
             sample_folders: folders(&d, "sample_folders", &base, &name)?,
+            instrument_folders: folders(&d, "instrument_folders", &base, &name)?,
             plugin_folders: folders(&d, "plugin_folders", &base, &name)?,
             blocked_plugins: blocked(&d, &name)?,
             audio: audio_of(&d, &name)?,
@@ -686,6 +690,7 @@ impl Settings {
             "reports": posix(&self.reports),
             "song_folders": list(&self.song_folders),
             "sample_folders": list(&self.sample_folders),
+            "instrument_folders": list(&self.instrument_folders),
             "plugin_folders": list(&self.plugin_folders),
             "blocked_plugins": self.blocked_plugins,
             "mcp_port": self.mcp_port,
@@ -730,7 +735,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
     for (k, v) in obj {
         match k.as_str() {
             "tools" | "projects" | "reports" => put(doc.as_table_mut(), k, one_path(k, v)?),
-            "sample_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
+            "sample_folders" | "instrument_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
             "blocked_plugins" => put(doc.as_table_mut(), k, id_list(k, v)?),
             "mcp_port" => put(
                 doc.as_table_mut(),

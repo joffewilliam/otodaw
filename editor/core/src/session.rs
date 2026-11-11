@@ -223,6 +223,7 @@ pub fn model_settings(settings: &Settings, settings_file: &Path) -> music_model:
         tools: PathBuf::new(),
         projects: PathBuf::new(),
         sample_folders: vec![],
+        instrument_folders: vec![],
         plugin_folders: vec![],
         song_folders: vec![],
         reports: PathBuf::new(),
@@ -235,6 +236,7 @@ pub fn model_settings(settings: &Settings, settings_file: &Path) -> music_model:
     m.song_folders = settings.song_folders.clone();
     m.reports = settings.reports.clone();
     m.code = settings.code.clone();
+    m.instrument_folders = settings.instrument_folders.clone();
     m
 }
 

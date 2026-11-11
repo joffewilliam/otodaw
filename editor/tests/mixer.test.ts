@@ -427,11 +427,12 @@ const instSong: SongFile = {
     m2: { name: "Sampler", id: "builtin:sampler", format: "builtin" },
     v1: { name: "Surge XT", id: "vst3:ABC", format: "vst3" },
     v2: { format: "clap" },
+    n1: { name: "Grand piano", id: "builtin:grand_piano", format: "builtin" },
   },
   tracks: [
     t("pad", { instrument: "s1" }), t("bass", { instrument: "s2" }), t("beat", { instrument: "d1" }), t("vox", { instrument: "m1" }),
     t("chop", { instrument: "m2" }), t("keys", { instrument: "v1" }), t("odd", { instrument: "v2" }), t("loop"),
-    t("stack", { layer: [{ track: "pad" }] }), t("bus", { kind: "group" }), t("verb", { kind: "return" }),
+    t("piano", { instrument: "n1" }), t("stack", { layer: [{ track: "pad" }] }), t("bus", { kind: "group" }), t("verb", { kind: "return" }),
   ],
 };
 
@@ -443,6 +444,9 @@ test("the instrument slot shows the instrument and its preset or sample", () => 
   assert.deepEqual(instSlot(instSong, "chop"), { kind: "sampler", name: "Sampler", detail: "" }, "no sample yet");
   assert.deepEqual(instSlot(instSong, "keys"), { kind: "plugin", name: "Surge XT", detail: "" });
   assert.deepEqual(instSlot(instSong, "odd"), { kind: "plugin", name: "v2", detail: "" }, "a plugin with no name shows its key");
+  const piano = instSlot(instSong, "piano")!;
+  assert.deepEqual(piano, { kind: "instrument", name: "Grand piano", detail: "" }, "an instrument by name");
+  assert.equal(slotAction(piano), "instrument panel");
 });
 
 test("a track that plays samples, a layer track, a group and a return have no slot", () => {

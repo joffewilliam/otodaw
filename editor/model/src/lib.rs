@@ -21,6 +21,8 @@ pub mod edit;
 pub mod export;
 pub mod fx;
 pub mod genres;
+pub mod instfile;
+pub mod named;
 pub mod git;
 pub mod layer;
 pub mod layout;

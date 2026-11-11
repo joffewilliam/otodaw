@@ -13,6 +13,11 @@ export const KINDS: { kind: Kind; label: string }[] = [
 ];
 export const PADS = 16;
 
+/** An instrument that loads by name; `id` is its song id without `builtin:` (`inst:grand_piano`). */
+export type Named = { name: string; id: string };
+/** The named instruments of one family (`named_instruments`), families and names in name order. */
+export type Family = { family: string; items: Named[] };
+
 export type Param = { id: number; name: string; unit: string; min: number; max: number; default: number; steps: number; group: string };
 export type Info = { params: Param[]; presets: string[]; values: number[] };
 
@@ -31,7 +36,8 @@ export type Current =
   | { kind: "samples" }
   | { kind: "layer" }
   | { kind: "plugin"; name: string; state: string }
-  | { kind: Kind; preset: string; samples: string[]; set: Map<number, number> };
+  | { kind: Kind; preset: string; samples: string[]; set: Map<number, number> }
+  | { kind: "instrument"; id: string; name: string; preset: string; samples: string[]; set: Map<number, number> };
 
 export function current(song: InstSong | null, track: string): Current {
   const t = song?.tracks.find((x) => x.name === track);
@@ -39,8 +45,38 @@ export function current(song: InstSong | null, track: string): Current {
   const p = t?.instrument ? song?.plugins?.[t.instrument] : undefined;
   if (!p) return { kind: "samples" };
   if (p.format !== "builtin") return { kind: "plugin", name: p.name ?? "", state: p.state ?? "" };
-  const kind = (p.id ?? "").replace(/^builtin:/, "") as Kind;
-  return { kind, preset: p.preset ?? "", samples: [...(p.samples ?? [])], set: new Map((p.params ?? []).map((q) => [q.id, q.value])) };
+  const id = (p.id ?? "").replace(/^builtin:/, "");
+  const rest = { preset: p.preset ?? "", samples: [...(p.samples ?? [])], set: new Map((p.params ?? []).map((q) => [q.id, q.value])) };
+  // an instrument with a name: every built-in id that is not one of the three kinds
+  if (!KINDS.some((k) => k.kind === id)) return { kind: "instrument", id, name: p.name ?? "", ...rest };
+  return { kind: id as Kind, ...rest };
+}
+
+/** What `builtin_instrument` is asked for: the kind word, or a named instrument's id. */
+export function infoKind(cur: Current): string {
+  return cur.kind === "instrument" ? cur.id : cur.kind;
+}
+
+/** A family as the list shows it: `piano` -> `Piano`. */
+export function familyLabel(family: string): string {
+  return family ? family[0].toUpperCase() + family.slice(1) : "Other";
+}
+
+/**
+ * The instrument list's groups: the families, and the track's own instrument first on its own when
+ * it is not among them (it is not installed), so the list still shows what the track has.
+ */
+export function nameGroups(families: Family[], cur: Current): { label: string; items: Named[] }[] {
+  const out = families.filter((f) => f.items.length).map((f) => ({ label: familyLabel(f.family), items: f.items }));
+  if (cur.kind === "instrument" && !families.some((f) => f.items.some((n) => n.id === cur.id))) {
+    out.unshift({ label: "Not installed", items: [{ name: cur.name || cur.id, id: cur.id }] });
+  }
+  return out;
+}
+
+/** Choose an instrument by its name. */
+export function nameLine(track: string, name: string): string {
+  return `track set ${word(track)} instrument="${name.replace(/"/g, '\\"')}"`;
 }
 
 /**
@@ -55,7 +91,7 @@ export function panelKey(song: InstSong | null, track: string): string {
   const smp = c.kind === "sampler" ? c.samples[0] ?? "" : "";
   const d = song?.samples;
   const slices = smp && d && !Array.isArray(d) ? ((d[smp] as { slices?: unknown } | undefined)?.slices ?? []) : [];
-  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", "state" in c ? c.state : "", sets, sampleNames(song), slices, links(song, track), arpOf(song, track), layerChoices(song, track)]);
+  return JSON.stringify([c.kind, "id" in c ? c.id : "", "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", "state" in c ? c.state : "", sets, sampleNames(song), slices, links(song, track), arpOf(song, track), layerChoices(song, track)]);
 }
 
 /** The song's sample names. */

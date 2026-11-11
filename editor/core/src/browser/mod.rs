@@ -60,7 +60,7 @@ pub fn search(lib: &Library, text: &str, scope: Option<&str>, song_key: Option<&
             None => args.push(w.to_string()),
         }
     }
-    let scope = Scope { id_prefix: scope.filter(|s| !s.is_empty()).map(String::from), restricted: true };
+    let scope = Scope { id_prefix: scope.filter(|s| !s.is_empty()).map(String::from), restricted: true, ..Default::default() };
     let mut r = find_command_in(lib, &args, song_key, 0, &scope)?;
     // The `find` command leaves out a word that fits no sample and says so. The list has no place
     // to say it, so here a word that fits nothing finds nothing.

@@ -49,6 +49,7 @@ fn run(rig: &Rig, line: &str) -> Vec<String> {
         tools: rig.dir.join("tools"),
         projects: rig.dir.join("projects"),
         sample_folders: vec![],
+        instrument_folders: vec![],
         plugin_folders: vec![],
         song_folders: vec![rig.dir.clone()],
         reports: rig.dir.join("reports"),

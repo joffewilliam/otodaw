@@ -1,6 +1,8 @@
-//! `instruments <the sound the part needs> [page=N]`: what on this computer can play a part. It lists installed
-//! plugins and their presets, sampled instruments and the built-in instruments, and only what the
-//! `Plugins` seam reports, so it works with whatever each user has installed.
+//! `instruments <the sound the part needs> [page=N]`: what on this computer can play a part. It lists the
+//! instruments that load by name (`named.rs`: the instrument files and the generated instruments),
+//! installed plugins and their presets, sampled instruments and the other built-in instruments.
+//! Plugins and their sounds are what the `Plugins` seam reports, so it works with whatever each
+//! user has installed.
 //!
 //! A search reads two things:
 //! - Words that name an instrument (`lead`, `electric piano`) are looked for in the names. The
@@ -17,6 +19,7 @@ use crate::seams::{PluginDesc, SampledDesc, SoundFacts};
 use crate::spread;
 
 /// Rows of one page.
+const PAGE_NAMED: usize = 10;
 const PAGE_PLUGINS: usize = 10;
 const PAGE_SAMPLED: usize = 8;
 const PAGE_BUILT_IN: usize = 3;
@@ -654,6 +657,25 @@ fn sampled_row(d: &SampledDesc) -> Row {
     Row::new(text, Some((d.plugin_id.clone(), Some(d.name.clone()))), words(&d.name), words(&d.about), group_of(&d.plugin, &d.name))
 }
 
+/// A row for every instrument that loads by name. Its family and search words count as part of
+/// its name; its sound is tested through the `Plugins` seam under its plugin id.
+fn named_rows(s: &Session) -> Vec<Row> {
+    crate::named::list_in(&s.env.settings)
+        .items
+        .iter()
+        .map(|n| {
+            let cmd = n.load_command("<track>");
+            let text = if n.kit { format!("{}, keys {}: {cmd}", n.name, n.keys) } else { cmd };
+            let mut more = words(&n.family);
+            more.extend(n.words.iter().flat_map(|w| words(w)));
+            if n.kit {
+                more.extend(words("drum kit drums percussion"));
+            }
+            Row::new(text, Some((n.plugin_id.clone(), None)), words(&n.name), more, n.family.clone())
+        })
+        .collect()
+}
+
 fn built_in_rows() -> Vec<Row> {
     let mut rows: Vec<Row> = crate::builtin::presets("synth")
         .into_iter()
@@ -699,10 +721,11 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     // a plugin with no preset list and no fitting name is still listed, with its default sound
     let mut sampled: Vec<Row> = s.plugins.borrow_mut().sampled().unwrap_or_default().iter().map(sampled_row).collect();
     let mut built_in = built_in_rows();
-    for r in plugins.iter_mut().chain(sampled.iter_mut()).chain(built_in.iter_mut()) {
+    let mut by_name = named_rows(s);
+    for r in plugins.iter_mut().chain(sampled.iter_mut()).chain(built_in.iter_mut()).chain(by_name.iter_mut()) {
         r.read_name(&want);
     }
-    let named = plugins.iter().chain(&sampled).chain(&built_in).any(|r| r.hit.iter().any(|h| *h));
+    let named = plugins.iter().chain(&sampled).chain(&built_in).chain(&by_name).any(|r| r.hit.iter().any(|h| *h));
     let (mut defaults, with_presets): (Vec<Row>, Vec<Row>) = plugins.into_iter().partition(|r| matches!(&r.test, Some((_, None))));
     let mut fitting_defaults = vec![];
     if want.names_a_kind() || named {
@@ -719,10 +742,13 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let sampled = with_facts(s, &want, fit_by_name(sampled, &want, named));
     let defaults = with_facts(s, &want, defaults);
     let built_in = fit_by_name(built_in, &want, named);
-    let untested = plugins.untested + sampled.untested + defaults.untested;
-    let (plugins, sampled, built_in) = (in_order(plugins.rows, &want), in_order(sampled.rows, &want), in_order(built_in, &want));
+    let by_name = with_facts(s, &want, fit_by_name(by_name, &want, named));
+    let untested = plugins.untested + sampled.untested + defaults.untested + by_name.untested;
+    let (plugins, sampled, built_in, by_name) = (in_order(plugins.rows, &want), in_order(sampled.rows, &want), in_order(built_in, &want), in_order(by_name.rows, &want));
 
-    let mut out = section("Plugins", "", &plugins, want.page, PAGE_PLUGINS);
+    // the instruments that come with the app first: they play on every computer
+    let mut out = if by_name.is_empty() && crate::named::list_in(&s.env.settings).items.is_empty() { vec![] } else { section("Instruments", "", &by_name, want.page, PAGE_NAMED) };
+    out.extend(section("Plugins", "", &plugins, want.page, PAGE_PLUGINS));
     if want.page == 1 && !defaults.rows.is_empty() {
         out.push("Other plugins, their default sound only:".into());
         out.extend(defaults.rows.iter().map(line));
@@ -733,19 +759,23 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         .terms
         .iter()
         .enumerate()
-        .filter(|(i, _)| !plugins.iter().chain(&sampled).chain(&built_in).any(|r| r.hit[*i]))
+        .filter(|(i, _)| !plugins.iter().chain(&sampled).chain(&built_in).chain(&by_name).any(|r| r.hit[*i]))
         .map(|(_, t)| t.text.as_str())
         .collect();
     if !unused.is_empty() {
         out.push(format!("No name and no measurement matched: {}. Say it another way.", unused.join(", ")));
     }
-    let more = plugins.len() > want.page * PAGE_PLUGINS || sampled.len() > want.page * PAGE_SAMPLED || built_in.len() > want.page * PAGE_BUILT_IN;
+    let more = by_name.len() > want.page * PAGE_NAMED || plugins.len() > want.page * PAGE_PLUGINS || sampled.len() > want.page * PAGE_SAMPLED || built_in.len() > want.page * PAGE_BUILT_IN;
     if more {
         let asked: Vec<String> = a.iter().filter(|x| !x.starts_with("page=")).cloned().collect();
         out.push(format!("Next rows: instruments {} page={}", super::join_tokens(&asked), want.page + 1));
     }
     if untested > 0 {
         out.push(format!("{untested} sounds aren't tested yet. Run the same search again for more."));
+    }
+    if want.page == 1 {
+        // an instrument folder that doesn't pass its checks is not in the lists: say why
+        out.extend(crate::instfile::library_in(&s.env.settings).errors.iter().map(|e| format!("Instrument not loaded: {e}")));
     }
     Ok(out)
 }

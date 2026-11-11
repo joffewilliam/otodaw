@@ -1,6 +1,6 @@
 // The instrument panel of a rack row (docs/editor.md, "Channel rack"): choose what the track plays
-// (samples, the synth, the drum sampler or the sampler), its preset, sample or pads, and its
-// values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
+// (samples, the synth, the drum sampler, the sampler or an instrument by name), its preset, sample
+// or pads, and its values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
 // instrument_model.ts.
 import { invoke } from "@tauri-apps/api/core";
 import { showOnTop } from "../popup";
@@ -13,15 +13,15 @@ import { sliceEditor } from "./slices";
 import type { SliceSetting } from "./slices_model";
 import {
   ARP_MODES, ARP_RATES, KINDS, PADS, arpLine, arpOf, arpOffLine, instrumentLane, chooseLine, current, fromPos, groups, layerAddLine, layerChoices,
-  layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, padLine, panelKey, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
-  valueOf, type Info, type InstSong, type Kind,
+  layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, infoKind, nameGroups, nameLine, padLine, panelKey, presetLine, sampleLine, sampleNames,
+  show, toPos, valueLine, valueOf, type Family, type Info, type InstSong, type Kind,
 } from "./instrument_model";
 
 type Edit = (lines: string[]) => Promise<boolean>;
 
 const infoCache = new Map<string, Info>();
 
-async function info(kind: Kind, preset: string): Promise<Info> {
+async function info(kind: string, preset: string): Promise<Info> {
   const k = `${kind}|${preset}`;
   let i = infoCache.get(k);
   if (!i) {
@@ -231,6 +231,36 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     });
     kinds.append(lb);
     box.append(kinds);
+    // the instruments that load by name, by family
+    const families = await invoke<Family[]>("named_instruments").catch(() => [] as Family[]);
+    if (!open || open.box !== box) return;
+    const named = nameGroups(families, cur);
+    if (named.length) {
+      const here = cur.kind === "instrument" && !showLayer ? cur.id : "";
+      const s = el("select", `in-select in-named${here ? " on" : ""}`);
+      const none = el("option", "", "Instrument");
+      none.value = "";
+      s.append(none);
+      for (const g of named) {
+        const og = el("optgroup");
+        og.label = g.label;
+        for (const n of g.items) {
+          const o = el("option", "", n.name);
+          o.value = n.name;
+          if (n.id === here) o.selected = true;
+          og.append(o);
+        }
+        s.append(og);
+      }
+      s.addEventListener("change", () => {
+        if (!s.value) return void fill();
+        if (open) open.layer = false;
+        void run([...(layered ? [layerOffLine(track)] : []), nameLine(track, s.value)]);
+      });
+      const row = el("div", "in-head");
+      row.append(s);
+      box.append(row);
+    }
     if (showLayer) {
       box.append(layerSection(song, track, run));
       return;
@@ -244,7 +274,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
       return;
     }
     box.append(arpSection(song, track, run));
-    const i = await info(cur.kind, cur.preset);
+    const i = await info(infoKind(cur), cur.preset);
     const names = sampleNames(song);
     const head = el("div", "in-head");
     if (cur.kind === "synth") {
@@ -259,7 +289,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     } else if (cur.kind === "sampler") {
       head.append(el("span", "in-label", "Sample"), select(names, cur.samples[0] ?? "", "None", (v) => void run([sampleLine(track, v)])));
     }
-    box.append(head);
+    if (head.childElementCount) box.append(head);
     // the sampler's slices: a whole sample (not one slice of it)
     const smp = cur.kind === "sampler" ? cur.samples[0] ?? "" : "";
     if (smp && !smp.includes(".")) {
@@ -283,12 +313,14 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     // the values of one group at a time
     const gs = groups(i);
     if (!open.group || !gs.includes(open.group)) open.group = gs[0];
-    const tabs = el("div", "in-groups");
-    tabs.append(select(gs, open.group, null, (v) => {
-      if (open) open.group = v;
-      void fill();
-    }));
-    box.append(tabs);
+    if (gs.length > 1) {
+      const tabs = el("div", "in-groups");
+      tabs.append(select(gs, open.group, null, (v) => {
+        if (open) open.group = v;
+        void fill();
+      }));
+      box.append(tabs);
+    }
     const list = el("div", "in-params");
     for (const p of i.params.filter((q) => q.group === open!.group)) {
       const row = el("div", "in-row");

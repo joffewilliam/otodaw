@@ -844,11 +844,13 @@ How it works:
   `sample` payload and adds the row on `browser-drop`.
 - Rows play audio clips only. Note clips stay in the piano roll.
 - **Instrument** in a row's menu opens the instrument panel (`instrument.ts`, logic in
-  `instrument_model.ts`): Samples, Synth, Drums or Sampler for the row's track, then the
+  `instrument_model.ts`): Samples, Synth, Drums or Sampler for the row's track, or an instrument
+  by name from the **Instrument** list under them (the instruments of `docs/instrument_files.md`,
+  grouped by family; the list is left out when there are none), then the
   synth's preset, the sampler's sample or the 16 drum pads, and a slider per value of one group
   at a time. A slider sends `fx <track> set instrument <param>=<value>` on release; a double
   click sends `=default`. Each change is one undo step. The panel reads the parameters from the
-  `builtin_instrument` command (`src-tauri/src/main.rs`).
+  `builtin_instrument` command and the names from `named_instruments` (`src-tauri/src/main.rs`).
 - For the synth, **Open synth** in the panel's preset row opens the track's synth window and
   closes the panel. The sliders stay as the short view. The mixer's instrument slot opens the
   same window.

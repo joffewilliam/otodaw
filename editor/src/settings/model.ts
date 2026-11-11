@@ -24,6 +24,7 @@ export type Settings = {
   reports: string;
   song_folders: string[];
   sample_folders: string[];
+  instrument_folders: string[];
   plugin_folders: string[];
   blocked_plugins: string[];
   mcp_port: number;

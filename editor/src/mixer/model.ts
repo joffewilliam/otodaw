@@ -71,7 +71,7 @@ export type Strip = {
 
 /** What a strip's instrument slot shows: the instrument's name and, under `detail`, the synth's
  *  preset or the sampler's sample. */
-export type InstSlot = { kind: "synth" | "drums" | "sampler" | "plugin"; name: string; detail: string };
+export type InstSlot = { kind: "synth" | "drums" | "sampler" | "plugin" | "instrument"; name: string; detail: string };
 
 /** The instrument slot of `track`, or null when the track plays samples or is a layer of other
  *  tracks (it has no instrument of its own). */
@@ -82,6 +82,8 @@ export function instSlot(song: SongFile | null, track: string): InstSlot | null 
     const key = song?.tracks.find((x) => x.name === track)?.instrument ?? "";
     return { kind: "plugin", name: c.name || key, detail: "" };
   }
+  // an instrument by name (docs/instrument_files.md)
+  if (c.kind === "instrument") return { kind: "instrument", name: c.name || c.id, detail: "" };
   const k = KINDS.find((x) => x.kind === c.kind);
   if (!k) return null;
   const detail = c.kind === "synth" ? c.preset || "Default" : c.kind === "sampler" ? c.samples[0] ?? "" : "";

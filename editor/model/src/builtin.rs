@@ -1,8 +1,9 @@
 //! The built-in instruments as the song sees them (docs/instruments.md, "In songs"): a
 //! `[plugins.<key>]` table with `format = "builtin"` and `id = "builtin:synth"`,
-//! `"builtin:drums"` or `"builtin:sampler"`. Their parameters, ranges and presets come from the
-//! instruments themselves (`editor/instruments`), so the song checks and the commands can't drift
-//! from what plays.
+//! `"builtin:drums"` or `"builtin:sampler"`, or `"builtin:inst:<id>"` for an instrument file
+//! (`instfile.rs`, docs/instrument_files.md; its kind word here is `instrument`). Their
+//! parameters, ranges and presets come from the instruments themselves (`editor/instruments`),
+//! so the song checks and the commands can't drift from what plays.
 
 use crate::seams::PluginParamDesc;
 use crate::song::PluginInst;
@@ -16,9 +17,18 @@ pub const KINDS: [(&str, &str, &str); 3] = [("synth", "builtin:synth", "Synth"),
 /// Drum pads.
 pub const PADS: usize = 16;
 
-/// The command word of a built-in id (`builtin:synth` -> `synth`), or None.
+/// The kind word of every instrument file (`builtin:inst:<id>`).
+pub const INSTRUMENT: &str = "instrument";
+
+/// The instrument file's id in a built-in id (`builtin:inst:grand_piano` -> `grand_piano`).
+pub fn file_id(id: &str) -> Option<&str> {
+    id.strip_prefix(crate::instfile::ID_PREFIX).filter(|x| !x.is_empty())
+}
+
+/// The command word of a built-in id (`builtin:synth` -> `synth`; an instrument file ->
+/// `instrument`), or None.
 pub fn kind_of(id: &str) -> Option<&'static str> {
-    KINDS.iter().find(|k| k.1 == id).map(|k| k.0)
+    KINDS.iter().find(|k| k.1 == id).map(|k| k.0).or_else(|| file_id(id).map(|_| INSTRUMENT))
 }
 
 /// The kind for a command word (any case).
@@ -31,6 +41,7 @@ fn make(kind: &str) -> Box<dyn Device> {
     match kind {
         "synth" => Box::new(instruments::Synth::new()),
         "drums" => Box::new(instruments::Drums::new()),
+        INSTRUMENT => Box::new(instruments::Sampler::instrument()),
         _ => Box::new(instruments::Sampler::new()),
     }
 }
@@ -119,10 +130,53 @@ pub fn preset_values(kind: &str, preset: &str) -> Vec<f64> {
         .clone()
 }
 
+/// An instrument file's parameter ids (`instruments::sampler::INSTRUMENT_PARAMS`).
+pub mod inst {
+    pub const VOLUME: u32 = 0;
+    pub const ATTACK: u32 = 1;
+    pub const RELEASE: u32 = 2;
+    pub const CUTOFF: u32 = 3;
+    pub const TUNE: u32 = 4;
+    pub const VELOCITY: u32 = 5;
+}
+
+/// A kit's Velocity sensitivity before it is set.
+pub const KIT_VELOCITY: f64 = 0.8;
+
+/// An instrument file's values before any are set: its own volume, attack and release.
+pub fn file_values(d: &crate::instfile::Def) -> Vec<f64> {
+    let mut v = preset_values(INSTRUMENT, "");
+    v[inst::VOLUME as usize] = d.gain_db;
+    v[inst::ATTACK as usize] = d.envelope.attack_ms;
+    v[inst::RELEASE as usize] = d.envelope.release_ms;
+    if d.kind == crate::instfile::Kind::Kit {
+        // a hit's level follows its velocity a little less than a held note's
+        v[inst::VELOCITY as usize] = KIT_VELOCITY;
+    }
+    v
+}
+
+/// Every parameter's value on `p` before any are set, by id: its preset's values, or, for an
+/// instrument file, the file's own (the plain defaults when it isn't installed).
+pub fn base_values(p: &PluginInst) -> Vec<f64> {
+    base_values_of(&p.id, &p.preset)
+}
+
+/// `base_values` for a built-in id (`builtin:synth`, `builtin:inst:<id>`) and a preset name.
+pub fn base_values_of(id: &str, preset: &str) -> Vec<f64> {
+    match file_id(id) {
+        Some(f) => match crate::instfile::library().get(f) {
+            Some(d) => file_values(d),
+            None => preset_values(INSTRUMENT, ""),
+        },
+        None => preset_values(kind_of(id).unwrap_or("synth"), preset),
+    }
+}
+
 /// The value of every parameter of `p`: its preset's values, then the values set on it.
 pub fn values(p: &PluginInst) -> Vec<(u32, f64)> {
     let kind = kind_of(&p.id).unwrap_or("synth");
-    let base = preset_values(kind, &p.preset);
+    let base = base_values(p);
     params(kind)
         .iter()
         .map(|q| {
@@ -135,23 +189,24 @@ pub fn values(p: &PluginInst) -> Vec<(u32, f64)> {
 /// The song checks of a built-in table (the plugin checks that apply to every format ran first).
 pub fn check(p: &PluginInst) -> Result<(), String> {
     let Some(kind) = kind_of(&p.id) else {
-        return Err(format!("id '{}': a built-in instrument is {}", p.id, KINDS.iter().map(|k| k.1).collect::<Vec<_>>().join(", ")));
+        return Err(format!("id '{}': a built-in instrument is {} or {}<instrument id>", p.id, KINDS.iter().map(|k| k.1).collect::<Vec<_>>().join(", "), crate::instfile::ID_PREFIX));
     };
     if !p.vendor.is_empty() || !p.version.is_empty() || !p.state.is_empty() {
         return Err("a built-in instrument has no vendor, version or state; its values are in params".into());
     }
     if !p.preset.is_empty() && !presets(kind).contains(&p.preset.as_str()) {
         let ps = presets(kind);
-        return Err(if ps.is_empty() { format!("preset '{}': the {kind} has no presets", p.preset) } else { format!("preset '{}': use one of {}", p.preset, ps.join(", ")) });
+        return Err(if ps.is_empty() { format!("preset '{}': {} has no presets", p.preset, the(kind)) } else { format!("preset '{}': use one of {}", p.preset, ps.join(", ")) });
     }
     let most = match kind {
-        "synth" => 0,
+        "synth" | INSTRUMENT => 0,
         "sampler" => 1,
         _ => PADS,
     };
     if p.samples.len() > most {
         return Err(match kind {
             "synth" => "samples: the synth plays no samples".to_string(),
+            INSTRUMENT => "samples: an instrument file has its own samples".to_string(),
             "sampler" => "samples: the sampler plays one sample".to_string(),
             _ => format!("samples: the drum sampler has {PADS} pads"),
         });
@@ -159,11 +214,20 @@ pub fn check(p: &PluginInst) -> Result<(), String> {
     let ps = params(kind);
     for q in &p.params {
         let Some(d) = ps.iter().find(|d| d.id == q.id) else {
-            return Err(format!("params: the {kind} has no parameter {}", q.id));
+            return Err(format!("params: {} has no parameter {}", the(kind), q.id));
         };
         if q.value.v < d.min || q.value.v > d.max {
             return Err(format!("params id {} ({}): {} is outside {}..{}", q.id, d.name, crate::py::g(q.value.v), crate::py::g(d.min), crate::py::g(d.max)));
         }
     }
     Ok(())
+}
+
+/// `the synth`, `the sampler`, `an instrument file`.
+fn the(kind: &str) -> String {
+    if kind == INSTRUMENT {
+        "an instrument file".to_string()
+    } else {
+        format!("the {kind}")
+    }
 }
