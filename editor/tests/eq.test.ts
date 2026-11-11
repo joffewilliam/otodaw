@@ -95,7 +95,8 @@ test("a cut is -3 dB at its frequency and falls by its slope", () => {
     const lc = band({ mode: "lowcut", freq: 200, slope });
     const hc = band({ mode: "highcut", freq: 4000, slope });
     assert.ok(Math.abs(bandDb(lc, 200) + 3.01) < 0.05, `low cut ${slope}`);
-    assert.ok(Math.abs(bandDb(hc, 4000) + 3.01) < 0.05, `high cut ${slope}`);
+    // the matched high cut is fitted above its frequency, so each section is up to 0.04 dB off here
+    assert.ok(Math.abs(bandDb(hc, 4000) + 3.01) < 0.15, `high cut ${slope}`);
     // an octave and two octaves below a low cut: about slope and 2 * slope dB down
     const one = bandDb(lc, 100);
     const two = bandDb(lc, 50);
@@ -119,7 +120,8 @@ test("bands add up in dB and a band half on is half way in the response", () => 
   const full = band({ mode: "bell", freq: 1000, gain: -12, q: 1, on: 1 });
   // the engine blends the band's output with its input: at the centre 1 + 0.5 * (0.2512 - 1)
   const want = 20 * Math.log10(1 + 0.5 * (10 ** (-12 / 20) - 1));
-  assert.ok(Math.abs(bandDb(half, 1000) - want) < 1e-6);
+  // (the matched bell's phase at its centre is not exactly 0, so the blend is not exactly this)
+  assert.ok(Math.abs(bandDb(half, 1000) - want) < 1e-4);
   assert.ok(bandDb(half, 1000) > bandDb(full, 1000));
 });
 

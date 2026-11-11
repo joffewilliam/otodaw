@@ -106,7 +106,14 @@ pub fn preset_values(kind: &str, preset: &str) -> Vec<f64> {
                 },
                 _ => make(kind),
             };
-            d.params().iter().map(|q| d.param(q.id)).collect()
+            // by id, not by place in the list: retired parameters are left out of the list, so
+            // the ids after one are not their places
+            let ps = d.params();
+            let mut v = vec![0.0; ps.iter().map(|q| q.id as usize + 1).max().unwrap_or(0)];
+            for q in &ps {
+                v[q.id as usize] = d.param(q.id);
+            }
+            v
         })
         .clone()
 }
