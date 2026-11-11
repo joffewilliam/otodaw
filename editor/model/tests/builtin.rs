@@ -182,7 +182,7 @@ fn synth_with_a_preset() {
     e.fails("track set bus instrument=synth", "'bus' is a group track");
     e.fails("track set beat preset=Pad", "goes with instrument=synth");
     e.fails("track set lead instrument=synth format=vst3", "format= goes with instrument=plugin");
-    e.fails("track set lead instrument=organ", "instrument=synth, drums or sampler, or instrument=none");
+    e.fails("track set lead instrument=organ", "no instrument 'organ'; instruments <words> lists the ones that fit (other kinds: instrument=synth, drums, sampler, plugin:");
 
     // instrument=none: the note clips need their samples back first; the lanes go with it
     e.fails("track set lead instrument=none", "have no sample");
