@@ -183,6 +183,16 @@ pub enum Load<'a> {
 }
 
 static HOLD: AtomicBool = AtomicBool::new(false);
+/// The instruments that read their audio in the background.
+static LIVE: Mutex<Vec<Weak<Zones>>> = Mutex::new(Vec::new());
+
+/// Zones a note has asked for that live play has not read yet, over every playing instrument.
+/// 0: every note plays.
+pub fn waiting() -> usize {
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    live.retain(|z| z.strong_count() > 0);
+    live.iter().filter_map(|z| z.upgrade()).map(|z| (0..z.len()).filter(|&i| z.laters[i].wanted() && !z.laters[i].ready() && !z.failed[i].load(Ordering::Relaxed)).count()).sum()
+}
 static LIVE_BYTES: AtomicU64 = AtomicU64::new(0);
 static PROBLEMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -295,6 +305,7 @@ pub fn device(def: &Arc<Def>, load: Load<'_>) -> (Sampler, Arc<Zones>, Vec<Strin
         }
         Load::Background(notes) => {
             zones.want(notes);
+            LIVE.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&zones));
             let z = zones.clone();
             if let Err(e) = std::thread::Builder::new().name(format!("instrument {}", def.id)).spawn(move || load_in_background(z)) {
                 problems.push(format!("{}: its audio can't be read in the background: {e}", def.name));
