@@ -5,7 +5,8 @@
 //! knee (the Python `comp` formula); the gain reduction in dB moves with an attack when it grows
 //! and a release when it falls (one-pole, the time is the time constant: 63% of the way).
 //! An optional look-ahead delays the audio so the gain reduction is ready before the peak; it
-//! costs that much latency.
+//! costs that much latency. A change of look-ahead moves from the old delay to the new one over
+//! 8 ms (a cross-fade of the two), so it does not click. The gate does the same.
 //!
 //! The peak detector is the Python one: the peak of 32 frames (Python reads the peak of each
 //! 32-frame block), held for those 32 frames, in a window that ends 16 frames before the newest
@@ -16,7 +17,7 @@
 //! about 1 dB lower than Python, which made a 10:1 setting +0.84 dB louder.
 
 use crate::biquad::{rbj, Coef, Kind, State};
-use crate::common::{a2db, db2a, flush, one_pole_coef, Bank, Core, Fx, PDef, Ring};
+use crate::common::{a2db, db2a, flush, one_pole_coef, Bank, Core, Fx, PDef, Ring, TapFade};
 use engine::device::{ProcessCtx, Tail};
 
 // ---------------------------------------------------------------------------------- compressor
@@ -48,6 +49,9 @@ static COMP_DEFS: [PDef; 10] = [
     PDef::new("lookahead", "ms", 0.0, 10.0, 1.0).stepped(11),
     PDef::new("sc_hp", "Hz", 20.0, 1000.0, 20.0).log(),
 ];
+
+/// A change of look-ahead takes this long, ms.
+const LOOKAHEAD_SWITCH_MS: f64 = 8.0;
 
 /// Frames in the peak window (the block of the Python compressor)
 const PK_LEN: usize = 32;
@@ -83,6 +87,10 @@ pub struct CompCore {
     hp: Coef,
     hp_on: bool,
     hp_st: [State; 2],
+    /// The audio delay (the look-ahead) and its cross-fade on a change.
+    tap: TapFade,
+    tap_set: bool,
+    fade_len: u32,
 }
 
 impl Core for CompCore {
@@ -107,6 +115,9 @@ impl Core for CompCore {
             hp: Coef::THRU,
             hp_on: false,
             hp_st: [State::default(); 2],
+            tap: TapFade::default(),
+            tap_set: false,
+            fade_len: 384,
         }
     }
     fn prepare(&mut self, sr: f64, _max_block: usize, _bank: &Bank) {
@@ -115,6 +126,8 @@ impl Core for CompCore {
         self.dl = Ring::new(n);
         self.dr = Ring::new(n);
         self.rms_c = one_pole_coef(10.0, sr);
+        self.fade_len = ((LOOKAHEAD_SWITCH_MS * 0.001 * sr).round() as u32).max(1);
+        self.tap_set = false;
     }
     fn latency(&self, bank: &Bank) -> u32 {
         (bank.target(comp::LOOKAHEAD) * 0.001 * self.sr).round() as u32
@@ -130,6 +143,7 @@ impl Core for CompCore {
         self.kpk.clear();
         self.fresh = 0;
         self.hp_st = [State::default(); 2];
+        self.tap_set = false;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let mut blk = bank.block(ctx.events, ctx.automation);
@@ -189,10 +203,16 @@ impl Core for CompCore {
             }
             self.gr_db = flush(self.gr_db);
             let g = db2a(self.gr_db + bank.get(comp::MAKEUP));
-            // the audio, delayed by the look-ahead
+            // the audio, delayed by the look-ahead (cross-faded to a new look-ahead)
+            if !self.tap_set {
+                self.tap.snap(la);
+                self.tap_set = true;
+            }
+            self.tap.want(la, self.fade_len);
+            let tw = self.tap.step();
             self.dl.push(xl);
             self.dr.push(xr);
-            let (dl, dr) = (self.dl.tap(la), self.dr.tap(la));
+            let (dl, dr) = (self.tap.read(&self.dl, tw), self.tap.read(&self.dr, tw));
             let mix = bank.get(comp::MIX);
             if mix >= 1.0 {
                 ol[i] = dl * g;
@@ -245,6 +265,9 @@ pub struct GateCore {
     hp: Coef,
     hp_on: bool,
     hp_st: [State; 2],
+    tap: TapFade,
+    tap_set: bool,
+    fade_len: u32,
 }
 
 impl Core for GateCore {
@@ -269,6 +292,9 @@ impl Core for GateCore {
             hp: Coef::THRU,
             hp_on: false,
             hp_st: [State::default(); 2],
+            tap: TapFade::default(),
+            tap_set: false,
+            fade_len: 384,
         }
     }
     fn prepare(&mut self, sr: f64, _max_block: usize, _bank: &Bank) {
@@ -276,6 +302,8 @@ impl Core for GateCore {
         let n = (sr * 0.011) as usize + 8;
         self.dl = Ring::new(n);
         self.dr = Ring::new(n);
+        self.fade_len = ((LOOKAHEAD_SWITCH_MS * 0.001 * sr).round() as u32).max(1);
+        self.tap_set = false;
         // the level follower: instant attack, 1 ms release, so a low tone doesn't chatter
         self.env_r = (-1.0 / (sr * 0.001)).exp() as f32;
     }
@@ -293,6 +321,7 @@ impl Core for GateCore {
         self.hold_left = 0;
         self.g = 1.0;
         self.hp_st = [State::default(); 2];
+        self.tap_set = false;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let mut blk = bank.block(ctx.events, ctx.automation);
@@ -341,11 +370,17 @@ impl Core for GateCore {
             let target = if self.open { 1.0 } else { db2a(bank.get(gate::FLOOR)) };
             let c = if target > self.g { self.ca } else { self.cr };
             self.g = flush(c * self.g + (1.0 - c) * target);
+            let la = (bank.target(gate::LOOKAHEAD) * 0.001 * self.sr).round() as usize;
+            if !self.tap_set {
+                self.tap.snap(la);
+                self.tap_set = true;
+            }
+            self.tap.want(la, self.fade_len);
+            let tw = self.tap.step();
             self.dl.push(xl);
             self.dr.push(xr);
-            let la = (bank.target(gate::LOOKAHEAD) * 0.001 * self.sr).round() as usize;
-            ol[i] = self.dl.tap(la) * self.g;
-            or[i] = self.dr.tap(la) * self.g;
+            ol[i] = self.tap.read(&self.dl, tw) * self.g;
+            or[i] = self.tap.read(&self.dr, tw) * self.g;
         }
     }
 }
