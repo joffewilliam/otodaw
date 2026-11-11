@@ -61,8 +61,8 @@ render the bars again with `levels <bars>`, and repeat until the line goes.
 |---|---|---|
 | `harsh` | 2-6 kHz carries more than 200 Hz-2 kHz and most of the energy. | Cut 2-6 kHz on that track: `eq <track> add bell 3.5kHz -4dB q=1` (a track with no eq needs `fx <track> add eq lowcut 30Hz` first), or turn it down with `track set <t> vol=`. |
 | `resonance` | One narrow peak at the same frequency stays far above the frequencies around it. | Cut that frequency: `eq <track> add notch <Hz>` or `eq <track> add bell <Hz> -6dB q=8`. |
-| `clipping` | Samples sit flat at the top of the wave. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
-| `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
+| `clipping` | Samples sit flat at the top of the wave, cut off rather than rounded. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
+| `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. A pure tone such as a sine sub is not listed. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
 | `phase` | Left and right barely match in a loud part. | Narrow the track: `track set <t> stereo=-50`, or `fx <track> add midside side=-6dB`. |
 | `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
 | `silent`, `no change`, `build doesn't rise`, `drop not bigger`, `rumble` | What the render shows over its bars. | The line says the change. Topic `done` lists the limits. |

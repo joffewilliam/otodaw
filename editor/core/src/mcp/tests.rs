@@ -1116,9 +1116,8 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     assert!(!err, "{t}");
     assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
     assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
-    // a steady sine is one long square-like stretch: the problem is listed, with its bars
-    let low = t.lines().find(|l| l.starts_with("low crest: ")).unwrap_or_else(|| panic!("{t}"));
-    assert!(low.starts_with("low crest: bar") && low.contains("peaks are only"), "{t}");
+    // a clean sine is neither clipped nor squashed, though its peaks are only 3 dB over its average
+    assert!(!t.contains("low crest: ") && !t.contains("clipping: "), "{t}");
 }
 
 /// A render of the test song as `levels` finds it: the mix (a 1 kHz sine at -6 dBFS) and one stem
