@@ -119,11 +119,10 @@ fn gain_pan_velocity_and_reverse() {
     v.set_param(p::VEL_AMP, 1.0);
     let o = render(&mut v, SR, 256, 24000, &Script::new().on(0, 36, 0.5, 1));
     assert!((peak(&o[0]) - 0.5 * 0.25).abs() < 0.003);
-    // reverse with linear reading gives the sample back to front
+    // reverse at the recorded pitch gives the sample back to front
     let mut r = Drums::new();
     r.set_pad(0, Some(s.clone()));
     r.set_param(p::pad(0, p::REVERSE), 1.0);
-    r.set_param(p::INTERP, 0.0);
     let o = render(&mut r, SR, 256, 24000, &Script::new().on(0, 36, 1.0, 1));
     let src = s.data(0);
     let vg = 0.2 + 0.8 * 1.0;

@@ -10,11 +10,11 @@
 //! start, with short fades at both ends, and loops over itself when the loop is on.
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
-use crate::env::{Adsr, AdsrTimes};
+use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
 use crate::filter::{g_of, Mode, StereoFilter};
 use crate::params::{put_f32, put_u32, put_u64, Params, Reader, CONTROL};
-use crate::sample::{Interp, SampleBuf};
+use crate::sample::SampleBuf;
 use crate::slices::{self, DetectOptions};
 use crate::util::{db2a, pan_gains, Cursor};
 use engine::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
@@ -112,6 +112,8 @@ pub mod p {
     /// Retired: pitch bend is `Event::PitchBend` now. Kept so older states load; a saved value
     /// becomes every channel's starting bend.
     pub const BEND: u32 = 33;
+    /// Retired: reading is always band-limited (linear reading aliased when pitching up and
+    /// dulled the top). Kept so older states load.
     pub const INTERP: u32 = 34;
     pub const SLICE_MODE: u32 = 35;
     pub const SLICE_KEY: u32 = 36;
@@ -176,6 +178,7 @@ fn build_params() -> Params {
     ps.add("Aftertouch to level", "", 0.0, 1.0, 0.0);
     ps.add("Brightness to cutoff", "st", -96.0, 96.0, 0.0);
     ps.retire(p::BEND);
+    ps.retire(p::INTERP);
     ps
 }
 
@@ -195,12 +198,20 @@ struct Voice {
     slice_pitch: f32,
     gain: f32,
     gated: bool,
-    // play region in logical frames: [s, e); physical = reverse ? s + e - 1 - p : p
+    // play region in logical frames: [s, e); physical = reverse ? s + e - 1 - p : p. All whole
+    // frames. A forward loop plays ls..le and goes on from ls; a ping-pong loop turns at frames
+    // le and ls.
     s: f64,
     e: f64,
     ls: f64,
     le: f64,
+    /// Forward loop crossfade over the loop's last frames, toward the frames before its start.
     xfade: f64,
+    /// Forward loop crossfade over the loop's first frames (after going round), from the frames
+    /// after its end: for a loop with too few frames before its start.
+    xstart: f64,
+    /// The loop has been gone round at least once.
+    wrapped: bool,
     edge_fade: f64,
     fade_in: bool,
     fade_out: bool,
@@ -220,11 +231,13 @@ struct Voice {
     fenv: Adsr,
     filter: StereoFilter,
     ex: VoiceExpr,
-    /// Expression gain (note volume, pressure) and its ramp, and the pan gains.
+    /// Expression gain (note volume, pressure) and its ramp, and the pan gains and their ramps.
     xg: f32,
     xg_step: f32,
     pl: f32,
     pr: f32,
+    pl_step: f32,
+    pr_step: f32,
 }
 
 impl VoiceSlot for Voice {
@@ -259,6 +272,11 @@ pub struct Sampler {
     frame: u64,
     gain_cur: f32,
     gain_step: f32,
+    /// Filter resonance and drive (as a gain), moved every frame toward the control step's value.
+    res_cur: f32,
+    res_step: f32,
+    drive_cur: f32,
+    drive_step: f32,
     amp_t: AdsrTimes,
     fenv_t: AdsrTimes,
     ch: Channels,
@@ -268,8 +286,13 @@ pub struct Sampler {
 impl Sampler {
     /// An empty sampler; add samples with `set_zones` or `with_sample` before it plays.
     pub fn new() -> Sampler {
+        let params = build_params();
         Sampler {
-            params: build_params(),
+            res_cur: params.cur(p::RES),
+            res_step: 0.0,
+            drive_cur: db2a(params.cur(p::DRIVE)),
+            drive_step: 0.0,
+            params,
             zones: Vec::new(),
             slices: Vec::new(),
             voices: vec![Voice::default(); MAX_VOICES + alloc::SPARE],
@@ -345,7 +368,9 @@ impl Sampler {
 
     fn times(&mut self) {
         let ps = &self.params;
-        self.amp_t = AdsrTimes::from_ms(ps.cur(p::ATTACK), ps.cur(p::DECAY), ps.cur(p::SUSTAIN), ps.cur(p::RELEASE), self.sr);
+        // a note starts where its sample (or slice, with its edge fade) starts, so an attack of
+        // 0 stays exact; a note off lands anywhere in the wave, so the release has a floor
+        self.amp_t = AdsrTimes::from_ms(ps.cur(p::ATTACK), ps.cur(p::DECAY), ps.cur(p::SUSTAIN), ps.cur(p::RELEASE).max(MIN_EDGE_MS), self.sr);
         self.fenv_t = AdsrTimes::from_ms(ps.cur(p::F_ATTACK), ps.cur(p::F_DECAY), ps.cur(p::F_SUSTAIN), ps.cur(p::F_RELEASE), self.sr);
     }
 
@@ -501,16 +526,29 @@ impl Sampler {
                 Some((x, y)) => (x as f64, y as f64),
                 None => (ps.cur(p::LOOP_START) as f64 * n, ps.cur(p::LOOP_END) as f64 * n),
             };
-            v.ls = ls.clamp(a, b);
-            v.le = le.clamp(v.ls, b);
+            v.ls = ls.clamp(a, b).round();
+            v.le = le.clamp(v.ls, b).round();
+            if loop_mode == 2 {
+                // a ping-pong loop turns on its last frame, which must be one of the sample's
+                v.le = v.le.min(b - 1.0);
+            }
             v.looping = if v.le - v.ls >= 2.0 { loop_mode } else { 0 };
             v.edge_fade = edge;
             v.fade_in = a > 0.0;
             v.fade_out = b < n;
         }
         if v.looping == 1 {
-            let x = ps.cur(p::XFADE) as f64 / 1000.0 * z.sample.rate;
-            v.xfade = x.min(v.ls - v.s).min(v.le - v.ls).max(0.0);
+            // the crossfade blends the loop's last frames with the frames before its start, or,
+            // where there are more frames after its end (a loop from the sample's start has none
+            // before it), its first frames with the frames after its end; either keeps the
+            // loop's length. A loop with no frames on either side has no crossfade.
+            let x = (ps.cur(p::XFADE) as f64 / 1000.0 * z.sample.rate).round().max(0.0).min(v.le - v.ls);
+            let (before, after) = (v.ls - v.s, v.e - v.le);
+            if before >= x || before >= after {
+                v.xfade = x.min(before);
+            } else {
+                v.xstart = x.min(after);
+            }
         }
         v.pos = v.s;
         let vel_amp = ps.cur(p::VEL_AMP);
@@ -612,7 +650,14 @@ impl Sampler {
         } else {
             v.xg_step = (xg - v.xg) / CONTROL as f32;
         }
-        (v.pl, v.pr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
+        let (gl, gr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
+        if jump {
+            (v.pl, v.pr) = (gl, gr);
+            (v.pl_step, v.pr_step) = (0.0, 0.0);
+        } else {
+            v.pl_step = (gl - v.pl) / CONTROL as f32;
+            v.pr_step = (gr - v.pr) / CONTROL as f32;
+        }
         let mode = Mode::from_index(ps.int(p::FILTER));
         if mode != Mode::Off {
             let st = ps.cur(p::FENV_AMT) * v.fenv.level + ps.cur(p::KEY_TRACK) * (v.key_now as f32 - 60.0) + ps.cur(p::VEL_FILTER) * (v.vel - 1.0)
@@ -639,6 +684,7 @@ impl Sampler {
             1 => {
                 if v.pos >= v.le {
                     v.pos -= v.le - v.ls;
+                    v.wrapped = true;
                 }
                 true
             }
@@ -646,7 +692,8 @@ impl Sampler {
                 if v.pos >= v.le {
                     v.pos = 2.0 * v.le - v.pos;
                     v.dir = -1.0;
-                } else if v.pos < v.ls {
+                    v.wrapped = true;
+                } else if v.pos < v.ls && v.wrapped {
                     v.pos = 2.0 * v.ls - v.pos;
                     v.dir = 1.0;
                 }
@@ -656,26 +703,94 @@ impl Sampler {
         }
     }
 
+    /// Whether a read at logical position `pos` reaches across the loop's ends, where the frames
+    /// the kernel would read from the sample are not the ones that play.
+    #[inline]
+    fn at_seam(v: &Voice, pos: f64, reach: f64) -> bool {
+        match v.looping {
+            1 => pos + reach >= v.le || (v.wrapped && v.xfade == 0.0 && pos - reach < v.ls),
+            2 => pos + reach > v.le || (v.wrapped && pos - reach < v.ls),
+            _ => false,
+        }
+    }
+
+    /// The logical frame that plays at logical frame `t` of the loop as it goes round: past the
+    /// end a forward loop goes on from its start, a ping-pong loop turns back; before the start
+    /// (once it has gone round) come the frames of the end, unless a crossfade there played the
+    /// frames before the start.
+    #[inline]
+    fn loop_frame(v: &Voice, t: i64) -> i64 {
+        let (ls, le) = (v.ls as i64, v.le as i64);
+        match v.looping {
+            1 => {
+                if t >= le || (v.wrapped && v.xfade == 0.0 && t < ls) {
+                    ls + (t - ls).rem_euclid(le - ls)
+                } else {
+                    t
+                }
+            }
+            2 => {
+                if t > le || (v.wrapped && t < ls) {
+                    let span = le - ls;
+                    let u = (t - ls).rem_euclid(2 * span);
+                    ls + if u <= span { u } else { 2 * span - u }
+                } else {
+                    t
+                }
+            }
+            _ => t,
+        }
+    }
+
+    /// The read at logical position `pos`: through the loop's frames where the kernel reaches
+    /// across its ends, otherwise straight from the sample.
+    #[inline]
+    fn read_at(v: &Voice, smp: &SampleBuf, pos: f64, reach: f64) -> (f32, f32) {
+        let flip = v.s + v.e - 1.0;
+        let phys = if v.reverse { flip - pos } else { pos };
+        if !Self::at_seam(v, pos, reach) {
+            return smp.read(phys, v.ratio);
+        }
+        let flip = flip as i64;
+        smp.read_mapped(phys, v.ratio, |tau| {
+            let t = if v.reverse { flip - tau } else { tau };
+            let t = Self::loop_frame(v, t);
+            let ph = if v.reverse { flip - t } else { t };
+            usize::try_from(ph).ok()
+        })
+    }
+
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
-        let interp = if self.params.int(p::INTERP) == 0 { Interp::Linear } else { Interp::Sinc };
         let mode = Mode::from_index(self.params.int(p::FILTER));
-        let res = self.params.cur(p::RES);
-        let drive = db2a(self.params.cur(p::DRIVE));
+        // resonance and drive where this stretch starts within the control step
+        let into = (self.frame % CONTROL as u64) as f32;
+        let (res_step, drive_step) = (self.res_step, self.drive_step);
+        let mut res = self.res_cur + res_step * into;
+        let mut drive = self.drive_cur + drive_step * into;
         let (at, ft) = (self.amp_t, self.fenv_t);
         let v = &mut self.voices[i];
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
         let smp = &*z.sample;
         for k in from..to {
-            let phys = if v.reverse { v.s + v.e - 1.0 - v.pos } else { v.pos };
-            let (mut a, mut b) = smp.read(phys, v.ratio, interp);
+            let reach = if v.looping != 0 { smp.reach(v.ratio) } else { 0.0 };
+            let (mut a, mut b) = Self::read_at(v, smp, v.pos, reach);
+            // the other side of a crossfade is read straight from the sample: it is the sample
+            // going on past the loop's ends
+            let flip = v.s + v.e - 1.0;
             if v.xfade > 0.0 && v.pos >= v.le - v.xfade {
                 // blend toward the frames before the loop start
                 let w = ((v.pos - (v.le - v.xfade)) / v.xfade) as f32;
                 let q = v.pos - (v.le - v.ls);
-                let qp = if v.reverse { v.s + v.e - 1.0 - q } else { q };
-                let (c, d) = smp.read(qp, v.ratio, interp);
+                let (c, d) = smp.read(if v.reverse { flip - q } else { q }, v.ratio);
                 a = a * (1.0 - w) + c * w;
                 b = b * (1.0 - w) + d * w;
+            } else if v.xstart > 0.0 && v.wrapped && v.pos < v.ls + v.xstart {
+                // blend from the frames after the loop end
+                let w = ((v.pos - v.ls) / v.xstart) as f32;
+                let q = v.pos + (v.le - v.ls);
+                let (c, d) = smp.read(if v.reverse { flip - q } else { q }, v.ratio);
+                a = a * w + c * (1.0 - w);
+                b = b * w + d * (1.0 - w);
             }
             let mut edge = 1.0f32;
             if v.edge_fade >= 1.0 {
@@ -693,11 +808,15 @@ impl Sampler {
             if mode != Mode::Off {
                 y = v.filter.tick(mode, y, v.g, res, drive);
                 v.g += v.g_step;
+                res += res_step;
+                drive += drive_step;
             }
             let gn = env * v.gain * edge * v.xg;
             v.xg += v.xg_step;
             ol[k] += y[0] * gn * v.pl;
             or[k] += y[1] * gn * v.pr;
+            v.pl += v.pl_step;
+            v.pr += v.pr_step;
             v.ratio += v.ratio_step;
             if !Self::advance(v) || v.amp.is_off() {
                 v.on = false;
@@ -755,6 +874,8 @@ impl Device for Sampler {
                 }
                 let g = db2a(self.params.cur(p::GAIN));
                 self.gain_step = (g - self.gain_cur) / CONTROL as f32;
+                self.res_step = (self.params.cur(p::RES) - self.res_cur) / CONTROL as f32;
+                self.drive_step = (db2a(self.params.cur(p::DRIVE)) - self.drive_cur) / CONTROL as f32;
             }
             while let Some(e) = cur.due(events, i) {
                 self.event(e);
@@ -773,6 +894,8 @@ impl Device for Sampler {
                 ol[k] *= self.gain_cur;
                 or[k] *= self.gain_cur;
             }
+            self.res_cur += self.res_step * (end - i) as f32;
+            self.drive_cur += self.drive_step * (end - i) as f32;
             self.frame += (end - i) as u64;
             i = end;
         }
@@ -787,6 +910,10 @@ impl Device for Sampler {
         self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));
         self.gain_step = 0.0;
+        self.res_cur = self.params.cur(p::RES);
+        self.res_step = 0.0;
+        self.drive_cur = db2a(self.params.cur(p::DRIVE));
+        self.drive_step = 0.0;
         self.frame = 0;
     }
     fn param(&self, id: u32) -> f64 {

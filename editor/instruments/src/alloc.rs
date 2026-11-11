@@ -7,6 +7,16 @@
 
 /// Fade of a stolen or choked voice.
 pub const STEAL_MS: f32 = 4.0;
+/// Longest fade of a stolen synth voice: a low note fades over one cycle of its pitch, up to this.
+pub const STEAL_MAX_MS: f32 = 20.0;
+
+/// Fade in frames for a stolen voice at `hz`: `STEAL_MS`, or one cycle for a note lower than
+/// 250 Hz, up to `STEAL_MAX_MS`. A fade shorter than a cycle cuts the wave down within part of
+/// one swing, which is a click at the note's own pitch.
+pub fn steal_frames(sr: f64, hz: f64) -> f32 {
+    let ms = (1000.0 / hz.max(1.0)).clamp(STEAL_MS as f64, STEAL_MAX_MS as f64);
+    (ms / 1000.0 * sr) as f32
+}
 /// Extra slots for voices that are fading out.
 pub const SPARE: usize = 8;
 

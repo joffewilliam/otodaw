@@ -7,46 +7,42 @@
 //! pitching up doesn't alias. Pitching down reads the full sample with the same kernel at its
 //! fixed cutoff.
 //!
-//! The kernel has 16 zero crossings each side and Kaiser beta 9 (about -90 dB stop band). Its
-//! cutoff is 0.45 of the rate at the recorded pitch and below, and 0.42 of the output rate when
-//! pitching up. Building a `SampleBuf` allocates; do it off the audio
-//! thread.
+//! The kernel has 32 zero crossings each side and Kaiser beta 10 (about -100 dB stop band). Its
+//! cutoff is 0.475 of the rate at the recorded pitch and below, and 0.455 of the output rate
+//! when pitching up. So at a 48 kHz output it is flat within 0.01 dB to 20 kHz, and when pitching
+//! up it is more than 90 dB down from the output's Nyquist frequency on, so nothing folds back.
+//! Building a `SampleBuf` allocates; do it off the audio thread.
 //!
 //! Reading uses polyphase tables: the kernel's tap weights at many read points between two
 //! frames, with linear interpolation between neighbouring points, laid out so a read is a
-//! straight dot product the compiler vectorizes. One table holds the 0.45 cutoff. For ratios
+//! straight dot product the compiler vectorizes. One table holds the 0.475 cutoff. For ratios
 //! between 1 and 2, `UP_TABLES` tables split the range evenly and each holds the cutoff of its
 //! highest ratio, so a read never uses a higher cutoff than the exact one (at most 1/64 lower).
+//!
+//! `read_mapped` reads the original tap by tap with the same cutoff, through a map from each
+//! tap's frame to the frame it takes: the sampler uses it where the kernel reaches across a
+//! loop's ends, so it sees the loop's own frames there.
 
 use std::sync::OnceLock;
 
 /// Zero crossings of the kernel on each side.
-pub const ZC: usize = 16;
+pub const ZC: usize = 32;
 /// Cutoff in cycles per sample at ratio 1 and below (0.5 is Nyquist).
-pub const CUT: f64 = 0.45;
+pub const CUT: f64 = 0.475;
 /// Cutoff times the ratio when pitching up: low enough that the kernel's transition band ends
 /// at the output's Nyquist frequency, so nothing folds back.
-pub const CUT_UP: f64 = 0.42;
+pub const CUT_UP: f64 = 0.455;
 const KRES: usize = 512;
-const BETA: f64 = 9.0;
+const BETA: f64 = 10.0;
 /// Copies at lower rates (the highest pitch-up read without aliasing is 2^LEVELS).
 pub const LEVELS: usize = 8;
 /// Zeros before and after each copy. A table row reaches `half` frames before the read point
 /// and `taps - half` after it. The lowest cutoff (CUT_UP / 2) has the widest kernel, `half` =
-/// ceil(ZC / CUT_UP) = 39 frames, and its row is padded up to a multiple of 8 taps, which adds
+/// ceil(ZC / CUT_UP) = 71 frames, and its row is padded up to a multiple of 8 taps, which adds
 /// at most 7 more after the read point. So every read inside the sample takes the table path.
 pub const GUARD: usize = (ZC as f64 / CUT_UP) as usize + 1 + 7;
 /// Tables for ratios between 1 and 2.
 const UP_TABLES: usize = 64;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Interp {
-    /// Straight-line between neighbours: cheap, aliases on pitch-up, dulls the top.
-    Linear,
-    /// The band-limited kernel above.
-    #[default]
-    Sinc,
-}
 
 fn bessel_i0(x: f64) -> f64 {
     let mut sum = 1.0;
@@ -140,7 +136,7 @@ impl Table {
     }
 }
 
-/// tables()[0] is the 0.45 cutoff; tables()[q] serves ratios in (1 + (q-1)/64, 1 + q/64].
+/// tables()[0] is the 0.475 cutoff; tables()[q] serves ratios in (1 + (q-1)/64, 1 + q/64].
 fn tables() -> &'static [Table] {
     static T: OnceLock<Vec<Table>> = OnceLock::new();
     T.get_or_init(|| {
@@ -284,28 +280,69 @@ impl SampleBuf {
     /// Stereo value at `pos` (frames of the original, may be fractional) read at `ratio` source
     /// frames per output frame. Outside the sample it reads silence. Audio thread safe.
     #[inline]
-    pub fn read(&self, pos: f64, ratio: f64, interp: Interp) -> (f32, f32) {
-        match interp {
-            Interp::Linear => self.read_linear(pos),
-            Interp::Sinc => self.read_sinc(pos, ratio.abs()),
-        }
+    pub fn read(&self, pos: f64, ratio: f64) -> (f32, f32) {
+        self.read_sinc(pos, ratio.abs())
     }
 
+    /// The copy `read` uses at `ratio`, and its table.
     #[inline]
-    fn read_linear(&self, pos: f64) -> (f32, f32) {
+    fn level_for(&self, ratio: f64) -> (usize, &'static Table) {
+        let mut level = 0usize;
+        let mut r = ratio.max(1e-6);
+        while r >= 2.0 && level + 1 < self.levels.len() {
+            r *= 0.5;
+            level += 1;
+        }
+        // past the last copy the ratio can stay above 2; the lowest cutoff keeps the kernel
+        // inside the guard. A halved copy read at exactly its own rate is still a pitch-up: it
+        // takes the first pitch-up table, not the one for ratio 1, whose cutoff is above the
+        // output's Nyquist frequency there
+        let tb = if level > 0 && r <= 1.0 { &tables()[1] } else { table_for(r) };
+        (level, tb)
+    }
+
+    /// Frames of the original that a read at `ratio` reaches on each side of the read point.
+    #[inline]
+    pub fn reach(&self, ratio: f64) -> f64 {
+        let (level, tb) = self.level_for(ratio.abs());
+        (tb.half + 1) as f64 * (1u64 << level) as f64
+    }
+
+    /// `read` from the original, tap by tap, where the tap at frame t (whole frames of the
+    /// original, may be outside it) takes frame `map(t)` of the original, or silence for None.
+    /// The cutoff is the one `read` uses at `ratio`. Audio thread safe.
+    pub fn read_mapped(&self, pos: f64, ratio: f64, map: impl Fn(i64) -> Option<usize>) -> (f32, f32) {
+        let ratio = ratio.abs();
         let lv = &self.levels[0];
-        let x = pos + GUARD as f64;
-        if x < 0.0 || x >= (lv[0].len() - 1) as f64 {
-            return (0.0, 0.0);
+        let get = |t: i64| -> (f32, f32) {
+            match map(t) {
+                Some(i) if i < self.frames => (lv[0][GUARD + i], lv[lv.len() - 1][GUARD + i]),
+                _ => (0.0, 0.0),
+            }
+        };
+        if ratio == 1.0 && pos == pos as i64 as f64 {
+            return get(pos as i64);
         }
-        let i = x as usize;
-        let f = (x - i as f64) as f32;
-        let l = lv[0][i] + (lv[0][i + 1] - lv[0][i]) * f;
-        if lv.len() == 1 {
-            (l, l)
-        } else {
-            (l, lv[1][i] + (lv[1][i + 1] - lv[1][i]) * f)
+        let (level, tb) = self.level_for(ratio);
+        let fc = tb.fc / (1u64 << level) as f64;
+        let half = (ZC as f64 / (2.0 * fc)).ceil() as i64;
+        let c = {
+            let t = pos as i64;
+            if (t as f64) > pos {
+                t - 1
+            } else {
+                t
+            }
+        };
+        let k = kernel();
+        let (mut sl, mut sr) = (0f32, 0f32);
+        for t in c + 1 - half..=c + half {
+            let w = weight(k, pos - t as f64, fc);
+            let (a, b) = get(t);
+            sl += a * w;
+            sr += b * w;
         }
+        (sl, sr)
     }
 
     #[inline]
@@ -321,16 +358,8 @@ impl SampleBuf {
             let i = x as usize;
             return (lv[0][i], lv[lv.len() - 1][i]);
         }
-        let mut level = 0usize;
-        let mut r = ratio.max(1e-6);
-        while r >= 2.0 && level + 1 < self.levels.len() {
-            r *= 0.5;
-            level += 1;
-        }
+        let (level, tb) = self.level_for(ratio);
         let scale = (1u64 << level) as f64;
-        // past the last copy the ratio can stay above 2; the lowest cutoff keeps the kernel
-        // inside the guard
-        let tb = table_for(r);
         // times 1 / 2^level: exact, and no division
         let x = pos * (1.0 / scale) + GUARD as f64;
         let lv = &self.levels[level];
@@ -392,8 +421,8 @@ mod tests {
         let x: Vec<f32> = (0..200).map(|i| ((i as f32) * 0.37).sin()).collect();
         let b = SampleBuf::mono(x.clone(), 48000.0);
         for i in 40..160 {
-            let (v, _) = b.read(i as f64, 1.0, Interp::Sinc);
-            // cutoff 0.45 passes this 0.059 cycles/sample sine unchanged
+            let (v, _) = b.read(i as f64, 1.0);
+            // cutoff 0.475 passes this 0.059 cycles/sample sine unchanged
             assert!((v - x[i]).abs() < 2e-3, "at {i}: {v} vs {}", x[i]);
         }
     }
@@ -418,7 +447,7 @@ mod tests {
             let fc = table_for(r).fc;
             for s in 0..40 {
                 let pos = 299.0 - s as f64 * 0.37;
-                let (v, _) = b.read(pos, r, Interp::Sinc);
+                let (v, _) = b.read(pos, r);
                 let mut want = 0f64;
                 for (t, &xt) in x.iter().enumerate() {
                     want += xt as f64 * weight(k, pos - t as f64, fc) as f64;
@@ -460,7 +489,7 @@ mod tests {
         let x: Vec<f32> = (0..4000).map(|i| (2.0 * std::f32::consts::PI * 0.01 * i as f32).sin()).collect();
         let b = SampleBuf::mono(x.clone(), 48000.0);
         // ratio 2 reads the first copy; frame 2000 of the original
-        let (v, _) = b.read(2000.0, 2.0, Interp::Sinc);
+        let (v, _) = b.read(2000.0, 2.0);
         assert!((v - x[2000]).abs() < 5e-3, "{v} vs {}", x[2000]);
     }
 }
