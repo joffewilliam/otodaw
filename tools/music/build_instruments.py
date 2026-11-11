@@ -50,7 +50,7 @@ TARGET_DB = -28.0
 MF = 80 / 127
 # The peak a single note at full velocity may reach.
 CEILING_DB = -1.0
-BUDGET_BYTES = int(1.2e9)
+BUDGET_BYTES = int(1.4e9)
 
 PC = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
 NOTE_RE = re.compile(r"(?<![A-Za-z])([A-Ga-g])(#|s|b)?(-?\d)(?![0-9])")
@@ -497,6 +497,7 @@ def collect(part, recipe, tools):
     rx = re.compile(part["match"]) if part.get("match") else None
     skip = re.compile(part["skip"]) if part.get("skip") else None
     out = []
+    table = part.get("files")  # file name -> key, for names that hold no note
     mic_folders, mic_suffixes = part.get("mic_folders"), part.get("mic_suffixes")
     gains = part.get("mic_gains_db") or [0.0] * len(mic_folders or mic_suffixes or [1])
     for folder in folders:
@@ -512,10 +513,16 @@ def collect(part, recipe, tools):
                 if not stem.endswith(mic_suffixes[0]):
                     continue
                 stem = stem[:-len(mic_suffixes[0])]
-            got = parse_name(stem, rx)
-            if got is None:
-                continue
-            note, dyn, rr = got
+            if table is not None:
+                if stem not in table:
+                    continue
+                got = parse_name(stem, rx) if rx is not None else None
+                note, dyn, rr = int(table[stem]), (got[1] if got else "1"), (got[2] if got else "1")
+            else:
+                got = parse_name(stem, rx)
+                if got is None:
+                    continue
+                note, dyn, rr = got
             e = {"path": p, "note": note, "dyn": dyn, "rr": rr}
             if isinstance(note, tuple):
                 if note[0] == "index":
@@ -531,6 +538,10 @@ def collect(part, recipe, tools):
                 if miss:
                     continue  # a hit one microphone lacks
             out.append(e)
+    if table is not None:
+        miss = sorted(set(table) - {e["path"].stem for e in out})
+        if miss:
+            raise Problem(f"files of the table are not in {folders}: {', '.join(miss)}")
     if not out:
         raise Problem(f"no files in {folders} match {part.get('match', 'a note name')}")
     return out
@@ -734,6 +745,8 @@ def build_pitched(recipe, tools, out_dir, log):
         if any("label" in e for e in entries):
             entries = notes_by_pitch(entries, part, popts, cache, notes_out)
             popts["octave"] = 0
+        if part.get("files"):
+            popts["octave"] = 0  # the table's keys are the pitches
         shift = octave_shift(entries, popts, cache)
         for e in entries:
             e["note"] += 12 * shift + part.get("transpose", 0)
