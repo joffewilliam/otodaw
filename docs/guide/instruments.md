@@ -1,0 +1,89 @@
+# Instruments: choosing a sound, built-in instruments, blocked plugins
+
+## Choosing an instrument
+
+Choose each part's sound before you write its notes. The genre file's `[layers]` list the parts.
+Run `instruments` for each part. Name the instrument and describe the sound this part of this
+song needs:
+
+```
+instruments bright plucked lead
+instruments dark sub bass
+instruments warm electric piano with a slow attack
+instruments airy pad long tail
+```
+
+The search compares the describing words with what a test note of each sound measured, not with
+the sounds' names. It reads bright, dark and warm; plucked and held; short and long; noisy and
+clean; a slow or fast attack; a long or short tail. So a different description lists different
+sounds, and the same instrument name alone lists the same ones every time.
+
+It lists only what this computer has: plugins and their presets, sampled instruments and the
+built-in instruments. Sounds that fit equally come in turn from each plugin and preset folder and
+from dark to bright, so the first rows are different sounds. Each list says how many fit
+(`Plugins, 1-10 of 44 that fit:`). When the rows shown miss the sound, run the last line's
+command for the next rows (`instruments lead page=2`) or describe the sound another way. A word
+that matched no name and no measurement is named at the end. Each result is the command that
+loads it. Replace `<track>` with the track's name:
+
+| Command | Does |
+|---|---|
+| `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
+| `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
+| `plugins "<name>" presets` | Every preset the search can see for a plugin. |
+| `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
+
+- Use a plugin or sampled instrument when one fits.
+- Use a built-in instrument only when nothing else fits, and say why in `done`.
+- For a new lead or signature sound, compare a few suitable candidates with different attacks,
+  sustain or textures. Refine the query or inspect a plugin's presets if the results miss the
+  intended sound; a generic pad match for an organ request is not enough. Choose a strong default
+  without asking the user to do the search. Reuse a known sound when continuity is wanted.
+- Judge the actual timbre and role, not the plugin brand or preset name. One synth can make many
+  distinct sounds, while several presets can sound alike. Effects can shape a good choice, but
+  adding reverb or bitcrushing to a habitual lead doesn't by itself make a new musical identity.
+- Stay inside a sampled instrument's MIDI notes.
+- Every plugin and sampled result has been played with a test note, and silent ones are left out.
+  The note after each result says how it sounds: dark, warm or bright; whether a held note
+  sustains or fades; how fast it starts; the lowest and highest test notes that played; and when
+  its pitch isn't the written note. Choose by these and by what the part needs. You don't need
+  the user to choose a sound. Write notes inside the range it plays.
+- The rows shown are one page of what fits, not all of it and not a ranking of taste. If none of
+  them is the sound you described, look at the next page or say it another way before you settle.
+- A preset that made no sound in the test says so when you load it: `this preset made no sound in
+  the sound test`. Choose another sound, or run `plugins "<name>" test "<preset>"` to test it again.
+  The test also shows the pitch against the note written, such as `sounds an octave lower than
+  written`, `the same pitch on every key` (a drum) or `more than one pitch on a key` (a chord or
+  a sequence). When a sound is whole octaves off, write its notes that much higher or lower.
+
+## Built-in instruments
+
+A track's note clips play on a built-in
+instrument instead of their samples (`docs/instruments.md`, "In songs").
+
+| Command | Does |
+|---|---|
+| `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument" in this topic. |
+| `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
+| `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
+| `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
+| `fx <t> set instrument <param>=<value> ...` | A value by name or id, a number in range or `n%`; `<param>=default` goes back to the preset's value. |
+| `fx <t> set instrument preset=<name>\|none` | A new preset; the values set before it go. |
+| `fx <t> set instrument sample=<name>\|none`, `pad<n>=<name>\|none` | The sampler's sample, a drum pad's sample. |
+| `automate <t> "<param>" <bar:value> ... fx=instrument` | A lane on a parameter. |
+| `track set <t> instrument=none` | Back to samples; the note clips need a sample first. |
+
+Setting the same kind again keeps its preset, samples and values. Note clips on the track lose
+their samples. A sample a pad or the sampler uses can't be removed. Every change is one undo
+step.
+
+The sampler's slices are in topic `slices`.
+
+## Blocked plugins
+
+The user can block a plugin in Settings > Plugins. `plugins` and `find plugin` leave a blocked
+plugin out, and `fx <track> add plugin <name>` and `track set <track> instrument=plugin:<name>`
+refuse it with `plugin '<name>' is blocked; the user can unblock it in Settings > Plugins`. Don't
+look for another way to load it. You have no command that changes the block list or the plugin
+folders; the user does that in Settings. A song that already uses a blocked plugin loads, and
+that track plays silence until the user unblocks the plugin.

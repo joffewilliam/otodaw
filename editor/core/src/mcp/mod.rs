@@ -11,7 +11,8 @@
 //! mcp.inbox();                       // push the user's chat messages while a turn runs
 //! ```
 //!
-//! Tools: `open_song`, `run`, `changes`, `picks`, `status` and `guide`. `run`, `changes` and
+//! Tools: `open_song`, `run`, `changes`, `picks`, `status` and `guide` (guide.rs: the index, or
+//! one topic of docs/guide). `run`, `changes` and
 //! `picks` run the commands in this process through the window's song sessions (session.rs) as
 //! `agent:<name>`, the name the token was issued for. A batch still running after `RUN_WAIT`
 //! goes on in the background; `status` shows its progress and the rest of its output.
@@ -23,6 +24,7 @@
 //! every tool except `status` and `guide` refuses.
 
 mod gaps;
+pub mod guide;
 mod halt;
 mod inbox;
 pub mod levels;

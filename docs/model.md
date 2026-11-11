@@ -47,7 +47,7 @@ the Python twin reads and writes them untouched. `Track.layer` is a list of tabl
 `check_layer` and the song check refuse unknown keys, a child that is missing, frozen, without an
 instrument or a layer itself, and an arpeggiator on a track without an instrument. The track key
 order is `instrument, layer, arp, frozen`. Commands are in `commands/layer.rs`
-(`docs/daw_commands.md`). A song with neither key is written exactly as before.
+(`docs/guide/layers.md`). A song with neither key is written exactly as before.
 
 The arpeggiator's rules live in the engine crate (`engine/src/arp.rs`) and both paths use them:
 
@@ -202,7 +202,7 @@ through the whole clip in 256-frame blocks. The library randomizes phases above 
 with `std::random_device`, so `wrapper.cpp` seeds it with a fixed value; two builds of the same clip
 are identical.
 
-`clip warp` sets all of this (`docs/daw_commands.md`). `clip set ... transpose=` sets the pitch
+`clip warp` sets all of this (`docs/guide/audio_clips.md`). `clip set ... transpose=` sets the pitch
 shift. Python `daw/song.py` reads, checks and writes the keys byte for byte; its renderer refuses a
 transposed or warped clip (`Song.plugin_refusal`).
 
@@ -298,8 +298,7 @@ up to 6 decimals (a frame at 48 kHz comes back as itself). The command replaces 
 last `chop` edit in its place, so the edits before it shape the audio the points refer to.
 `onsets` and `equal` build the sample through the `SampleBuilder` seam to find the hits or the
 length. Rust only (`commands/slice.rs`; `daw/parity/additions.py` lists it,
-`parity/rust_only/slices.txt` checks it). The commands are in `docs/daw_commands.md`,
-"Built-in instruments".
+`parity/rust_only/slices.txt` checks it). The commands are in `docs/guide/slices.md`.
 
 ### Sends
 
@@ -594,7 +593,7 @@ changes `blocked_plugins` or `plugin_folders`. Tests: `tests/plugin_block.rs`,
 
 - `tests/commands.rs` (43): the command tests of `test_commands.py` and the song tests of
   `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
-  `docs/daw_commands.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
+  `docs/guide/named_patterns.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
   for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its

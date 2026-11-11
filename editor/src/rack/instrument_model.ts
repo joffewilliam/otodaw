@@ -1,6 +1,6 @@
 // The instrument panel's logic with no page in it (so node can test it): which instrument a track
 // plays, the command lines that choose one, set a preset, a sample, a pad or a value, and how
-// values show. The panel is instrument.ts; the commands are in docs/daw_commands.md
+// values show. The panel is instrument.ts; the commands are in docs/guide/instruments.md
 // ("Built-in instruments").
 
 import { fxLane, type RecLane } from "../mixer/autorec_model.ts";
@@ -149,7 +149,7 @@ export function groups(info: Info): string[] {
   return out;
 }
 
-// ---- layer and arpeggiator (docs/daw_commands.md, "Layer and split tracks", "Arpeggiator")
+// ---- layer and arpeggiator (docs/guide/layers.md)
 
 export const ARP_MODES = ["up", "down", "updown", "random", "played"];
 export const ARP_RATES = ["1/4", "1/8", "1/8t", "1/16", "1/16t", "1/32", "1/32t"];

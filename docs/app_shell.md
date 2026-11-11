@@ -324,7 +324,7 @@ section under the playhead, or 4 bars from it when the song has no sections).
 
 ### Help
 
-**Demo song**, **Keyboard shortcuts** (Ctrl+/), **Agent command guide** (`docs/daw_commands.md`),
+**Demo song**, **Keyboard shortcuts** (Ctrl+/), **Agent command guide** (`docs/guide/index.md`),
 **Open log folder**, **Check for updates**, **Licences**, and **About**. **Licences** lists every
 third-party licence; GPL and LGPL parts need it before sale.
 
@@ -606,8 +606,8 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
 
 - The app runs the agent loop itself through the OpenAI-compatible chat API that OpenRouter,
   Ollama (port 11434) and LM Studio (port 1234) accept.
-- The agent gets the same tools as the MCP server and the agent guide (`docs/daw_commands.md`) as
-  its instructions.
+- The agent gets the same tools as the MCP server. Its instructions are the server's instructions
+  and the guide's index (`docs/guide/index.md`); it reads the topics with the `guide` tool.
 - A spending limit per day stops the agent when today's cost reaches it.
 - Built (2026-11-08): the loop runs in `editor/core/src/builtin` against `<base>/chat/completions`,
   streamed, with tool calls. The tools are the MCP server's own list and run through the same code
@@ -712,7 +712,7 @@ Samples, plugins and projects in one panel (roadmap wave 2).
   One-shots, each sample type, the catalogue instruments), *Tags*, *Plugins* (Instruments, Effects,
   from the plugin scanner's cache) and *Projects* (Recent, All). Every count is what its list shows.
 - **Search.** The box takes the `find` syntax (`kick key=F bpm=130-150 length<2 loop pack=edmprod`,
-  `docs/daw_commands.md`) and plain words, inside the node picked in the tree. A search that can't
+  `docs/guide/samples.md`) and plain words, inside the node picked in the tree. A search that can't
   be read shows its error in the footer. For plugins and projects every word must be in the name,
   the maker or the folder. The list shows 1,000 lines at most; the footer says "1,000 of 8,538".
   Unlike the agent's `find`, the panel also lists libraries marked `ai_ok = false`.
@@ -858,7 +858,7 @@ The install folder:
 music-editor.exe
 music-plughost.exe            found beside the app (songrender, plughost client)
 uninstall.exe
-docs\daw_commands.md          Help > Agent command guide, the agent's guide tool
+docs\guide\                   Help > Agent command guide (index.md), the agent's guide tool
 docs\licences.md
 docs\music_research\genres\   loudness targets and measure ranges
 docs\music_research\projects\ reference projects for measure
@@ -1032,7 +1032,7 @@ is kept and saved after.
 5. **The token (part 8).** The spec's connect commands carry no token, but the server asks for one.
    The app passes it per session, not on the command line (research note, part 4).
 6. **New project (`new`).** `new` needed `key=`. It now works with no key, BPM or genre, and
-   `song` sets or clears them later (`docs/daw_commands.md`).
+   `song` sets or clears them later (`docs/guide/song.md`).
 7. **Build order (part 14).** Settings come at step 10, but onboarding needs sample folders, plugin
    folders and the agent setup much earlier. Menus, the start screen, panels and onboarding aren't
    in the build order at all. Proposal: add them to step 3 (app shell), with the settings window.

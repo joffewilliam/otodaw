@@ -141,15 +141,14 @@ params = [
   checks and the commands can't drift from what plays.
 - The sampler slices its sample at the sample's `chop` edit when it has one, else at its
   transients (`detect_slices`). Stored slice points are a `chop at <seconds> ...` edit, which
-  the `slice` command and the slice editor write (`docs/daw_commands.md`, "Built-in
-  instruments"); slice n plays on the key n above `First slice key`. A sample with no clear pitch plays at its own speed on key 60.
+  the `slice` command and the slice editor write (`docs/guide/slices.md`); slice n plays on the key n above `First slice key`. A sample with no clear pitch plays at its own speed on key 60.
 - The offline render and the live player build the same device (`songrender::builtins`). It is
   rebuilt only when its preset or samples change. A changed value goes to the playing device as
   a set value, at once and smoothed, so held notes go on sounding (`Mapped::params`).
 - The piano roll's keys play on the track's instrument in the live engine (`audition_key`),
   stopped or playing, through the track's fader.
 - `fx <track> set instrument ...` changes it, `automate ... fx=instrument` draws a lane on a
-  parameter, and undo works as for every edit (see `docs/daw_commands.md`, "Built-in instruments").
+  parameter, and undo works as for every edit (see `docs/guide/instruments.md`, "Built-in instruments").
 - Python's `song.py` reads, checks and writes these tables back; the Python renderer refuses a
   song that uses one, as it does for hosted plugins.
 

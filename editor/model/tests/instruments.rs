@@ -1,5 +1,5 @@
-//! The `instruments` search on an invented set of plugins (docs/daw_commands.md, "Choose
-//! instruments"). Each sound has invented test results, most of them kept, so the tests don't
+//! The `instruments` search on an invented set of plugins (docs/guide/instruments.md, "Choosing an
+//! instrument"). Each sound has invented test results, most of them kept, so the tests don't
 //! depend on what is installed on this computer.
 //!
 //! The plugins:

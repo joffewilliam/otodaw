@@ -77,7 +77,7 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  Rust editor plays it, the Python renderer refuses a song that has one),
                  pan (-1 to 1, default 0: a balance like a track's) and pitch (-24 to 24 semitones,
                  default 0: speed and pitch change together); a channel rack step writes them
-                 (docs/daw_commands.md, "Named patterns"); the Rust editor plays them, the Python
+                 (docs/guide/named_patterns.md); the Rust editor plays them, the Python
                  renderer refuses a song that has one,
                  transpose (-24 to 24 semitones, default 0: the pitch moves and the length stays;
                  0.25 is 25 cents; `pitch` above changes the speed as well) and warp (default false:

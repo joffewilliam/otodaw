@@ -1,5 +1,5 @@
 //! Note clips as a list of notes: the note text read into notes and written back, for the piano
-//! roll and the `roll` command (docs/daw_commands.md, "Note text").
+//! roll and the `roll` command (docs/guide/notes.md, "Note text"; docs/guide/roll.md).
 //!
 //! The note text is the agent's format (`1 . . - | 1 . 5, .`) with a few additions that old
 //! texts never use, so every old text reads as before:

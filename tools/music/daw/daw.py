@@ -1,4 +1,4 @@
-"""The music creator app's command line (docs/daw_commands.md).
+"""The music creator app's command line (docs/guide/index.md).
 
     python tools/music/daw/daw.py <song> <command ...>     run one command
     python tools/music/daw/daw.py <song> -                 run commands from stdin, one per line

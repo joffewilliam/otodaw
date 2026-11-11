@@ -1,6 +1,6 @@
 // The playlist's edit logic (docs/editor.md part 11): clip places in beats, snapping, hit-testing
 // and the command lines each gesture sends. No drawing, no DOM and no Tauri here, so the tests run
-// in node (tests/playlist.test.ts). Every edit is a list of command lines from docs/daw_commands.md;
+// in node (tests/playlist.test.ts). Every edit is a list of command lines from docs/guide;
 // the timeline sends them as one batch (`edit`), and the command layer makes a batch from the
 // window one undo step.
 //

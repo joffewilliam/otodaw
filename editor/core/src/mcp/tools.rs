@@ -1,6 +1,7 @@
 //! The MCP tools and the server's instructions.
 
 use super::gaps;
+use super::guide;
 use super::inbox::wrote_while_you_worked;
 use super::levels;
 use super::transport::{Transports, TOOLS as TRANSPORT_TOOLS};
@@ -19,16 +20,14 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// The command guide, as built. The tool reads the code folder's copy first, so it stays
-/// current while the tools change.
-const GUIDE: &str = include_str!("../../../../docs/daw_commands.md");
-
 pub(super) const INSTRUCTIONS: &str = "\
 Tools for the music editor. You make the song open in the editor with short DAW commands, the \
-way a producer works in a DAW. Call guide once before your first run: it lists every command.
+way a producer works in a DAW. Call guide first, with no topic: it gives the order of work and \
+the list of guide topics. Then call guide with a topic for each area you are about to work in, and \
+only for those. In run, help lists every command and help <command> prints one command's usage, \
+options and examples.
 
-- run takes command lines, the same text as `daw.py <song> -` in the guide. Use run, not daw.py \
-in a shell.
+- run takes command lines, one per line. Use run, not daw.py in a shell.
 - Start each turn with changes and picks.
 - Treat the user's hand edits as direction, and carry them to similar places.
 - Change a user edit only when you need to, and say why in done.
@@ -43,7 +42,7 @@ ask for bounce and the genre says straight, make it bounce.
 - Give each new song an identity: a characteristic sound, a memorable rhythmic idea, and an \
 emotional direction that fit the brief. Compare with recent songs when their details are already \
 available; don't default to the same lead preset, melodic rhythm and contour, or chord loop. \
-Preserve continuity when requested. See the guide's Composing a distinct song section.
+Preserve continuity when requested. See the guide topic composing.
 - Genre files describe a style, not one previous project. Don't turn a project's key, preset, \
 melody shape or chord progression into a reusable requirement. Treat existing project-specific \
 choices as examples unless this user's brief calls for them.
@@ -67,13 +66,13 @@ be the right choice; novelty should serve the music, not become random notes or 
 the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.
 - For bounce, set swing= and accent= on note clips or tracks before you write timing or velocity \
-by hand. The guide's Writing bounce part shows how.
+by hand. The guide topic notes shows how.
 - A section or a clip can have its own key: key= on the section or the clip.
 - Stay in the song's key. measure and levels with a bar range print the key lines: key of the \
 samples, notes outside the key, key of the stems. OUT marks a sound that is out of key or out of \
 tune, SILENT marks a track with notes and no sound, and a line under problems (key problems in levels) names its track and bars. Fix each one \
 before done: retune or replace a sample, choose another preset when a track does not sound the \
-notes written, correct notes outside the key. The guide's Staying in key part lists each line \
+notes written, correct notes outside the key. The guide topic key lists each line \
 and its fix. done stops when a track whose pitch you changed has a key problem, or when the key \
 was not checked since the change.
 - clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
@@ -84,16 +83,16 @@ development tool, not proof of a new idea. Before done, run repeats all; fix acc
 and retain musically purposeful repetition. It compares this song's sections, not other songs, \
 and a clean report doesn't establish originality.
 - slice <sample> says what each slice sounds like. Read it before you choose slices.
-- changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide's \
-Tuning a recorded vocal part shows how.
-- For vocals, follow the guide's Mixing vocals part, in order.
+- changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide \
+topic vocals shows how.
+- For vocals, follow the mixing steps in the guide topic vocals, in order.
 - When offering alternatives (offer, option, offer end), make 2 to 6 meaningfully different \
 choices around the relevant musical decision. Pick a strong default and keep working; minor \
 reverb or level changes don't demonstrate a different composition or lead identity.
 - End each turn with done \"<summary>\".
 - A run still going after 4 minutes returns what it has so far and goes on in the background: \
 call status until it says the batch ended, then go on.
-- The user talks to you in the chat; skip the guide's notes commands. Messages the user sends \
+- The user talks to you in the chat; skip the notes commands in the guide topic user. Messages the user sends \
 while you work come after run's output.
 - You can't hear. After a render, call levels: it measures the last render per track and the \
 master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
@@ -109,8 +108,8 @@ treated.
 plugin_favourite, backups, open_backup, versions and restore_version do what the page's File menu, \
 Versions list, Open backup, plugin presets and sample folders do. They change things in your turn \
 only. restore_version and open_backup save the song as a version first and are one undo step. \
-Imports read only from the project folder and the user's sample folders. The guide says when to \
-use each.
+Imports read only from the project folder and the user's sample folders. The guide topic \
+projects says when to use each.
 - play, stop, seek, loop and record move the editor's playhead. They work in your turn only, and \
 only when the user allows them in Settings. If the user is playing or recording, they refuse: \
 leave the transport to the user. Don't play to check the song; use levels.";
@@ -198,8 +197,14 @@ fn tool_list() -> Vec<Tool> {
         .with_annotations(read_only()),
         Tool::new(
             "guide",
-            "The full command guide: every command with examples, sample edits, patterns, offers and the producer rules.",
-            no_args(),
+            "The command guide. With no topic: a short index with how commands are run, the order of work and the \
+             list of topics. Call it first. With a topic: that topic's commands, examples and rules. Read only the \
+             topics the task needs.",
+            schema(json!({
+                "type": "object",
+                "properties": {"topic": {"type": "string", "description": "A topic name from the index, like clips or effects. Leave it out for the index."}},
+                "additionalProperties": false
+            })),
         )
         .with_annotations(read_only()),
         Tool::new(
@@ -664,10 +669,13 @@ impl Inner {
                 }
                 text(t)
             }
-            "guide" => {
-                let f = self.settings.code.join("docs").join("daw_commands.md");
-                text(crate::word_bank::visible_guide(&self.settings, std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string())))
-            }
+            "guide" => match args.get("topic").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
+                None => text(guide::index(&self.settings)),
+                Some(topic) => match guide::topic(&self.settings, topic) {
+                    Ok(t) => text(t),
+                    Err(e) => fail(e),
+                },
+            },
             _ => Err(ErrorData::invalid_params(format!("no tool {name}"), None)),
         }
     }
@@ -727,11 +735,10 @@ impl Direct {
             .collect()
     }
 
-    /// The server's instructions and the command guide (the code folder's copy, else the built
-    /// one), as one text.
+    /// The server's instructions and the guide's index (the code folder's copy, else the built
+    /// one), as one text. The agent reads the topics with the `guide` tool.
     pub fn instructions(&self) -> String {
-        let f = self.tools.inner.settings.code.join("docs").join("daw_commands.md");
-        let guide = crate::word_bank::visible_guide(&self.tools.inner.settings, std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string()));
+        let guide = guide::index(&self.tools.inner.settings);
         format!("{INSTRUCTIONS}
 
 {guide}")

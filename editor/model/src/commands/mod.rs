@@ -1,5 +1,5 @@
 //! The command layer (port of tools/music/daw/commands.py): the same command syntax, output text
-//! and errors as `daw.py`. See docs/daw_commands.md for the commands and docs/model.md for the
+//! and errors as `daw.py`. See docs/guide for the commands and docs/model.md for the
 //! port.
 //!
 //! `Session::run(tokens)` runs one command under the song lock, saves the song when it changed

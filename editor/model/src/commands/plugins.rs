@@ -1,4 +1,4 @@
-//! The commands for hosted VST3 and CLAP plugins (Rust only; docs/daw_commands.md, "Plugins"):
+//! The commands for hosted VST3 and CLAP plugins (Rust only; docs/guide/instruments.md and docs/guide/effects.md):
 //! a plugin effect in a chain, a plugin instrument on a track, plugin values and presets, plugin
 //! automation, and the plugin list. The installed plugins come from the `Plugins` seam.
 
