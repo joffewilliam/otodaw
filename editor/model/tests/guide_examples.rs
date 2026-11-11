@@ -212,8 +212,8 @@ track add keys
 track set keys instrument="Grand piano"
 track add strings
 track set strings instrument="String section"
-track add kit
-track set kit instrument="Drum kit"
+track add drum_kit
+track set drum_kit instrument="Drum kit"
 track add fx
 group drums kick snare clap hat ohat
 return verb reverb size=70% wet=100%

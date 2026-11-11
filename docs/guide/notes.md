@@ -56,6 +56,10 @@ A drum kit instrument (`Drum kit`, `Drum machine kit`, `Brush kit`) plays one dr
 F#2 Closed hi-hat, A#2 Open hi-hat`). Note text is scale degrees, so give the clip
 `key="C major" octave=2`: then the degrees are fixed keys in any song key.
 
+Give the track a drum name (`drums`, `drum_kit`, `kick`, `hat`) or put it in a group named
+`drums`. The key check skips such a track; under any other name it reports every clap and hat
+as a note outside the key.
+
 | Degree | Key | Usual drum |
 |---|---|---|
 | `1` | C2 | Kick |
@@ -68,10 +72,10 @@ F#2 Closed hi-hat, A#2 Open hi-hat`). Note text is scale degrees, so give the cl
 
 One voice for each drum, `;` between them:
 
-<!-- test-setup: track set kit instrument="Drum machine kit" -->
+<!-- test-setup: track set drum_kit instrument="Drum machine kit" -->
 ```
-clip kit 9-10 notes "1 - - - 1 - - - 1 - - - 1 - - - ; - - - - 2 - - - - - - - 2 - - 2v40 ; #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 b7v80 -" key="C major" octave=2
-roll kit 9 add 2:4.5 D2 len=0.25 vel=60
+clip drum_kit 9-10 notes "1 - - - 1 - - - 1 - - - 1 - - - ; - - - - 2 - - - - - - - 2 - - 2v40 ; #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 b7v80 -" key="C major" octave=2
+roll drum_kit 9 add 2:4.5 D2 len=0.25 vel=60
 ```
 
 `roll` takes a key by its name (`D2`), so single hits and fills are easy to add (topic `roll`). A

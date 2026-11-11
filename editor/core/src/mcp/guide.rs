@@ -170,7 +170,7 @@ mod tests {
             let i = index(&s);
             assert!(i.starts_with("# Song agent guide"), "{}", &i[..40.min(i.len())]);
             assert!(i.chars().count() <= INDEX_LIMIT, "the index has {} characters", i.chars().count());
-            for part in ["## Run commands", "## Order of work", "## Topics", "`help <command>` prints the usage and examples", "`guide <topic>` and `levels <bars|section|all>` also work as lines of a batch"] {
+            for part in ["## Run commands", "## Order of work", "## Topics", "`help <command>` prints the usage and examples", "`guide <topic>` and `levels <bars|section|all>` also work as lines of a batch."] {
                 assert!(i.contains(part), "the index lacks {part}");
             }
             // the index lists exactly the topics there are, and each one has text

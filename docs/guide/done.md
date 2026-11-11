@@ -16,6 +16,9 @@ So work to the request and the plan, and use the checks as your ears:
 - **Fix what a line names; don't work around the check.** A line is the only way you learn what
   the song sounds like. An effect, a lane or a note change added only to make a line go away
   leaves the fault in the song and hides it from you.
+- **A loop needs new notes, not only a lane.** For `part never changes`, write the part's
+  version for the later sections. Automation alone is the fix only for a part that is meant to
+  repeat, such as an ostinato.
 - **Don't run `done` again just to get through.** A "fix these too" line stops `done` once. Running
   it a second time with nothing fixed sends the user a song you know has that fault.
 - **Never explain away a part the user named.** If they asked for an arpeggio and the song has
@@ -70,8 +73,9 @@ these four parts, each true of the song as it is:
 2. **Shape**: the sections and what changes from one to the next.
 3. **Sounds**: which sounds you shaped and how (controls changed, effects, automation), and which
    are presets or samples as loaded.
-4. **Unresolved**: every line still listed, and anything you know is weak, with the reason.
-   Write "none" only when that is so.
+4. **Unresolved**: every line still listed, and anything you know is weak, with the reason you
+   could not fix it. If you know the fix, make it before `done`: this is not a list of work you
+   skipped. Write "none" only when that is so.
 
 ```text
 done "Synthwave, 100 BPM, A minor, 64 bars. Parts: arpeggio = arp (9-56), gated snare = snare (17-56), analog bass = bass (9-64), lead = lead (25-56). Shape: intro pad and arp; verse adds bass and drums; build opens the pad filter with a riser; chorus adds lead an octave up and open hats; break is pad and arp only; outro drops drums. Sounds: bass is Synth bass 1 with cutoff 700 and velocity to cutoff 18; pad filter automated 25-32; lead glide 80 ms with mod wheel vibrato; snare has reverb then gate. Unresolved: too bright by 1.2 dB in the chorus (hats); kept because lowering them lost the drive."

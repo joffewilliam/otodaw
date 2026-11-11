@@ -62,7 +62,8 @@ a line go away: the lines are the only way you learn how the song sounds.
 a line that stops it once: that sends the user a fault you know about.
 - End each turn with done \"<summary>\". Say which track plays each part the user named and \
 where, what changes between sections, which sounds you shaped and which are as loaded, and what \
-is still wrong. Don't claim to have heard the song.
+is still wrong. If you know how to fix something, fix it before done instead of listing it. \
+Don't claim to have heard the song.
 - The user talks to you in the chat, so skip the note commands of the guide topic user. Messages \
 the user sends while you work come after run's output.";
 

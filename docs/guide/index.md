@@ -12,7 +12,8 @@ render it and say what is wrong, so run them after every section and fix what th
 - Quote values with spaces: `key="D# minor"`. Units: `-3dB`, `120Hz`, `120ms`, `35%`.
 - `help <command>` prints the usage and examples. `help <command> <word>` prints one form or
   option (`help clip remove`), `help <command> all` all of it.
-- `guide <topic>` and `levels <bars|section|all>` also work as lines of a batch.
+- `guide <topic>` and `levels <bars|section|all>` also work as lines of a batch. Read at most 3
+  topics in one batch: more is too long to come back whole.
 
 ## Order of work
 
@@ -21,8 +22,9 @@ render it and say what is wrong, so run them after every section and fix what th
 2. Set up: `song`, `genre show <id>`, `section` (topics `song`, `genres`).
 3. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
    `synth_recipes`, `synth_drums`).
-4. Write one section in one batch (topics `notes`, `writing`, `patterns`). Then
-   `measure <section>` and `levels <section>`, and fix what they list.
+4. One section at a time (topics `notes`, `writing`, `patterns`): write it in one batch, run
+   `measure <section>` and `levels <section>`, fix what they list, then write the next. A song
+   written in one batch carries each fault into every section.
 5. Make the sections differ and lead into each other (topics `arranging`, `automation`).
 6. Mix (topic `mixing`). Then `levels all` and `repeats all`, and fix what they list.
 7. Read topic `done`, then end the turn with `done "<summary>"`.
