@@ -22,7 +22,7 @@ A change that would leave a clip or an instrument on a slice past the last one i
 each slice, measured on the chopped audio after every edit, so you can pick a slice without
 hearing it:
 
-```
+```text
 bongo: 17 slices
  0  0.000 s  low hit, loud
  1  0.227 s  high hit, quiet

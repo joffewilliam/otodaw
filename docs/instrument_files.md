@@ -223,7 +223,7 @@ params = [
 ]
 ```
 
-`track set <track> instrument="Grand piano"` writes it (`docs/guide/instruments.md`); the key
+`track set <track> instrument="Grand piano"` writes it (`docs/guide/sounds.md`); the key
 is the id and the track's name. The song holds the id and the values that were set, never the
 audio or a path.
 

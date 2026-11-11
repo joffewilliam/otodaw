@@ -1,6 +1,6 @@
 // The instrument panel's logic with no page in it (so node can test it): which instrument a track
 // plays, the command lines that choose one, set a preset, a sample, a pad or a value, and how
-// values show. The panel is instrument.ts; the commands are in docs/guide/instruments.md
+// values show. The panel is instrument.ts; the commands are in docs/guide/synth.md
 // ("Built-in instruments").
 
 import { fxLane, type RecLane } from "../mixer/autorec_model.ts";

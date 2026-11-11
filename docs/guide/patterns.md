@@ -1,12 +1,16 @@
 # Patterns: step lines, notes in patterns and pattern clips
 
+<!-- test-setup: track add chops -->
+<!-- test-setup: track add lane -->
+<!-- test-setup: pattern new verse -->
+
 | Command | Example | Does |
 |---|---|---|
-| `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [swing=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line ("One line of steps" in this topic). `swing=<50-80>` plays every second step of each bar later. |
-| `pattern notes <name> <track> ["<notes>"] [sample=] [octave=1] [remove]` | `pattern notes verse bass sample=bass "1 . - 5," octave=2` | Gives a track notes in the pattern, or changes them. `remove` takes them out. |
+| `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [swing=] [add]` | `pattern chops 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line ("One line of steps" in this topic). `swing=<50-80>` plays every second step of each bar later. |
+| `pattern notes <name> <track> ["<notes>"] [sample=] [octave=1] [remove]` | `pattern notes verse bass "1 . - 5," octave=2` | Gives a track notes in the pattern, or changes them. `remove` takes them out. |
 | `pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=] [beats=]` | `pattern clip verse lane 9-16 loop` | Puts the pattern on the playlist as one block. See "Pattern clips" in this topic. |
 | `pattern trim <track> <bar[:beat]> [clip=] [left=] [beats=] [start=] [loop=on\|off]` | `pattern trim lane 9 left=2` | Moves the edges of a pattern clip. |
-| `pattern unique <track> <bar[:beat]> [clip=] [name=]` | `pattern unique lane 13` | Gives one pattern clip its own copy of the pattern. |
+| `pattern unique <track> <bar[:beat]> [clip=] [name=]` | `pattern unique lane 9` | Gives one pattern clip its own copy of the pattern. |
 
 Named patterns (`pattern new`, `row`, `set`, `place`) are in topic `named_patterns`.
 
@@ -34,8 +38,8 @@ length. `loop` makes a held slice repeat; without it a held slice plays once and
 ```
 pattern kick 25-40 kick "x - - - - - - - | x - - - - - x -"     kick on 1, extra on bar 2 beat 4
 pattern clap 25-40 clap "- - - - x - - -"                        half-time clap on beat 3
-pattern hats 25-40 hat "x x x x x x x x" gain=-3                 eighths
-pattern growl_a 32 growl "0 1 2 3 4 5 6 7"                       a fill in bar 32 only
+pattern hat 25-40 hat "x x x x x x x x" gain=-3                  eighths
+pattern chops 32 bass "0 1 2 3 4 5 6 7"                        a fill in bar 32 only
 ```
 
 The one-shot `pattern <track> <bars> <sample> "<steps>"` spreads each bar of the line over the song bar it lands on, so it follows 3/4, 6/8, 7/8 and signature changes; in a bar that isn't 4 beats long the line may also have as many steps as the signature's top number (7 in 7/8). `step=` is a fixed length in beats and ignores bars.
@@ -56,13 +60,13 @@ parts, with those tracks' effects and volume. `mute` on the track of the lane do
 block; `clip set ... mute` does.
 
 ```
-pattern clip verse lane 9                   one pass of the pattern, at bar 9
-pattern clip verse lane 9-16 loop           repeats the pattern to fill bars 9-16
-pattern clip verse lane 9 beats=6 start=1   six beats long, from beat 1 of the pattern
-pattern trim lane 9 left=2                  the left edge 2 beats later (less than 0: earlier)
-pattern trim lane 9 beats=3                 the right edge: 3 beats long
-pattern trim lane 9 loop=off                one pass
-pattern unique lane 13 name=verse_b         this clip gets its own copy of the pattern
+pattern clip verse lane 17                   one pass of the pattern, at bar 17
+pattern clip verse lane 25-32 loop           repeats the pattern to fill bars 25-32
+pattern clip verse lane 41 beats=6 start=1   six beats long, from beat 1 of the pattern
+pattern trim lane 25 left=2                  the left edge 2 beats later (less than 0: earlier)
+pattern trim lane 25:3 beats=3               the right edge: 3 beats long
+pattern trim lane 25:3 loop=off              one pass
+pattern unique lane 17 name=verse_b          this clip gets its own copy of the pattern
 ```
 
 An edit of the pattern changes every clip of it. `clip move`, `copy`, `split` and `remove` work on

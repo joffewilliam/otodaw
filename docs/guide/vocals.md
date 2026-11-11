@@ -14,7 +14,7 @@ try plays alone; `clip set ... unmute` brings one back.
 2. Add the corrector to that track. Leave out `root` and `scale` so it follows the song's key:
 
    ```
-   fx vocals add pitchfix speed=50ms strength=80%
+   fx vox add pitchfix speed=50ms strength=80%
    ```
 
    That is a natural starting point: the singer's slides and vibrato stay. Use a lower `speed`
@@ -22,19 +22,19 @@ try plays alone; `clip set ... unmute` brings one back.
    may ask for. Add it before any delay or reverb on the track (`at=1`). A corrector has one
    scale. If the song's sections change key, give `root=` and `scale=` for the section the take
    sings in; if the take crosses a key change, put each part on its own track.
-3. Check it. `fx vocals` shows the chain with the root and scale it took from the key.
-   `levels render=<bars>` shows the track still sounds at the level it had. To compare, use
-   `fx vocals bypass 1` and `fx vocals enable 1`. `measure` reads the sample before the chain, so
+3. Check it. `fx vox` shows the chain with the root and scale it took from the key.
+   `levels <bars>` shows the track still sounds at the level it had. To compare, use
+   `fx vox bypass 1` and `fx vox enable 1`. `measure` reads the sample before the chain, so
    its pitch notes on the take do not show the correction; do not pitch the sample to answer them.
    The user decides how it sounds, so ask them to listen.
 
-The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
+The take itself is not changed: `fx vox remove 1` or Undo gives back the original.
 
 ## Mixing vocals
 
 Use this order for any vocal track. The examples use a
 vocal track `vox` and a group `music` that holds everything else. You can't hear the result, so
-measure each step with `levels render=<bars>`, compare with the numbers before the step, and ask
+measure each step with `levels <bars>`, compare with the numbers before the step, and ask
 the user to listen at the end. The target numbers are starting points.
 
 `levels` reports the vocal and the group before the master, so compare them with each other. The
@@ -43,7 +43,7 @@ master figures include the master's own gain.
 1. Group the music, so one line of `levels` shows the whole backing:
 
    ```
-   group music keys sub
+   group music keys bass
    ```
 
 2. Clean up the low end. Add a low cut:
@@ -76,7 +76,7 @@ master figures include the master's own gain.
 
    ```
    fx keys add eq bell 3kHz -3dB q=1.5
-   sidechain keys sub from vox depth=2dB release=120ms
+   sidechain keys bass from vox depth=2dB release=120ms
    ```
 
    Check: `upper mid` falls on the track with the dip. The loudest 3 s of a ducked track falls by

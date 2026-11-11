@@ -862,7 +862,7 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         out.extend(defaults.rows.iter().map(line));
     }
     out.extend(section("Sampled instruments", "", &sampled, want.page, PAGE_SAMPLED));
-    out.extend(section("Built-in", ", only if nothing above fits. Say why in done", &built_in, want.page, PAGE_BUILT_IN));
+    out.extend(section("Built-in", ", to build a sound yourself (guide topic synth) or play your own samples", &built_in, want.page, PAGE_BUILT_IN));
     let unused: Vec<&str> = want
         .terms
         .iter()

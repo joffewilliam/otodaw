@@ -1,4 +1,4 @@
-//! `fx <track> show <n|effect|instrument> [<words>]` (docs/guide/instruments.md,
+//! `fx <track> show <n|effect|instrument> [<words>]` (docs/guide/synth.md,
 //! docs/guide/effects.md): the controls of each kind of instrument and effect, the word filter,
 //! what a wrong control name says, and choice controls set by name.
 //!

@@ -7,6 +7,7 @@ while the user records, and the user's playback stays theirs.
 | Tool | Use it when |
 |---|---|
 | `save_as` (`name`, `folder` optional) | You want a copy to try something risky on, or a loose song needs to become a project. It copies the project into the projects folder (or a folder inside it) and opens the copy. The old project stays as it was. A name that exists is refused. |
+| `save_file` (`path`, `text`) | You need a text file, such as a new genre file (topic `genres`). It works only inside the projects, song and sample folders, makes missing folders and replaces a file that is there. To change the song, use `run`. |
 | `rename_project` (`name`) | The user asks to rename the project. Only a project folder in the projects folder; a loose song needs `save_as` first. A name that exists is refused. |
 | `import_audio` (`files`) | The user says audio is in their project folder or a sample folder and it is not in the song yet. It copies the files into the project's `samples` folder and adds each as a sample; place them with `clip`. Other folders are refused: ask the user to add the folder to the sample folders in Settings. |
 | `import_midi` (`track`, `path`, `at_bar`) | The user has a MIDI file to use. The track needs an instrument. One note clip from `at_bar` (default 1), one undo step. Same folders as `import_audio`. |

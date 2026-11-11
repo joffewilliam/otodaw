@@ -1,81 +1,106 @@
-# Before done: balance rules, repeats and what done checks
+# done: what it checks, repeats, and the summary
 
 | Command | Example | Does |
 |---|---|---|
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first ("What done checks" in this topic). |
-| `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering ("Finding repeats" in this topic). |
+| `done "<summary>"` | `done "drop: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first. |
+| `repeats [<bars>\|<section>\|all]` | `repeats all`, `repeats drop` | Lists which bars play what an earlier section already played, without rendering. |
 
-## Balance rules
+## What a passing `done` means
 
-These hold in every genre. `done` and `levels` report the number beside each one. You can't hear,
-so read the numbers instead of trusting the mix to be fine.
+`done` going through is the least a song must be, not the goal. The checks read numbers: level,
+spectrum, width, repetition, the parts the user named. They can't tell whether the hook is worth
+hearing or the sounds fit the request. The user hears the song, not the checks.
 
-| Rule | The number that shows it |
-| --- | --- |
-| One thing owns the low end. | `same frequencies` names two tracks that both fill `sub` or `bass` at the same moments, 25% or more of that band each, for about 9 seconds. Cut one with eq or duck one with `sidechain`. |
-| One thing is the loudest at any moment. | `too loud` names a track 3 dB or more over the kick's hits, a hat less than 9 dB under them, a backing sound over the vocal, or anything but kick and bass with half of all the tracks' energy. Turn it down or thin it. |
-| The sound gets fuller and thinner between sections. | The `fullness` line in `levels`: how many tracks play and how far the level moves across the bars. The same count all the way through means the song stands still. |
-| Only the kick and the bass go under 60 Hz. | `rumble` names any other track with energy down there. Cut it: `eq <track> add lowcut 80Hz`. |
+So work to the request and the plan, and use the checks as your ears:
 
-To say what a track does when the sound can't, use `track set <t> job=`: `kick`, `drum`, `hat`,
-`bass`, `vocal`, `lead` or `pad` (`none` works it out from the sound; a name with `vocal` or `vox`
-in it counts as a vocal). `done` doesn't count effects: an effect that changes none of these
-numbers gains nothing, and a track with no effect is fine when the numbers are.
+- **Fix what a line names; don't work around the check.** A line is the only way you learn what
+  the song sounds like. An effect, a lane or a note change added only to make a line go away
+  leaves the fault in the song and hides it from you.
+- **A loop needs new notes, not only a lane.** For `part never changes`, write the part's
+  version for the later sections. Automation alone is the fix only for a part that is meant to
+  repeat, such as an ostinato.
+- **Don't run `done` again just to get through.** A "fix these too" line stops `done` once. Running
+  it a second time with nothing fixed sends the user a song you know has that fault.
+- **Never explain away a part the user named.** If they asked for an arpeggio and the song has
+  none, write the arpeggio. The summary is not the place to say why it is missing.
+- **Keep the genre the user asked for.** If it has no file, write the file (topic `genres`).
+- **Keep measuring.** One render and one fix is rarely enough: fix, run `levels` again, read it
+  again. Most songs need three or more rounds on the whole song.
 
-## What done checks
+Say why instead of fixing only when the line is wrong about this song: a drone piece that is
+meant to stay level, a style with no drums. Then say it plainly in the summary.
 
-A turn that only changed tracks is checked for those tracks: `too loud` and `same frequencies` on
-them, and their key. A turn that built at least half of the tracks the song plays answers for the
-whole song. It needs a render of the whole song with stems, newer than your last change:
-`levels render=all`.
+## Before `done`
 
-Lines in the numbered list keep `done` from going through until they are gone:
+1. `levels all`: a render of the whole song with stems, newer than your last change. `done` needs
+   it for a turn that built the song.
+2. `repeats all`: copies you didn't mean.
+3. Read your plan against the song (topic `plan`, "Before `done`").
+
+## What `done` checks
+
+A turn that only changed some tracks is checked for those tracks: `too loud` and
+`same frequencies` on them, and their key. A turn that built at least half of the tracks answers
+for the whole song.
+
+These lines keep `done` from going through until they are gone:
 
 | Line | It means | Fix |
-| --- | --- | --- |
-| `only repeats` | Every track plays the same 1, 2, 4 or 8 bars for more than 16 bars, or under 20% of the bars are new. A bar that the render plays 1.5 dB louder or softer, or 12% brighter or darker, than the bar it repeats counts as changed. | The line names bars and commands: a new ending, a track that leaves, an octave, a fill, a ramp. |
-| `silent` | More than 2 bars in a row with nothing in them. | Write something into them, or cut them. |
-| `too much low end`, `dull top end`, `thin mids`, `too bright`, `too much mid`, `thin low end` | A band is 3 dB or more outside what the genre's reference tracks measured. | The line names the tracks that hold the band and the dB to move. |
-| `mono` | Left and right are the same with three or more tracks beside kick and bass. | Pan two apart, give one a chorus or a stereo reverb. |
-| `no drums`, `no bass` | The genre file has them and no track plays them. | Add them, or write "no drums" and why in the summary. |
-| `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add it or set `song bars=`; a missing instrument can be named in the summary instead. |
+|---|---|---|
+| `only repeats` | Every track plays the same 1, 2, 4 or 8 bars for more than 16 bars, or under 20% of the bars are new. A bar the render plays 1.5 dB louder or softer, or 12% brighter or darker, than the bar it repeats counts as changed. | Write the bars as variations (topic `writing`): a new ending, a track that leaves, an octave, a fill, a ramp. |
+| `silent` | More than 2 bars in a row with nothing in them. | Write something into them, or cut them: `song bars=<n>`. |
+| `too much low end`, `dull top end`, `thin mids`, `too bright`, `too much mid`, `thin low end` | A band is 3 dB or more outside what the genre's reference tracks measured. | The line names the tracks that hold the band and the dB to move (topic `mixing`). |
+| `mono` | Left and right are the same with three or more tracks beside kick and bass. | Topic `mixing`, "Width". |
+| `no drums`, `no bass` | The genre file has them and no track plays them. | Add them. Only when the user asked for a song without them: write `no drums` or `no bass` and why in the summary. |
+| `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add the part; set the length. |
 
-Lines after "fix these too" stop `done` once each. Fix them, or say why in the summary; the next
-`done` goes through unless it finds a new kind of line, and lists them as still unresolved: `no change` (more than 16 bars with the same
+Lines after "fix these too" stop `done` once each: `no change` (more than 16 bars with the same
 level, brightness and tracks), `build doesn't rise`, `drop not bigger`, `rumble`,
 `part never changes` (a track that isn't drums plays its bars six times over or more with nothing
-automated on it), the same band lines when 1 to 3 dB outside, and `asked for` when a named
-instrument plays in under a third of the bars.
+automated on it), the band lines when 1 to 3 dB outside, and `asked for` when a named instrument
+plays in under a third of the bars. Fixes are in topics `arranging`, `writing`, `automation` and
+`mixing`.
 
-A `done` that goes through still lists what is left, what it found of the user's first message
-and notes such as a long song with no automation. Read them: going through isn't the same as good.
-A genre file can change the limits in `[checks]` (topic `genres`).
+A `done` that goes through still lists what is left and notes such as a song where nothing moves
+or sounds that are as loaded. Read them: they are the first things to fix when the user comes back.
+
+## The summary
+
+The user reads the summary instead of your work log. Write it so they know what they got, with
+these four parts, each true of the song as it is:
+
+1. **Parts**: each part the user named, the track that plays it and the bars it plays in.
+2. **Shape**: the sections and what changes from one to the next.
+3. **Sounds**: which sounds you shaped and how (controls changed, effects, automation), and which
+   are presets or samples as loaded.
+4. **Unresolved**: every line still listed, and anything you know is weak, with the reason you
+   could not fix it. If you know the fix, make it before `done`: this is not a list of work you
+   skipped. Write "none" only when that is so.
+
+```text
+done "Synthwave, 100 BPM, A minor, 64 bars. Parts: arpeggio = arp (9-56), gated snare = snare (17-56), analog bass = bass (9-64), lead = lead (25-56). Shape: intro pad and arp; verse adds bass and drums; build opens the pad filter with a riser; chorus adds lead an octave up and open hats; break is pad and arp only; outro drops drums. Sounds: bass is Synth bass 1 with cutoff 700 and velocity to cutoff 18; pad filter automated 25-32; lead glide 80 ms with mod wheel vibrato; snare has reverb then gate. Unresolved: too bright by 1.2 dB in the chorus (hats); kept because lowering them lost the drive."
+```
 
 ## Finding repeats
 
-`repeats` compares what each track plays, bar by bar, against every earlier part of the song. It
-reads the song only, so it needs no render. Run it before `done` on a song that has `clip copy` in
-it, because a copied section doesn't sound wrong in a report.
+`repeats` compares what each track plays, bar by bar, with every earlier part of the song. It
+reads the song only. Run it on any song that has `clip copy` in it.
 
-This checks repetition inside the current song, not resemblance to other songs. Use it to find
-accidental duplication; keep a recurring hook, ostinato or groove when it serves the music.
-Zero repeats is not a creative goal. Transposing, changing octaves or deleting notes can develop
-a motif, but passing this check does not establish a distinct melodic rhythm or musical identity.
-
-```
-chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, bobobo, chops, shaker
+```text
+chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, chops, shaker, kick
 clearing (49-56): 8 of 8 bars repeat trail (9-16) on 3 of 3 tracks: marimba, kalimba, bass
 ruins (17-24): nothing repeats an earlier section
 32 of 56 bars repeat an earlier section on most tracks
 ```
 
-- Each line names the earlier place and how many of the tracks that sound in the section repeat
-  it. `on 1 of 10 tracks: shaker` is a shaker pattern coming back, not a copied section. A part
-  that repeats a different earlier place gets an `also` line.
-- Notes count as the pitch, place and length they play; a velocity change alone doesn't make a part
-  different. Audio clips and step hits count as the sample and where in it they start.
-- A song or stretch of bars with no section is cut in 8-bar blocks.
-- One clip that plays over both places doesn't count. A track that plays one sample through most of
-  the song in long clips is left out.
-- A section where every track loops every 1, 2, 4 or 8 bars gets one extra line, like
+- Each line names the earlier place and how many of the section's tracks repeat it.
+  `on 1 of 10 tracks: shaker` is a shaker pattern coming back, not a copied section.
+- Notes count as the pitch, place and length they play; a velocity change alone doesn't make a
+  part different. Audio clips and step hits count as the sample and where in it they start.
+- A song or stretch with no section is cut in 8-bar blocks.
+- A section where every track loops every 1, 2, 4 or 8 bars gets a line like
   `verse (9-16): every track loops every 2 bars`.
+
+A hook, an ostinato or a groove that comes back on purpose is fine. A whole section that comes
+back unchanged is a copy: change something the listener hears (topics `arranging`, `writing`).
+Zero repeats isn't a goal, and passing this check doesn't make a melody good.

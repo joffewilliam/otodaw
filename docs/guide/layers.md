@@ -1,5 +1,8 @@
 # Layer tracks, split tracks and the arpeggiator
 
+<!-- test-setup: track add lay -->
+<!-- test-setup: track layer lay add pad -->
+
 ## Layer and split tracks
 
 A layer track has no sound of its own: its note

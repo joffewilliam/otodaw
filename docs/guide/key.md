@@ -1,7 +1,10 @@
 # Staying in key
 
+<!-- test-skip: notes outside the key: :: a line of the report, not a command -->
+<!-- test-skip: notes outside the key :: a line of the report, not a command -->
+
 Every pitched sound stays in the song's key, or in the key of its section or clip. You can't hear a
-wrong note, so read the key lines. `measure` and `levels render=<bars>` check the key and print
+wrong note, so read the key lines. `measure` and `levels <bars>` check the key and print
 three lines (`render <bars> stems` checks it too and prints only the key problems):
 
 - `key of the samples:` each audio clip's sample as the clip plays it, with its `pitch`, its
@@ -30,7 +33,7 @@ Each `OUT` has a line under `problems` in `measure` and under `key problems` in 
 
 Fix every key problem before `done`. The first `done` stops when a track whose notes, sample,
 instrument or plugin you changed this turn has a key problem, when one of them has notes outside
-the key, or when the key was not checked since those changes. Send `levels render=all` (or
+the key, or when the key was not checked since those changes. Send `levels all` (or
 `measure all`), fix what it lists and check again. A new song key or section key checks every
 track again. If a line is meant, say why in the next `done`'s summary; the next `done` goes
 through and says what is still unresolved.

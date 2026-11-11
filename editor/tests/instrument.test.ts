@@ -1,5 +1,5 @@
 // Tests for src/rack/instrument_model.ts: what a track plays, the command lines the instrument
-// panel sends (docs/guide/instruments.md, "Built-in instruments"), and how values show and move.
+// panel sends (docs/guide/synth.md), and how values show and move.
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";

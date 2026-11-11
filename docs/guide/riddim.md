@@ -1,5 +1,8 @@
 # Riddim: rules and a worked example
 
+<!-- test-song: empty -->
+<!-- test-skip: fx bass add clip 6dB trim=-3dB :: the group is made later in the topic -->
+
 ## Riddim rules
 
 Use these only for a song in the riddim genre.
@@ -83,7 +86,7 @@ measure
 
 `measure` answered with these problems (shortened):
 
-```
+```text
 - the mix peaks +1.2 dBFS before the master (over 0 dBFS): it arrives too hot; loudest is drums ...
 - the bus clipper cuts 13.9 dB on 10.6% of samples: the peaks are too high for the loudness ...
 - too few layers in drop: median 6 per bar, the reference drop sections have 7.5 to 10

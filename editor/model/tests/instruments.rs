@@ -1,4 +1,4 @@
-//! The `instruments` search on an invented set of plugins (docs/guide/instruments.md, "Choosing an
+//! The `instruments` search on an invented set of plugins (docs/guide/sounds.md, "Choosing an
 //! instrument"). Each sound has invented test results, most of them kept, so the tests don't
 //! depend on what is installed on this computer.
 //!
