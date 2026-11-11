@@ -124,15 +124,20 @@ fn c_genre(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let text = py::read_text(&genre_file(s, id)?).map_err(|e| CmdError::Bad(e.to_string()))?;
             let part = part.trim_matches(['[', ']']).to_lowercase();
             if part == "all" {
-                return Ok(text.lines().map(String::from).collect());
+                return Ok(crate::genres::all_part(&text, id, 1).map_err(CmdError::Bad)?.lines().map(String::from).collect());
             }
             match crate::genres::part(&text, &part) {
                 Some(t) => Ok(t.lines().map(String::from).collect()),
                 None => bad(format!("genre {id} has no part '{part}'; parts: {}, all (genre show {id} <part>)", crate::genres::parts(&text).join(", "))),
             }
         }
+        ["show", id, all, n] if all.eq_ignore_ascii_case("all") => {
+            let text = py::read_text(&genre_file(s, id)?).map_err(|e| CmdError::Bad(e.to_string()))?;
+            let Ok(n) = n.parse::<usize>() else { return bad(format!("genre show {id} all <n>: n is the part, a number")) };
+            Ok(crate::genres::all_part(&text, id, n).map_err(CmdError::Bad)?.lines().map(String::from).collect())
+        }
         ["check", id] => Ok(vec![format!("{id}: ok, {}", genre_file(s, id)?.display())]),
-        _ => bad("use: genre, genre show <id>, genre show <id> <part>, genre template or genre check <id>"),
+        _ => bad("use: genre, genre show <id>, genre show <id> <part>, genre show <id> all [<n>], genre template or genre check <id>"),
     }
 }
 
@@ -5290,7 +5295,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
         "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say in it which track plays each part the user asked for, what changes between the sections, which sounds you shaped, what is still wrong, and why you changed anything the user edited. done checks the turn first and refuses with a numbered list, the worst first: fix what a line names, render again with levels all, then run done again. A turn that built the song needs a render of the whole song newer than its last change. Some lines stop done only once, and a done with no change to the song since that stop is refused again. The guide topic done lists every line and its fix.", false, true, c_done),
-    cmd!("genre", ["genre", "genre show <id> [<part>|all]", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre show deep_house bass", "genre check dubstep"],
-        "List the genres, show one, or write a new one. genre show <id> is the genre in short: what it is, its tempo and keys, the layers and their roles, the sections, the numbers measure checks a render against and the rules that always hold. Its last line names the parts of the file: genre show <id> <part> gives one whole (the drum patterns are in drums, the bass and lead recipes in bass and melody), all gives the whole file. genre template gives the format and the folder for a new genre, genre check tests the file.", false, false, c_genre),
+    cmd!("genre", ["genre", "genre show <id> [<part>|all]", "genre show <id> all <n>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre show deep_house bass", "genre check dubstep"],
+        "List the genres, show one, or write a new one. genre show <id> is the genre in short: what it is, its tempo and keys, the layers and their roles, the sections, the numbers measure checks a render against and the rules that always hold. Its last line names the parts of the file: genre show <id> <part> gives one whole (the drum patterns are in drums, the bass and lead recipes in bass and melody), all gives the whole file; a file too long for one reply comes in parts of up to 20,000 characters, cut between its sections: all is part 1, all 2 the next, and each part ends with the line that gives the next. genre template gives the format and the folder for a new genre, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command> [<word>|all]]"], ["help", "help pattern", "help clip set", "help clip vel", "help track all"], "List the commands, or show one. A command with a long help shows its short form: every usage line and three examples. help <command> <word> then gives what the help says about one of its forms or options (its usage lines, the sentences and the examples that name the word), and help <command> all gives everything.", false, false, c_help),
 ];

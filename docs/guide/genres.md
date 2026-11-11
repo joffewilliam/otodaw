@@ -8,7 +8,7 @@ file of the song's genre.
 |---|---|---|
 | `genre` | `genre` | Lists the genres that have a file. |
 | `genre show <id>` | `genre show deep_house` | A summary: tempo, key habits, the main rules, and the names of the file's parts. |
-| `genre show <id> <part>` | `genre show deep_house drums` | One part in full: `meta`, `tempo`, `drums`, `bass`, `harmony`, `melody`, `layers`, `arrangement`, `mix`, `rules`, `creativity`, `measured`, `references`, `sources`. `all` prints the whole file, which is too long for one reply: ask for the parts you need. |
+| `genre show <id> <part>` | `genre show deep_house drums` | One part in full: `meta`, `tempo`, `drums`, `bass`, `harmony`, `melody`, `layers`, `arrangement`, `mix`, `rules`, `creativity`, `measured`, `references`, `sources`. `all` gives the whole file in parts of up to 20,000 characters: `all` is part 1, `all 2` the next; the summary says how many. Ask for the parts you need first. |
 | `genre template` | `genre template` | The format of a genre file and the folder it goes in. |
 | `genre check <id>` | `genre check deep_house` | Tests a file and lists what is wrong in it. |
 | `song genre=<id>` | `song genre=deep_house` | Sets the song's genre. |

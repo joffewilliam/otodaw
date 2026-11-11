@@ -128,6 +128,89 @@ pub fn parts(text: &str) -> Vec<String> {
     out
 }
 
+/// The most characters one part of `genre show <id> all` gives.
+pub const ALL_PART_CHARS: usize = 20_000;
+
+/// The whole genre file in parts of at most `ALL_PART_CHARS` characters, cut between its sections
+/// (a section longer than that is cut before one of its tables, else between lines). One part
+/// when the file fits.
+pub fn all_parts(text: &str) -> Vec<String> {
+    if text.chars().count() <= ALL_PART_CHARS {
+        return vec![text.to_string()];
+    }
+    let roots = parts(text);
+    // the file's sections in order, each as its lines (what comes before the first goes with it)
+    let mut chunks: Vec<Vec<&str>> = vec![];
+    let mut last: Option<Option<&str>> = None;
+    for (root, line) in by_section(text, &roots) {
+        if last.is_some_and(|l| l != root && root.is_some()) || chunks.is_empty() {
+            chunks.push(vec![]);
+        }
+        chunks.last_mut().unwrap().push(line);
+        last = Some(root);
+    }
+    let size = |ls: &[&str]| ls.iter().map(|l| l.chars().count() + 1).sum::<usize>();
+    // a section too long for one part: cut it before a table where it can, else between lines
+    let mut pieces: Vec<Vec<&str>> = vec![];
+    for c in chunks {
+        let mut cur: Vec<&str> = vec![];
+        for (i, l) in c.iter().enumerate() {
+            let table_next = i + 1 < c.len() && c[i + 1].starts_with('[');
+            cur.push(l);
+            let full = size(&cur) >= ALL_PART_CHARS * 3 / 4;
+            if (full && table_next) || size(&cur) >= ALL_PART_CHARS - 200 {
+                pieces.push(std::mem::take(&mut cur));
+            }
+        }
+        if !cur.is_empty() {
+            pieces.push(cur);
+        }
+    }
+    let mut out: Vec<Vec<&str>> = vec![];
+    for p in pieces {
+        match out.last_mut() {
+            Some(o) if size(o) + size(&p) <= ALL_PART_CHARS => o.extend(p),
+            _ => out.push(p),
+        }
+    }
+    out.into_iter().map(|ls| ls.join("\n") + "\n").collect()
+}
+
+/// `genre show <id> all [<n>]`: the whole file, or part `n` of it (1 when left out) when it is too
+/// long for one reply. A part starts with a comment line that says which part it is and the
+/// sections it holds, and ends with one naming the next part.
+pub fn all_part(text: &str, id: &str, n: usize) -> Result<String, String> {
+    let ps = all_parts(text);
+    let count = ps.len();
+    if n == 0 || n > count {
+        return Err(if count == 1 { format!("genre {id} all is one part: genre show {id} all") } else { format!("genre {id} all has parts 1 to {count}") });
+    }
+    if count == 1 {
+        return Ok(ps[0].clone());
+    }
+    let roots = parts(text);
+    let mut held: Vec<&str> = vec![];
+    for (root, _) in by_section(&ps[n - 1], &roots) {
+        if let Some(r) = root.filter(|r| !held.contains(r)) {
+            held.push(r);
+        }
+    }
+    let mut out = format!("# genre {id}, part {n} of {count}: {}\n", if held.is_empty() { "the start".to_string() } else { held.join(", ") });
+    out.push_str(&ps[n - 1]);
+    if n < count {
+        out.push_str(&format!("# the rest: genre show {id} all {}\n", n + 1));
+    }
+    Ok(out)
+}
+
+/// How the short form names the whole file: `all`, or `all 1` to `all <n>` when it is in parts.
+fn all_word(text: &str, id: &str) -> String {
+    match all_parts(text).len() {
+        1 => "all".to_string(),
+        n => format!("all (the whole file in {n} parts: genre show {id} all 1 to all {n})"),
+    }
+}
+
 /// One section of a genre file as it is written, None when the file has no such section.
 pub fn part(text: &str, name: &str) -> Option<String> {
     let roots = parts(text);
@@ -302,8 +385,9 @@ fn summary_with(g: &toml::Table, text: &str, id: &str, max: usize) -> String {
 
     l.push(String::new());
     l.push(format!(
-        "This is the short form: a line that ends with ... is cut. The whole file is in its parts. genre show {id} <part>, part one of: {}, all",
-        parts(text).join(", ")
+        "This is the short form: a line that ends with ... is cut. The whole file is in its parts. genre show {id} <part>, part one of: {}, {}",
+        parts(text).join(", "),
+        all_word(text, id)
     ));
     l.join("\n")
 }
@@ -487,6 +571,45 @@ list = [ { title = "x", url = "https://example.com", used_for = "tempo" } ]
                 assert!(all.contains(line), "{id}: '{line}' is in no part");
             }
         }
+    }
+
+    #[test]
+    fn the_whole_file_comes_in_parts_that_fit_a_reply() {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres");
+        let mut split = 0;
+        for id in names(&[&d]) {
+            let text = std::fs::read_to_string(d.join(format!("{id}.toml"))).unwrap();
+            let ps = all_parts(&text);
+            // in order, they are the file, line for line
+            assert_eq!(ps.concat().trim_end(), text.trim_end(), "{id}");
+            let n = ps.len();
+            let mut joined = String::new();
+            for k in 1..=n {
+                let p = all_part(&text, &id, k).unwrap();
+                assert!(p.chars().count() <= ALL_PART_CHARS + 200, "{id} part {k}: {} characters", p.chars().count());
+                let lines: Vec<&str> = p.lines().collect();
+                if n > 1 {
+                    assert!(lines[0].starts_with(&format!("# genre {id}, part {k} of {n}: ")), "{id}: {}", lines[0]);
+                    let tail = format!("# the rest: genre show {id} all {}", k + 1);
+                    assert_eq!(*lines.last().unwrap() == tail, k < n, "{id} part {k}");
+                }
+                for l in lines.iter().filter(|l| !(n > 1 && (l.starts_with(&format!("# genre {id}, part")) || l.starts_with("# the rest: genre show")))) {
+                    joined.push_str(l);
+                    joined.push('\n');
+                }
+            }
+            assert_eq!(joined.trim_end(), text.trim_end(), "{id}");
+            // the short form names the parts
+            let s = summary(&text, &id).unwrap();
+            if n > 1 {
+                split += 1;
+                assert!(s.ends_with(&format!("all (the whole file in {n} parts: genre show {id} all 1 to all {n})")), "{id}: {s}");
+            } else {
+                assert!(s.ends_with(", all"), "{id}");
+            }
+            assert!(all_part(&text, &id, n + 1).is_err());
+        }
+        assert!(split > 0, "no shipped genre is long enough to need parts");
     }
 
     #[test]
