@@ -300,7 +300,7 @@ static SAT_DEFS: [PDef; 5] = [
 /// sample (a glitch of 80 dB over full scale, which the input guard lets through as 10000) would
 /// otherwise sit in the 300 ms average for seconds: the curve holds the output down, so the
 /// output's average never sees it, and the gain stayed at its limit of 8 until it had decayed.
-pub(crate) const MATCH_MAX: f32 = 8.0;
+const MATCH_MAX: f32 = 8.0;
 
 pub struct SatCore {
     os: Option<Oversampler>,
