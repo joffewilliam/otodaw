@@ -209,6 +209,26 @@ impl Engine {
             }
             spec.nodes.push(gh);
         }
+        // removed inserts fade out: an insert the playing graph has on a node and this spec has
+        // nowhere goes back in at its old place, kept and bypassed, marked as leaving. The audio
+        // side fades it to the dry signal over the switch crossfade, then lets it go.
+        for n in spec.nodes.iter_mut().filter(|n| !n.ghost) {
+            let Some(old) = self.sent_nodes.iter().find(|o| o.id == n.id) else { continue };
+            let mut at = 0;
+            for os in &old.inserts {
+                if let Some(p) = n.inserts.iter().position(|s| s.id == os.id) {
+                    at = p + 1;
+                    continue;
+                }
+                if os.bypass || used.contains(&os.id) || !self.sent_devices.contains_key(&os.id) {
+                    continue;
+                }
+                used.insert(os.id);
+                n.inserts.insert(at, DeviceSlot { id: os.id, device: DeviceSource::Keep, sidechain: None, bypass: true });
+                n.leaving.push(os.id);
+                at += 1;
+            }
+        }
         // kept slots whose device is in the replaced graph become new slots with that device
         let mut reg = self.sent_devices.clone();
         for n in spec.nodes.iter_mut() {
@@ -369,12 +389,12 @@ fn skeletons_of(g: &Graph, clips: &HashMap<NodeId, Arc<ClipSet>>, mut out: Vec<N
             Some(o) => Output::Node(g.node(o).id),
             None => Output::None,
         };
-        s.sends = n
-            .sends
-            .iter()
-            .map(|x| crate::graph::SendSpec { to: g.node(x.to).id, level_db: 20.0 * x.level.target.max(1e-12).log10(), pre_fader: x.pre })
-            .collect();
+        s.sends = n.sends.iter().map(|x| crate::graph::SendSpec { to: g.node(x.to).id, level_db: x.level.target, pre_fader: x.pre }).collect();
         for (k, sl) in n.slots.iter().enumerate() {
+            // an insert that fades out is gone from the next graph
+            if sl.leaving {
+                continue;
+            }
             let d = DeviceSlot {
                 id: sl.id,
                 device: DeviceSource::Keep,

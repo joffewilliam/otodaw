@@ -127,7 +127,9 @@ fn switch_happens_at_the_next_bar_with_a_5_ms_crossfade() {
         }
     });
     let l = &out[0];
-    let first = l.iter().position(|v| (v - 0.1).abs() > 1e-6).unwrap();
+    // the clip has no fade of its own: it comes in over the shortest fade, 24 frames
+    assert!(l[0] == 0.0 && l[23] < 0.1 && (l[24] - 0.1).abs() < 1e-6, "{} {} {}", l[0], l[23], l[24]);
+    let first = 24 + l[24..].iter().position(|v| (v - 0.1).abs() > 1e-6).unwrap();
     assert_eq!(first, 2 * bar + 1, "the first changed frame (frame 0 of the fade is still the old level)");
     for k in 0..240 {
         let want = 0.1 + 0.1 * (k as f32 / 240.0);
@@ -259,8 +261,13 @@ fn automation_is_sample_accurate() {
     assert_eq!(r.audio[0][1233], 0.5);
     assert!((r.audio[0][1234] - 0.25).abs() < 1e-5);
     assert!((r.audio[0][3000] - 0.25).abs() < 1e-5);
-    assert_eq!(r.audio[0][3001], 0.0, "panned hard right");
-    assert!((r.audio[1][3001] - 0.25).abs() < 1e-5);
+    // a jump in a pan lane is spread over 72 frames (1.5 ms), so the gain makes no click: at the
+    // jump's frame the old value still holds, 72 frames on the new one does
+    assert!((r.audio[0][3001] - 0.25).abs() < 1e-5);
+    let steps = r.audio[0][3000..3080].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    assert!(steps < 0.25 * 0.025, "largest step across the pan jump {steps}");
+    assert_eq!(r.audio[0][3001 + 72], 0.0, "panned hard right");
+    assert!((r.audio[1][3001 + 72] - 0.25).abs() < 1e-5);
 }
 
 #[test]
@@ -377,10 +384,14 @@ fn master_gain_set_before_play_applies_from_the_first_frame() {
     eng.play();
     let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});
     let want = 0.5 * 10f32.powf(-2.0);
-    assert!(out[0].iter().all(|v| (v - want).abs() < 1e-6), "first frame {}", out[0][0]);
-    // while playing, a change fades over 5 ms
+    // (after the clip's own 24 frames of fade in)
+    assert!(out[0][24..].iter().all(|v| (v - want).abs() < 1e-6), "frame 24 {}", out[0][24]);
+    // while playing, a change glides over 30 ms, a straight line in dB
     eng.set_master_gain(0.0);
     let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});
     let j = out[0].iter().position(|v| (v - want).abs() > 1e-6).unwrap();
-    assert!(out[0][j] < 0.02 && (out[0][j + 240] - 0.5).abs() < 1e-6, "{} then {}", out[0][j], out[0][j + 240]);
+    assert!(out[0][j] < 0.02 && (out[0][j + 1439] - 0.5).abs() < 1e-6, "{} then {}", out[0][j], out[0][j + 1439]);
+    let half = 20.0 * (out[0][j + 719] / 0.5).log10();
+    assert!((half + 20.0).abs() < 0.05, "half way through the glide: {half} dB");
+    assert!(out[0][j..j + 1440].windows(2).all(|w| w[1] > w[0]));
 }
