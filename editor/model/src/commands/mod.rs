@@ -23,7 +23,7 @@ mod layer;
 mod autoclip;
 mod apply;
 mod consolidate;
-mod repeats;
+pub(crate) mod repeats;
 mod copychange;
 mod warp;
 mod steps;

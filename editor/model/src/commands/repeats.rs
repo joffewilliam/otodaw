@@ -53,6 +53,8 @@ struct Bars {
     what: Vec<Vec<u32>>,
     /// By track, then bar - 1: the clips that play in the bar.
     clips: Vec<Vec<Vec<u32>>>,
+    /// By track, then bar - 1: the bar only holds notes that started in an earlier bar.
+    held: Vec<Vec<bool>>,
 }
 
 impl Bars {
@@ -88,6 +90,7 @@ impl Bars {
                 audio_items(&tm, c, &mut put);
             }
         }
+        let held = items.iter().map(|rows| rows.iter().map(|row| !row.is_empty() && row.iter().all(|i| i.starts_with("h:"))).collect()).collect();
         let mut ids: HashMap<String, u32> = HashMap::new();
         let what = items
             .into_iter()
@@ -104,7 +107,7 @@ impl Bars {
                     .collect()
             })
             .collect();
-        Ok(Bars { tracks, what, clips })
+        Ok(Bars { tracks, what, clips, held })
     }
 
     fn at(&self, t: usize, bar: i64) -> u32 {
@@ -120,6 +123,20 @@ impl Bars {
     fn sounds(&self, t: usize, a: i64, b: i64) -> usize {
         (a..=b).filter(|&x| self.at(t, x) != 0).count()
     }
+}
+
+/// What every track plays in every bar, for `quality`: the tracks; by track then bar - 1 an id
+/// of what plays (equal ids play the same; 0 is nothing); and whether the bar only holds notes
+/// that started earlier.
+pub(crate) fn bar_ids(song: &Song) -> Option<(Vec<String>, Vec<Vec<u32>>, Vec<Vec<bool>>)> {
+    let b = Bars::read(song).ok()?;
+    Some((b.tracks, b.what, b.held))
+}
+
+/// The song's sections in order, the bars outside them cut in 8-bar blocks: name, first and
+/// last bar.
+pub(crate) fn parts(song: &Song) -> Vec<(Option<String>, i64, i64)> {
+    blocks(song).into_iter().map(|b| (b.name, b.a, b.b)).collect()
 }
 
 /// The track plays one sample through most of the song in long clips.

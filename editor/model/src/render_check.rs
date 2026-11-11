@@ -151,15 +151,9 @@ pub fn turn_scope(log: &ChangesLog, who: &str) -> TurnScope {
     t
 }
 
-/// An effect that changes the sound: not bypassed, and not a level trim or a meter.
-fn treats_sound(spec: &str) -> bool {
-    let w: Vec<&str> = spec.split_whitespace().collect();
-    w.last() != Some(&"bypass") && !matches!(w.first(), Some(&"gain") | Some(&"spectrum") | None)
-}
-
 /// The tracks the song actually plays: they have an unmuted clip, a placed pattern plays them, or
 /// a playing layer track sends notes to them.
-fn playing(song: &Song) -> BTreeSet<&str> {
+pub(crate) fn playing(song: &Song) -> BTreeSet<&str> {
     let mut plays: BTreeSet<&str> = BTreeSet::new();
     for c in song.clips.iter().filter(|c| !c.mute) {
         plays.insert(c.track.as_str());
@@ -181,28 +175,9 @@ fn playing(song: &Song) -> BTreeSet<&str> {
     plays
 }
 
-/// The plain tracks that play in the song and have no active effect of their own, among the
-/// tracks in `only`. Left out: muted and empty tracks, click tracks, layer tracks (their child
-/// tracks are what play), a track a `bounce` baked the effects into, and a track with `raw=`.
-///
-/// An effect on a group or a send to a return doesn't count: they treat a mix of sounds or add a
-/// copy, and the direct sound of the track is still untreated, which is the user's complaint.
-pub fn raw_tracks(song: &Song, only: &BTreeSet<String>) -> Vec<String> {
-    let plays = playing(song);
-    let baked = |name: &str| song.clips.iter().any(|c| c.track == name && c.sample.starts_with("track_render"));
-    song.tracks
-        .iter()
-        .filter(|t| t.kind == "track" && !t.mute && t.layer.is_empty() && t.output_of.is_empty() && t.raw.is_empty())
-        .filter(|t| only.contains(&t.name) && plays.contains(t.name.as_str()) && !baked(&t.name))
-        .filter(|t| !mix_stem::not_music(&t.name))
-        .filter(|t| !t.fx.iter().any(|f| treats_sound(f)))
-        .map(|t| t.name.clone())
-        .collect()
-}
-
-/// The problem lines of this turn for `done`: raw tracks it built, loud tracks it touched from a
-/// render newer than its last change, and the key of the tracks whose pitch it changed
-/// (`key_lines`). Nothing else, so a small edit stays small.
+/// The problem lines of this turn for `done`: loud tracks it touched from a render newer than its
+/// last change, and the key of the tracks whose pitch it changed (`key_lines`). Nothing else, so
+/// a small edit stays small. What a turn that built the song is judged by is in `quality`.
 pub fn turn_lines(song: &Song, name: &str, renders: &[PathBuf], t: &TurnScope, key: Option<&KeyCheck>) -> Vec<String> {
     let mut out = turn_mix_lines(song, name, renders, t);
     out.extend(key_lines(song, t, key));
@@ -211,30 +186,59 @@ pub fn turn_lines(song: &Song, name: &str, renders: &[PathBuf], t: &TurnScope, k
 
 fn turn_mix_lines(song: &Song, name: &str, renders: &[PathBuf], t: &TurnScope) -> Vec<String> {
     let mut out = vec![];
-    let raw = raw_tracks(song, &t.built);
-    if !raw.is_empty() {
-        out.push(format!("no effects: {} play with nothing on their own chain; add what the sound needs (fx <track> add ...), or say why: track set <track> raw=\"<why>\"", raw.join(", ")));
-    }
-    let render = mix_check::last_stems_render(renders).filter(|(_, _, when)| {
-        let w: chrono::DateTime<chrono::Local> = (*when).into();
-        t.last_change.as_deref().is_none_or(|c| w.format("%Y-%m-%d %H:%M:%S").to_string().as_str() >= c)
-    });
+    let render = mix_check::last_stems_render(renders).filter(|(_, _, when)| newer(when, t));
     match render {
         // nothing touched, nothing to read: stems of a long song take seconds
         Some(_) if t.touched.is_empty() => {}
         Some((mix, stems, _)) => {
             let bars = render_bars(song, name, &mix);
             let plain: HashSet<String> = song.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect();
-            for f in mix_stem::check(&stems, bars.as_ref(), &stated_jobs(song), &plain) {
+            for f in mix_stem::check_with(&stems, bars.as_ref(), &stated_jobs(song), &plain, &crate::quality::track_facts(song)) {
                 if f.tracks.iter().any(|n| t.touched.contains(n)) {
                     out.push(f.problem.line());
                 }
             }
         }
-        None if t.built.iter().any(|n| playing(song).contains(n.as_str())) => out.push("no stems newer than this turn's changes: send levels render=all (or render all stems), then done".to_string()),
+        None if t.built.iter().any(|n| playing(song).contains(n.as_str())) => out.push(NO_RENDER.to_string()),
         None => {}
     }
     out
+}
+
+/// What `done` says when a turn added sound and nothing was rendered with stems since.
+pub const NO_RENDER: &str = "no stems newer than this turn's changes: send levels render=all (or render all stems), then done";
+/// The same for a turn that built the song: the whole song has to be in the render.
+pub const NO_WHOLE_RENDER: &str = "no render of the whole song with stems newer than this turn's changes, so the song is not checked: send levels render=all (or render all stems), then done";
+
+/// The render was written after the turn's last change.
+fn newer(when: &std::time::SystemTime, t: &TurnScope) -> bool {
+    let w: chrono::DateTime<chrono::Local> = (*when).into();
+    t.last_change.as_deref().is_none_or(|c| w.format("%Y-%m-%d %H:%M:%S").to_string().as_str() >= c)
+}
+
+/// The turn built at least half of the tracks the song plays: `done` judges the whole song.
+pub fn built_most(song: &Song, t: &TurnScope) -> bool {
+    let plays = playing(song);
+    let built = plays.iter().filter(|p| t.built.contains(**p)).count();
+    built > 0 && built * 2 >= plays.len()
+}
+
+/// The last render with stems, for a `done` that judges the whole song.
+pub enum WholeRender {
+    /// The mix, its stems folder and its bars: all of the song, written after the last change.
+    Fresh(PathBuf, PathBuf, Bars),
+    /// There is one, but it is older than the last change or not of the whole song.
+    Stale,
+    /// The song was never rendered with stems.
+    Never,
+}
+
+pub fn whole_render(song: &Song, name: &str, renders: &[PathBuf], t: &TurnScope) -> WholeRender {
+    let Some((mix, stems, when)) = mix_check::last_stems_render(renders) else { return WholeRender::Never };
+    match render_bars(song, name, &mix) {
+        Some(b) if newer(&when, t) && b.first == 1 && b.starts.len() as i64 - 1 == song.info.bars => WholeRender::Fresh(mix, stems, b),
+        _ => WholeRender::Stale,
+    }
 }
 
 /// The jobs the agent gave the song's tracks.
@@ -502,19 +506,6 @@ mod tests {
 
     fn set_of(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn only_a_track_with_no_active_effect_of_its_own_is_raw() {
-        let only = set_of(&["pad", "kick"]);
-        assert_eq!(raw_tracks(&song_with(""), &only), vec!["pad"]);
-        assert_eq!(raw_tracks(&song_with("fx = [\"gain -3\"]"), &only), vec!["pad"]);
-        assert_eq!(raw_tracks(&song_with("fx = [\"eq lowcut 120Hz bypass\"]"), &only), vec!["pad"]);
-        assert_eq!(raw_tracks(&song_with("fx = [\"eq lowcut 120Hz\"]"), &only), Vec::<String>::new());
-        assert_eq!(raw_tracks(&song_with("mute = true"), &only), Vec::<String>::new());
-        assert_eq!(raw_tracks(&song_with("raw = \"lo-fi\""), &only), Vec::<String>::new());
-        // only the tracks this turn built count
-        assert_eq!(raw_tracks(&song_with(""), &set_of(&["kick"])), Vec::<String>::new());
     }
 
     /// 16 s of 16-bit stereo at 48 kHz.

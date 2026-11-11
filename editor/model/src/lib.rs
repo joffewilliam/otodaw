@@ -31,6 +31,7 @@ pub mod midifile;
 pub mod paths;
 pub mod pattern;
 pub mod pybridge;
+pub mod quality;
 pub mod render_check;
 pub mod repeat;
 pub mod py;

@@ -312,8 +312,8 @@ pub struct Track {
     /// What the track does in the song, as the agent stated it (`track set <t> job=`): kick,
     /// drum, bass, vocal, lead or pad. Empty: `stem_balance` works it out from the sound.
     pub job: String,
-    /// Why the track has no effects on purpose (`track set <t> raw=`). Empty: it isn't raw on
-    /// purpose, and `done` lists it when it has no active effect.
+    /// Why the track has no effects on purpose (`track set <t> raw=`), as a note for whoever
+    /// reads the song. No check reads it.
     pub raw: String,
 }
 

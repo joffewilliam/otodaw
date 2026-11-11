@@ -467,7 +467,13 @@ impl Inner {
         let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
         let plain: std::collections::HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
         let key = music_model::render_check::KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+        let genres = self.settings.code.join("docs").join("music_research").join("genres");
+        let checked = move || {
+            let found = loaded.as_ref().map(|s| music_model::quality::levels_lines(s, &genres, &mix, stems.as_deref(), bars.as_ref())).unwrap_or_default();
+            let faders = loaded.as_ref().map(music_model::quality::track_facts).unwrap_or_default();
+            levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref(), &found, &faders)
+        };
+        match tokio::task::spawn_blocking(checked).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
             Ok(t) => text(t),
             Err(e) => fail(e),
         }

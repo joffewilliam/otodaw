@@ -2313,7 +2313,7 @@ fn clip_split() {
 fn changes_and_hand_edits() {
     let mut e = T::new("changes").basic(8);
     e.run("pattern kick 1-2 hit \"x - - -\"");
-    e.fails("done \"first pass\"", "no effects: kick");
+    e.fails("done \"first pass\"", "no render of the whole song");
     e.run("done \"first pass\"");
     let mut user = e.other("user");
     u(&mut user, "track set kick vol=-6dB");
@@ -2537,16 +2537,15 @@ fn song_with_raw_track() -> T {
 #[test]
 fn done_stops_once_then_goes_through_and_says_what_is_left() {
     let mut e = song_with_raw_track();
-    let text = e.fails("done \"first go\"", "no effects: pad");
-    assert!(text.contains("fx <track> add") && text.contains("raw=") && text.contains("no effects: pad play"), "{text}");
-    assert!(text.contains("no stems newer"), "{text}");
+    let text = e.fails("done \"first go\"", "no render of the whole song");
+    assert!(text.starts_with("not done yet; fix these or say why in the next done's summary (the next done goes through):\n- ") && text.contains("\n- no render of the whole song with stems"), "{text}");
+    assert!(!text.contains("no effects"), "a track without an effect is not a problem by itself: {text}");
     let out = e.run("done \"first go\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");
-    assert!(out.iter().any(|l| l.starts_with("still unresolved: no effects: pad")), "{out:?}");
-    assert!(out.iter().any(|l| l.contains("still unresolved: no stems newer")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("still unresolved: no render of the whole song")), "{out:?}");
     // the next turn starts over
     e.run("clip pad 3 pad");
-    e.fails("done \"more pad\"", "no effects: pad");
+    e.fails("done \"more pad\"", "no render of the whole song");
 }
 
 /// A song whose `sour` track the fake key check finds out of key. Both tracks have an effect, so
@@ -2652,31 +2651,15 @@ fn a_track_raw_on_purpose_is_left_out_and_shows_in_its_line() {
     e.run("track set pad raw=\"lo-fi, left dry on purpose\"");
     assert!(e.run("track pad").iter().any(|l| l.contains("raw on purpose: lo-fi")));
     assert!(e.song().tracks.iter().any(|t| t.name == "pad" && t.raw == "lo-fi, left dry on purpose"));
-    // no effect is missing now; the only line left is the render it wants
-    let text = e.fails("done \"dry\"", "no stems newer");
-    assert!(!text.contains("no effects"), "{text}");
     e.run("track set pad raw=none");
     assert!(e.song().tracks.iter().any(|t| t.name == "pad" && t.raw.is_empty()));
-}
-
-#[test]
-fn a_bypassed_effect_or_a_group_effect_does_not_count() {
-    let mut e = song_with_raw_track();
-    e.run("fx pad add eq lowcut 200Hz");
-    e.run("fx pad bypass 1");
-    e.fails("done \"bypassed\"", "no effects: pad");
-
-    let mut e = song_with_raw_track();
-    e.run("group music pad");
-    e.run("fx music add eq lowcut 200Hz");
-    e.fails("done \"grouped\"", "no effects: pad");
 }
 
 #[test]
 fn a_small_edit_on_an_old_song_is_not_stopped() {
     let mut e = song_with_raw_track();
     // the song is old: a turn built it and finished
-    e.fails("done \"built\"", "no effects");
+    e.fails("done \"built\"", "no render of the whole song");
     e.run("done \"built\"");
     // make the hat quieter: no new sound, no render, nothing to do
     e.run("track set pad vol=-3");
@@ -4818,9 +4801,9 @@ fn repeats_compares_step_hits_by_slice_and_place() {
 }
 
 #[test]
-fn done_says_when_much_of_the_song_repeats() {
+fn done_refuses_a_song_that_mostly_repeats_until_it_changes() {
     let mut e = repeats_song("rep_done");
-    e.fails("done \"built\"", "no effects");
+    e.fails("done \"built\"", "no render of the whole song");
     e.run("done \"built\"");
     e.run("clip remove lead 1-8");
     let quiet = e.run("done \"first pass\"");
@@ -4828,11 +4811,18 @@ fn done_says_when_much_of_the_song_repeats() {
     e.run("clip copy lead 9-24 to 25");
     e.run("clip copy bass_a 9-24 to 25");
     e.run("clip copy shaker 9-24 to 25");
-    e.fails("done \"second pass\"", "no effects");
+    let text = e.fails("done \"second pass\"", "1. only repeats: 6 of the song's 32 sounding bars are new");
+    assert!(text.starts_with("not done: 1 thing to fix first, the worst first; done goes through when it is gone:"), "{text}");
+    assert!(text.contains("fix these too, or say why in the done summary:\n- "), "{text}");
+    // saying done again changes nothing
+    e.fails("done \"second pass\"", "1. only repeats");
+    // the copies go: what is left stopped done once already, so it goes through
+    e.run("clip remove lead 25-40");
+    e.run("clip remove bass_a 25-40");
+    e.run("clip remove shaker 25-40");
     let out = e.run("done \"second pass\"");
     assert!(out[0].starts_with("turn done"), "{out:?}");
-    assert_eq!(out[1], "16 of 32 bars repeat an earlier section on most tracks; repeats lists them");
-    assert!(out[2..].iter().all(|l| l.starts_with("still unresolved: ")), "{out:?}");
+    assert!(out[1..].iter().all(|l| l.starts_with("still unresolved: ")), "{out:?}");
 }
 
 #[test]
