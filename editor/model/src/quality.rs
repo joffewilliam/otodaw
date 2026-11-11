@@ -164,7 +164,10 @@ fn is_drum(song: &Song, name: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == name) else { return false };
     // an orchestra's drums: timpani, taiko, bass drum
     let l = format!("{} {}", t.name, t.group).to_lowercase();
-    crate::theory::names_drum(&[&t.name, &t.group]) || ["timp", "taiko", "cassa", "tympani"].iter().any(|w| l.contains(w)) || ["kick", "drum", "hat"].contains(&t.job.as_str()) || song.instrument(name).is_some_and(|p| p.id == "builtin:drums")
+    crate::theory::names_drum(&[&t.name, &t.group])
+        || ["timp", "taiko", "cassa", "tympani"].iter().any(|w| l.contains(w))
+        || ["kick", "drum", "hat"].contains(&t.job.as_str())
+        || crate::render_check::loads_drums(song, name) == Some(true)
 }
 
 /// The longest stretch of bars in which every track only plays what it played 1, 2, 4 or 8 bars

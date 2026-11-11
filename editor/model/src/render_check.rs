@@ -348,14 +348,38 @@ impl KeyCheck {
     }
 }
 
-/// Whether a track's notes are pitches. False for a drum sampler (its notes are pads) and for a
-/// track named as drums (a drum plugin's notes choose the drum).
+/// Whether a track's notes are pitches. The instrument it loads decides when it can: a drum
+/// sampler, a drum kit, a percussion instrument or a synth drum preset plays drums (its notes
+/// choose the drum); an instrument file that plays pitches, pitches. Otherwise a track named as
+/// drums plays drums (a drum plugin's notes choose the drum).
 pub fn plays_pitches(song: &Song, track: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == track) else { return true };
-    if song.instrument(track).is_some_and(|p| p.id == "builtin:drums") {
-        return false;
+    match loads_drums(song, track) {
+        Some(drums) => !drums,
+        None => !crate::theory::names_drum(&[&t.name, &t.group]),
     }
-    !crate::theory::names_drum(&[&t.name, &t.group])
+}
+
+/// Whether the instrument a track loads plays drums, when the instrument says: Some(true) for the
+/// drum sampler, a drum kit file, a generated percussion instrument and a synth preset of the
+/// Drums group; Some(false) for an instrument file or a generated instrument that plays pitches.
+/// None for the rest (a plugin, the synth with another preset or none, no instrument).
+pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
+    let p = song.instrument(track)?;
+    if p.id == "builtin:drums" {
+        return Some(true);
+    }
+    if let Some(g) = crate::builtin::generated(&p.id) {
+        return Some(g.family == "percussion");
+    }
+    if crate::builtin::file_id(&p.id).is_some() {
+        let lib = crate::instfile::library();
+        return lib.of_plugin(&p.id).map(|d| d.kind == crate::instfile::Kind::Kit);
+    }
+    if p.id == "builtin:synth" && instruments::synth::presets::info(&p.preset).is_some_and(|i| i.group == "Drums") {
+        return Some(true);
+    }
+    None
 }
 
 /// The notes of a track's note clips that are outside the key they read against.
