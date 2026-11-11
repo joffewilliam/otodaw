@@ -267,6 +267,10 @@ fn rows_say_what_the_pitch_does_and_default_sounds_are_listed() {
     assert!(rows(&piano, "Plugins").iter().any(|r| r.starts_with("track set <track> instrument=plugin:\"Lone Piano\" (")), "{piano:?}");
     assert!(!piano.iter().any(|l| l.starts_with("Other plugins")), "{piano:?}");
     assert_eq!(heading(&piano, "Sampled instruments"), "Sampled instruments, 1 that fits:");
+    // the built-ins are one more choice, not a last resort
+    let synth = e.run("instruments synth");
+    assert_eq!(heading(&synth, "Built-in"), "Built-in, 1 that fits, to build a sound yourself (guide topic synth) or play your own samples:");
+    assert!(!synth.iter().any(|l| l.contains("only if") || l.contains("nothing above")), "{synth:?}");
     assert_eq!(rows(&piano, "Sampled instruments"), ["felt_piano, soft upright piano, MIDI notes 21-108: track set <track> instrument=plugin:\"sfizz\" preset=\"felt_piano\" (warm, sustains, attack 40 ms, plays notes 24-96)"]);
 }
 
