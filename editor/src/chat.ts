@@ -37,6 +37,8 @@ const threadEl = el("thread"), box = el("chatbox") as HTMLTextAreaElement;
 const agentSel = el("chatagent") as HTMLSelectElement;
 const statusEl = el("chatstatus"), signinBtn = el("chatsignin"), restartBtn = el("chatrestart");
 const stopBtn = el("chatstop"), termWrap = el("term"), topState = el("agentstate");
+/// Where the thread and the sign-in terminal stand in the chat panel: `lend` puts them back there.
+const homes = [threadEl, termWrap].map((e) => ({ el: e, parent: e.parentElement!, next: e.nextElementSibling }));
 
 let cs: ChatState | null = null;
 let song = "";
@@ -424,11 +426,10 @@ export function watchChat(cb: (s: ChatState) => void): () => void {
 /// the first-run wizard) borrows them: they move into `host`, and `lend(null)` puts them back in
 /// the chat panel. The agent's answers, its permission buttons and its sign-in all keep working.
 export function lend(host: HTMLElement | null) {
-  const panel = el("chat");
   if (host) host.append(threadEl, termWrap);
   else {
-    panel.insertBefore(threadEl, box);
-    panel.insertBefore(termWrap, box);
+    // back where the page has them, whatever stands around them there
+    for (const h of homes) h.parent.insertBefore(h.el, h.next);
   }
   requestAnimationFrame(() => !termWrap.hidden && fit?.fit());
 }
