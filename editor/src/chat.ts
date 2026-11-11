@@ -8,7 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
 import { builtinModelValue, effortPatch, isBuiltin, modelPatch, type AgentId, type BuiltinFacts, type EffortOption, type ModelOption, type Settings } from "./settings/model";
 import { loadSettings, onSettings, saveSettings } from "./settings/store";
-import { addAttached, attachedFrom, chatPicks, chipLabel, chipTitle, effortGone, esc, insertDictated, micPress, removeAttached, savedPicks, toolHtml, userHtml, withAttached, type Attached, type Menu, type MicState } from "./chat_model";
+import { addAttached, attachedFrom, chatPicks, chipLabel, chipTitle, effortGone, esc, gotPast, insertDictated, micPress, removeAttached, savedPicks, toolHtml, userHtml, withAttached, type Attached, type Menu, type MicState } from "./chat_model";
 import { showError } from "./shell";
 import { DRAG_EVENTS, type DragDetail } from "./browser/model";
 import { C } from "./theme";
@@ -83,7 +83,7 @@ function itemHtml(it: Item, i: number): string {
   switch (it.role) {
     case "user": return userHtml(it.text, i);
     case "agent": return `<div class="m agent" data-i="${i}">${rich(it.text)}</div>`;
-    case "tool": return toolHtml(it, i);
+    case "tool": return toolHtml(it, i, it.status === "failed" && gotPast(cs?.thread?.items || [], i, !!cs?.working));
     case "permission": {
       const chosen = it.answer != null ? it.options.find((o) => o.id === it.answer) : null;
       const body = it.answer != null
@@ -114,8 +114,20 @@ function drawItem(i: number, it: Item) {
   if (end) threadEl.scrollTop = threadEl.scrollHeight;
 }
 
+/// A failed call the agent did not get past turns red when its turn ends.
+function redrawFailed() {
+  const end = atBottom();
+  (cs?.thread?.items || []).forEach((it, i) => {
+    if (it.role !== "tool" || it.status !== "failed") return;
+    const old = threadEl.querySelector(`[data-i="${i}"]`);
+    if (old) old.outerHTML = itemHtml(it, i);
+  });
+  if (end) threadEl.scrollTop = threadEl.scrollHeight;
+}
+
 function drawState(s: ChatState) {
   const threadChanged = cs?.thread?.id !== s.thread?.id || !cs;
+  const turnEnded = !!cs?.working && !s.working;
   cs = s;
   agentSel.value = s.agent;
   const st = s.status.state;
@@ -128,6 +140,7 @@ function drawState(s: ChatState) {
   thinkingEl.hidden = !s.working;
   thinkingEl.textContent = `${s.name} is thinking`;
   if (threadChanged) drawThread();
+  else if (turnEnded) redrawFailed();
   showTerm(s.term || pendingTerm);
   drawPicks();
   localModels();

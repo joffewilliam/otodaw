@@ -580,7 +580,8 @@ impl Inner {
             }
             "run" => {
                 // A tool error, not a protocol error: the agent reads it and calls again.
-                let Some(commands) = args.get("commands").and_then(Value::as_str) else {
+                // Agents often write `command`: it means the same, so it is taken as `commands`.
+                let Some(commands) = args.get("commands").or_else(|| args.get("command")).and_then(Value::as_str) else {
                     let got: Vec<&str> = args.keys().map(String::as_str).collect();
                     let got = if got.is_empty() { "no arguments".to_string() } else { format!("got {}", got.join(", ")) };
                     return fail(format!("run takes one argument, commands: the command lines, one per line ({got})"));

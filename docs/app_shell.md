@@ -485,9 +485,10 @@ The chat panel is a thread with the agent. Its title is the agent's name.
   of what it did.
 - Each tool call shows as one short grey line. A call to the editor's `run` tool shows as
   `14 commands`; the commands themselves are in **Changes**. Lines don't link to **Changes** yet.
-  A call that failed turns red and shows under its line the command that failed and its error, for
-  example `mix drums pan=-10` and `pan: -10 is outside -1 .. 1`; a failed call with no failed
-  command shows the first line of its message.
+  A call that failed stays grey when the agent got past it: a later call in the same turn finished.
+  A failed call the turn ended on turns red and shows under its line the command that failed and
+  its error, for example `mix drums pan=-10` and `pan: -10 is outside -1 .. 1`; a failed call with
+  no failed command shows the first line of its message.
 - While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
 - A message sent during a turn reaches the agent at its next batch, as notes do in the spec. A
   message the agent hasn't read when the turn ends is sent as the next turn.

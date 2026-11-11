@@ -3533,7 +3533,7 @@ fn four_four_one_shot_is_unchanged() {
     let mut e = T::new("pat_sig_44").basic(8);
     let out = e.run("pattern kick 1-4 hit \"x - x - | x x x x\"");
     assert!(out[0].contains("2-bar pattern, 12 clips (3.0 per bar, 75% of beats sounding)"), "{out:?}");
-    e.fails("pattern kick 1-4 hit \"x x x x x x x\"", "7 steps; a bar needs 1, 2, 3, 4, 6, 8, 12, 16, 24, 48 (or set step=1/16 and any length)");
+    e.fails("pattern kick 1-4 hit \"x x x x x x x\"", "7 steps, 1 fewer than 8; a bar needs 1, 2, 3, 4, 6, 8, 12, 16, 24, 48 (or set step=1/16 and any length)");
 }
 
 #[test]
@@ -5075,4 +5075,67 @@ fn pitchfix_with_no_key_says_to_set_one() {
     e.run("fx v add pitchfix root=A scale=minor");
     e.run("fx v remove 1");
     e.run("fx v add pitchfix scale=chromatic");
+}
+
+#[test]
+fn repeats_in_note_text_and_step_lines_are_written_out() {
+    let mut e = T::new("repeats").basic(8);
+    // a note clip: the song holds the written-out text
+    e.run("clip pad 1-2 bass notes \"(#2 -)*8 | 1 . -*2\"");
+    assert_eq!(e.clips("pad")[0].notes.as_deref(), Some("#2 - #2 - #2 - #2 - #2 - #2 - #2 - #2 - | 1 . - -"));
+    // whole bars repeat as bars
+    e.run("clip pad 3-6 bass notes \"(1 . 3 . | 5 . . .)*2\"");
+    assert_eq!(e.clips("pad")[1].notes.as_deref(), Some("1 . 3 . | 5 . . . | 1 . 3 . | 5 . . ."));
+    // text with no repeat is kept as typed
+    e.run("clip pad 7 bass notes \"1 .  3 .\"");
+    assert_eq!(e.clips("pad")[2].notes.as_deref(), Some("1 .  3 ."));
+    e.fails("clip pad 8 bass notes \"(1 -)\"", "notes: '(1 -)' needs *<times> after it");
+    // a wrong count says how far off it is
+    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "bar 1 has 17 steps, 1 more than 16; a bar needs one of");
+    e.fails("clip pad 8 bass notes \"(1 -)*7\"", "bar 1 has 14 steps, 2 fewer than 16");
+    // a one-line pattern
+    e.run("pattern kick 1-2 hit \"(x - - -)*4\"");
+    assert_eq!(e.clips("kick").len(), 8);
+    e.fails("pattern kick 3-4 hit \"(x -)*9\"", "bar 1 of the pattern has 18 steps, 2 more than 16; a bar needs");
+    // a pattern's row and its notes
+    e.run("pattern new beat");
+    e.run("pattern row beat kick sample=hit \"(x - - -)*4\"");
+    e.run("pattern notes beat pad sample=bass \"(1 . 5 .)*2\"");
+    let p = e.song().patterns[0].clone();
+    assert_eq!(p.rows[0].steps, "x - - - x - - - x - - - x - - -");
+    assert_eq!(p.notes[0].notes, "1 . 5 . 1 . 5 .");
+    e.fails("pattern row beat kick \"(x -)*9\"", "the row has 18 steps; the pattern has 16");
+}
+
+#[test]
+fn track_pan_is_percent_and_takes_the_stored_value_too() {
+    let mut e = T::new("track_pan").basic(4);
+    let pan = |e: &T, t: &str| e.song().track(t).unwrap().pan.v;
+    e.run("track add gtr_l vol=-6 pan=-70");
+    assert_eq!(pan(&e, "gtr_l"), -0.7);
+    e.run("track set pad pan=100");
+    assert_eq!(pan(&e, "pad"), 1.0);
+    e.run("track set pad pan=35%");
+    assert_eq!(pan(&e, "pad"), 0.35);
+    e.run("track set pad pan=1%");
+    assert_eq!(pan(&e, "pad"), 0.01);
+    // -1 to 1 with no % is the stored value
+    e.run("track set pad pan=0.3");
+    assert_eq!(pan(&e, "pad"), 0.3);
+    e.run("track set pad pan=-1");
+    assert_eq!(pan(&e, "pad"), -1.0);
+    e.run("track set pad pan=0");
+    assert_eq!(pan(&e, "pad"), 0.0);
+    e.fails("track set pad pan=150", "pan: 150 is outside -100 .. 100");
+    e.fails("track set pad pan=-101%", "pan: -101 is outside -100 .. 100");
+    e.fails("track set pad pan=left", "pan: 'left' is not a number");
+    // automation takes the same values
+    let out = e.run("automate pad pan 1:-70 2:0.5 3:100%");
+    assert_eq!(out, ["automated pad pan: 1:-0.7, 2:0.5, 3:1"]);
+    let lane = e.song().automation.iter().find(|a| a.track == "pad" && a.param == "pan").unwrap().clone();
+    assert_eq!(lane.points.iter().map(|p| p.value.v).collect::<Vec<_>>(), [-0.7, 0.5, 1.0]);
+    e.fails("automate pad pan 1:-170", "pan: -170 is outside -100 .. 100");
+    e.run("automate kick pan lfo square 0.5hz depth=50");
+    let lfo = e.song().automation.iter().find(|a| a.track == "kick").unwrap().lfo.clone().unwrap();
+    assert_eq!(lfo.depth.v, 0.5);
 }

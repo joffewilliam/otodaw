@@ -504,9 +504,12 @@ async fn run_logs_the_agent_as_who() {
     let mine: Vec<_> = log.iter().filter(|r| r.get(3).is_some_and(|c| c.contains("mcp_a"))).collect();
     assert_eq!(mine.len(), 1, "{log:?}");
     assert_eq!(mine[0][1..], ["agent:claude", "ok", "track add mcp_a vol=-3"]);
-    // a wrong argument name is a tool error the agent can read and fix
+    // `command` is taken as `commands`
     let (t, err) = call(&c, "run", json!({"command": "show tracks"})).await;
-    assert!(err && t.contains("run takes one argument, commands") && t.contains("got command"), "{t}");
+    assert!(!err && t.contains("ok: 1 command"), "{t}");
+    // any other argument name is a tool error the agent can read and fix
+    let (t, err) = call(&c, "run", json!({"lines": "show tracks"})).await;
+    assert!(err && t.contains("run takes one argument, commands") && t.contains("got lines"), "{t}");
     // a failing line comes back as a tool error in the command's own words
     let (t, err) = call(&c, "run", json!({"commands": "track set mcp_a vol=99"})).await;
     assert!(err && t.contains("line 1 failed"), "{t}");

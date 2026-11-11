@@ -277,7 +277,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             need(2, "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [swing=<50-80>|swing=none] [remove]")?;
             let i = find(song, &x.pos[0])?;
             let track = x.pos[1].clone();
-            let steps_text = if x.pos.len() > 2 { Some(x.pos[2..].join(" ")) } else { None };
+            let steps_text = if x.pos.len() > 2 { Some(crate::repeat::expand(&x.pos[2..].join(" ")).map_err(CmdError::Bad)?.into_owned()) } else { None };
             let line = edit(song, i, |song, p| {
                 let at = p.rows.iter().position(|r| r.track == track);
                 if x.fl.contains("remove") {
@@ -323,7 +323,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             need(2, "pattern notes <name> <track> [\"<notes>\"] [sample=<sample>] [octave=1] [remove]")?;
             let i = find(song, &x.pos[0])?;
             let track = x.pos[1].clone();
-            let text = if x.pos.len() > 2 { Some(x.pos[2..].join(" ")) } else { None };
+            let text = if x.pos.len() > 2 { Some(crate::repeat::expand(&x.pos[2..].join(" ")).map_err(|e| CmdError::Bad(format!("notes: {e}")))?.into_owned()) } else { None };
             let line = edit(song, i, |song, p| {
                 let at = p.notes.iter().position(|n| n.track == track);
                 if x.fl.contains("remove") {

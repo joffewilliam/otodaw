@@ -2,8 +2,8 @@
 
 | Command | Example | Does |
 |---|---|---|
-| `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. |
-| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (topic `instruments`), `swing=<50-80>` and `accent="1 .6 .8 .6"` (or `none`) for its note clips (topic `notes`). |
+| `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. `pan=` is -100 (left) to 100 (right), as a note's pan; `%` may follow. |
+| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=` (-100 to 100), `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (topic `instruments`), `swing=<50-80>` and `accent="1 .6 .8 .6"` (or `none`) for its note clips (topic `notes`). |
 | `track mute <name>` | `track mute drums` | Mutes a track; `track unmute <name>` unmutes it. The same as `track set <name> mute`. A track called `mute` or `unmute` keeps the name unless a track follows. |
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
 | `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
