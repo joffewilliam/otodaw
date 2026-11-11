@@ -1,0 +1,22 @@
+name = "Plucked psaltery"
+family = "strings"
+kind = "pitched"
+programs = []
+words = ["psaltery", "zither", "plucked", "folk", "early music"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 1
+release_ms = 500
+
+[options]
+step = 1
+max_seconds = 7
+fade_seconds = 2.0
+
+[[parts]]
+folder = "Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck"

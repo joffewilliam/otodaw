@@ -1,0 +1,22 @@
+name = "Bowed vibraphone"
+family = "mallets"
+kind = "pitched"
+programs = []
+words = ["vibes", "bowed", "metal bars", "glassy", "swell"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 5
+release_ms = 800
+
+[options]
+step = 1
+max_seconds = 9
+fade_seconds = 2.5
+
+[[parts]]
+folder = "Idiophones/Struck Idiophones/Vibraphone/Bowed"

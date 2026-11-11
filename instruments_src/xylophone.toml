@@ -1,0 +1,22 @@
+name = "Xylophone"
+family = "mallets"
+kind = "pitched"
+programs = [13]
+words = ["mallet", "wooden bars", "percussion", "orchestra", "struck"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 1
+release_ms = 300
+
+[options]
+step = 1
+max_seconds = 4
+fade_seconds = 0.8
+
+[[parts]]
+folder = "Idiophones/Struck Idiophones/Xylophone/Medium Mallets"

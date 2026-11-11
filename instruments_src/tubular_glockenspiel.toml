@@ -1,0 +1,25 @@
+name = "Tubular glockenspiel"
+family = "mallets"
+kind = "pitched"
+programs = []
+words = ["glock", "metal tubes", "mallet", "percussion", "struck", "toy"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 1
+release_ms = 600
+
+[options]
+step = 1
+max_seconds = 5
+fade_seconds = 1.5
+
+[[parts]]
+folder = "Idiophones/Struck Idiophones/Tubular Glockenspiel"
+match = '^(?P<note>[A-G]#?\d)_(?P<dyn>quiet|medium|loud)(?P<rr>\d)$'
+dyn = ["quiet", "medium", "loud"]
+skip = '^(G1|A1)_'
