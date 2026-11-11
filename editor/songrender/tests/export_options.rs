@@ -275,13 +275,15 @@ fn bad_options_are_refused_and_nothing_is_written() {
 }
 
 /// SHA-256 of the mix and of the `lead` stem of the default export of each format, taken from
-/// the code as it was before the options were added.
+/// the code as it was before the options were added, and taken again when the engine began to
+/// smooth a looped clip's seam (the song's clips loop a tone; with that smoothing off the files
+/// are the ones from before, byte for byte).
 const BEFORE: &[(Format, &str, &str, &str)] = &[
-    (Format::Wav24, "t.wav", "0a96a7df88b87154742ffa20f11e82636f6f2537a6a09d2fcfc586fbca1abeb1", "d1df5d66a960f2548fec12c166b828c4e4b156820de999a4d4aa0d73410ffe49"),
-    (Format::Wav32f, "t.wav", "4cb6f257ace7ac2abe0c67045b1e0f8ec5f69565935e7f7b629ac32f2a2465cb", "f7a010a7b2b4292d9a994681693096e4a3fb6535802ad31f5143e59b57160570"),
-    (Format::Mp3, "t.mp3", "5bc72b206a0a737cc0ec7099e672d0f0838582d14efad58054c2c9a93f0a5b9c", "9aa82ad05efb0f5c1d683a8cdfcc4c189b092883b107d7331bc5086a5c6168a2"),
-    (Format::Flac, "t.flac", "3af80c2e4d7aaf7a9cb08d10d740fd9be134fc165f3b182850f5386326e6f63d", "9c886b399bee6910b910a3a2ea02c5f695777ffb631eeee8f36608d9b5b12f8c"),
-    (Format::Ogg, "t.ogg", "3b55168556cdccb5ac97b7a304cc87e655780e9b8a6179acd5ae75383c64d65f", "fdaf14565312ac3b35409f23de1c96c884a899dc13dd3a7604a8f2dbfc3adc9f"),
+    (Format::Wav24, "t.wav", "6d5795ccb4a794faf334efefa7f8685c6ccad26f13439423549807bce65a37ca", "486ccd7d84d29c10a02fa8537e7c454623bf431575c2dbf7e8f0d253b7ee84e2"),
+    (Format::Wav32f, "t.wav", "d140238458c54a9e98e6a4f9fbdbd76351e87944ee69ebe0ba80c4338a784799", "becff07ef4b0d054ebade16d179a46efbce272af9e623972dd915a1708133861"),
+    (Format::Mp3, "t.mp3", "2185c31e65b2e0c2414ec4ddb561f04cb6c294b634b5921c000e6d0c67e40f16", "e6550696df1652da93ddffbffd0451f772a86760afaca49c6b7fed8ed3f303ee"),
+    (Format::Flac, "t.flac", "06fca46a1b07cef4ce919cd89ada1ded948cf9d170e59d628bacf557d3eae74c", "8812ce0e50dd1eec1ce2e2aaeceb1eae843cca526dfa1dc7cd96e6f77fab1f09"),
+    (Format::Ogg, "t.ogg", "b5835104c4c053a480f1c63eee01f8c1691852595ee7fd8174a39a38f7cee528", "44d066693ce6027d7d51baea60744561932290b09374e3e385b6a2a1ab552b3b"),
 ];
 
 fn hash(f: &Path) -> String {

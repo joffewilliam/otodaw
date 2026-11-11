@@ -231,12 +231,29 @@ fn ids_stay_and_unchanged_devices_are_kept() {
     let b = map(&s, &mut ids, &MapOptions::default());
     assert_eq!(a.nodes, b.nodes);
     let (ab, bb) = (node(&a, "bass"), node(&b, "bass"));
-    // instrument and eq kept, filter rebuilt (new id), duck kept
-    assert_eq!(new_devices(bb), vec![false, false, true, false]);
+    // every device kept: a filter whose cutoff changed stays, and the playing device gets the value
+    assert_eq!(new_devices(bb), vec![false, false, false, false]);
     assert_eq!(ab.instrument.as_ref().unwrap().id, bb.instrument.as_ref().unwrap().id);
     assert_eq!(ab.inserts[0].id, bb.inserts[0].id);
-    assert_ne!(ab.inserts[1].id, bb.inserts[1].id);
+    assert_eq!(ab.inserts[1].id, bb.inserts[1].id);
     assert_eq!(ab.inserts[2].id, bb.inserts[2].id);
+    let cutoff = dsp::spec::parse("filter").unwrap().params().iter().find(|p| p.name == "cutoff").unwrap().id;
+    assert_eq!(b.params, vec![(bb.inserts[1].id, cutoff, 900.0)]);
+    // the filter's kind is not a value a playing device takes: a new device (new id)
+    s.set_fx("bass", vec!["eq lowcut 30Hz".into(), "filter hp cutoff=900Hz res=0.3".into()]).unwrap();
+    let b2 = map(&s, &mut ids, &MapOptions::default());
+    let b2b = node(&b2, "bass");
+    assert_eq!(new_devices(b2b), vec![false, false, true, false]);
+    assert_ne!(ab.inserts[1].id, b2b.inserts[1].id);
+    assert!(b2.params.is_empty());
+    // bypass is the slot's: the device stays
+    s.set_fx("bass", vec!["eq lowcut 30Hz bypass".into(), "filter hp cutoff=900Hz res=0.3".into()]).unwrap();
+    let b3 = map(&s, &mut ids, &MapOptions::default());
+    let b3b = node(&b3, "bass");
+    assert_eq!(new_devices(b3b), vec![false, false, false, false]);
+    assert!(b3b.inserts[0].bypass && b3b.inserts[0].id == ab.inserts[0].id);
+    s.set_fx("bass", vec!["eq lowcut 30Hz".into(), "filter hp cutoff=900Hz res=0.3".into()]).unwrap();
+    map(&s, &mut ids, &MapOptions::default());
     // a fader change keeps every device
     assert_eq!(new_devices(node(&b, "kick")), vec![false]);
     // a new clip rebuilds the note player only
