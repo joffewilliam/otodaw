@@ -138,7 +138,13 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let env = s.env.clone();
     let song = s.need_mut()?;
     let word = a.first().map(|w| w.as_str()).unwrap_or("list");
-    let x = split_args(&a[a.len().min(1)..], &["clips", "remove", "loop", "mute"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample", "octave", "start", "beats", "left", "name", "loop", "clip"]))?;
+    // the names after the word (a pattern, a track) are names even when they read as a flag
+    let lead = match word {
+        "row" | "notes" | "clip" | "clone" | "rename" => 2,
+        "list" => 0,
+        _ => 1,
+    };
+    let x = split_args_at(&a[a.len().min(1)..], lead, &["clips", "remove", "loop", "mute"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample", "octave", "start", "beats", "left", "name", "loop", "clip"]))?;
     let need = |n: usize, usage: &str| -> CR<()> {
         if x.pos.len() < n {
             return bad(usage);

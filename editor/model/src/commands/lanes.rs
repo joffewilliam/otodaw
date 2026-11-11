@@ -49,7 +49,7 @@ fn plural(n: usize) -> &'static str {
 }
 
 pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
-    let x = split_args(a, &["hold", "line"], Some(&["clip", "curve", "at", "to"]))?;
+    let x = split_args_at(a, 1, &["hold", "line"], Some(&["clip", "curve", "at", "to"]))?;
     if x.pos.len() < 3 {
         return bad(USAGE);
     }

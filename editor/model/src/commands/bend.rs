@@ -106,7 +106,7 @@ pub(super) fn insert(pts: &mut Vec<BendPoint>, p: BendPoint) {
 }
 
 pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
-    let x = split_args(a, &["hold", "line"], Some(&["clip", "curve", "at", "to", "range"]))?;
+    let x = split_args_at(a, 1, &["hold", "line"], Some(&["clip", "curve", "at", "to", "range"]))?;
     if x.pos.len() < 3 {
         return bad(USAGE);
     }

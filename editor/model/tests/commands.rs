@@ -1630,6 +1630,37 @@ fn pattern() {
 }
 
 #[test]
+fn tracks_named_like_option_words_parse() {
+    let mut e = T::new("option_words").basic(8);
+    e.run("track add loop");
+    e.run("track add mute");
+    // the track's place takes the name, and the same word later is still the option
+    e.run("pattern loop 1-2 hit \"x - - -\" loop");
+    assert_eq!(e.clips("loop").len(), 2);
+    assert!(e.clips("loop").iter().all(|c| c.r#loop));
+    e.run("clip set loop 1 gain=-3 mute");
+    let c = e.clips("loop");
+    assert!(c[0].gain_db.v == -3.0 && c[0].mute, "{:?}", c[0]);
+    e.run("clip move loop 2 to 4");
+    assert_eq!(e.clips("loop").iter().map(|c| c.bars[0]).collect::<Vec<_>>(), [1, 4]);
+    e.run("clip mute 1-2 hit");
+    e.run("clip set mute 1 gain=-6");
+    assert_eq!(e.clips("mute")[0].gain_db.v, -6.0);
+    e.run("automate mute volume 1:0 5:-6");
+    assert_eq!(e.song().automation[0].track, "mute");
+    e.run("sidechain loop from kick depth=6dB");
+    assert!(!e.song().track("loop").unwrap().sidechain.is_empty());
+    e.run("sidechain loop off");
+    assert!(e.song().track("loop").unwrap().sidechain.is_empty());
+    e.run("pattern new beat");
+    e.run("pattern row beat loop sample=hit \"x - - - - - - - - - - - - - - -\"");
+    e.run("pattern row beat mute sample=hit \"- - - - x - - - - - - - - - - -\"");
+    assert_eq!(e.song().patterns[0].rows.iter().map(|r| r.track.as_str()).collect::<Vec<_>>(), ["loop", "mute"]);
+    e.run("pattern row beat loop remove");
+    assert_eq!(e.song().patterns[0].rows.len(), 1);
+}
+
+#[test]
 fn a_one_line_pattern_takes_the_marks_of_a_named_row() {
     let mut e = T::new("one_line_marks").basic(8);
     e.run("pattern kick 1 hit \"x@80 xp-40 x@64t7f800q4 x\" gain=-3");

@@ -1599,7 +1599,7 @@ fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 
 fn c_sidechain(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let mut x = split_args(a, &["off"], Some(&["depth", "release", "attack", "from"]))?;
+    let mut x = split_args_at(a, 1, &["off"], Some(&["depth", "release", "attack", "from"]))?;
     if x.fl.contains("off") {
         for t in &x.pos {
             song.set_track(t, |t| t.sidechain = IndexMap::new())?;
@@ -2188,7 +2188,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         a
     };
     let is_lfo = a.len() > 2 && py::lower(&a[2]) == "lfo";
-    let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args(a, &["off"], Some(&["fx"]))? };
+    let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args_at(a, 1, &["off"], Some(&["fx"]))? };
     let lt = if is_lfo { Some(lfo_text(&x)?) } else { None };
     if x.pos.len() < 2 {
         return bad("automate <track> <param> <bar:value> ...");
@@ -3079,7 +3079,7 @@ pub(super) fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_b
 
 fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let x = split_args(a, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
+    let x = split_args_at(a, 1, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
     let pos = &x.pos;
     if pos.len() != 4 || pos[2] != "to" {
         return bad(format!("clip {} <track|*> <bars> to <bar[:beat]> [track=] [clip=]", if keep { "copy" } else { "move" }));
@@ -3200,7 +3200,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let settings = s.env.settings.clone();
     let song = s.need_mut()?;
     let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "transpose", "octave", "glide", "vel", "velocity", "release", "name", "color", "clip", "swing", "accent", "key"];
-    let mut x = split_args(a, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
+    let mut x = split_args_at(a, 1, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
     if x.pos.len() != 2 {
         return bad("clip set <track> <bar[:beat]> <option>=<value> ...");
     }
@@ -3904,7 +3904,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return super::patterns::run(s, a);
     }
     let song = s.need_mut()?;
-    let x = split_args(a, &["loop", "add", "reverse"], Some(&["gain", "step", "start", "fade_in", "fade_out", "swing"]))?;
+    let x = split_args_at(a, 1, &["loop", "add", "reverse"], Some(&["gain", "step", "start", "fade_in", "fade_out", "swing"]))?;
     if x.pos.len() < 4 {
         return bad("pattern <track> <bars> <sample> \"<steps>\"");
     }
