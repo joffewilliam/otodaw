@@ -43,7 +43,7 @@ is the VST3 and CLAP list the plugin commands take.
 and the settings key `instrument_folders`), no audio. In a song one is a built-in table with the
 id `builtin:inst:<id>` and the kind word `instrument`; `builtin::base_values` gives its starting
 values from the file. `named` (`editor/model/src/named.rs`) is the one list of every instrument
-that loads by a plain name: the instrument files and the generated instruments (`generated()`).
+that loads by a plain name: the instrument files and the generated instruments (`generated()`: the synth's presets).
 `track set <t> instrument="<name>"` looks the name up there (`List::find`: any case, a start of
 the name that only one has, and errors that list the close names), the `instruments` search
 lists them under **Instruments** with the command that loads each, and the instrument panel

@@ -335,14 +335,20 @@ starts that way. An instrument file comes before a generated instrument with the
 To register a generated instrument:
 
 1. Add one entry to `generated()` in `editor/model/src/named.rs`: `Named { plugin_id, name,
-   family, words, programs, kit, keys, file: None }`. `plugin_id` is the id its song table has
-   (`builtin:<something>`), `keys` is the text lists show (`A0-C8`).
+   family, words, programs, kit, keys, file: None, preset }`. `plugin_id` is the id its song table
+   has (`builtin:<something>`), `keys` is the text lists show (`A0-C8`). `preset` is empty, or the
+   preset of the device the name loads.
 2. Make the id a built-in device, as for every built-in instrument: `kind_of` and `make` in
    `editor/model/src/builtin.rs` (its parameters and the song checks come from the device), and
    `device_for` in `editor/songrender/src/builtins.rs` (the device the render and the live player
    build). `sound` in the same file measures its description.
 
 Nothing in the commands, the search or the panel changes.
+
+The synth's factory presets are registered this way: `generated()` makes one entry per preset of
+`instruments::synth::presets::LIST`, with the id `builtin:synth` and the preset's name
+(`docs/instruments.md`, "Factory presets"). A new preset in that list is an instrument with a
+name without another step, apart from its line in `synth_sounds.txt`.
 
 ## Building the recorded instruments
 
