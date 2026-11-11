@@ -26,6 +26,7 @@
 mod gaps;
 pub mod guide;
 mod halt;
+mod in_batch;
 mod inbox;
 pub mod levels;
 mod tools;
