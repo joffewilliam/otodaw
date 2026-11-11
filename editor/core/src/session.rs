@@ -730,15 +730,18 @@ plugins:
             let _ = done.send(());
             return None;
         }
-        let batch = Batch::new(text);
-        let next = batch.upcoming().map(|(i, l)| (i, l.to_string()));
-        run.with(|s| s.running = next);
-        // an agent's batch: the song before it, read again if the file changed
-        let before = if key.1 != USER {
+        // an agent's batch, when there is a check after it: the song before it, read again if the
+        // file changed. Read before the batch shows its first line as running, so a stop then
+        // lands on that line, not on this read.
+        let checked = self.after_batch.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let before = if key.1 != USER && checked {
             self.sessions.get_mut(&key).and_then(|s| s.refresh().ok().and_then(|_| s.song.clone()))
         } else {
             None
         };
+        let batch = Batch::new(text);
+        let next = batch.upcoming().map(|(i, l)| (i, l.to_string()));
+        run.with(|s| s.running = next);
         Some(Current { key, batch, run, done, before })
     }
 
