@@ -1,5 +1,6 @@
 //! Sampler sound-quality checks by measurement: the reading kernel's pass band and fold-back,
-//! values that move every frame, and the 0 ms release.
+//! loops whose seams the kernel reads through, the crossfade of a loop that starts at the
+//! sample's start, values that move every frame, and the 0 ms release.
 //!
 //! Spectra use the audit programs' measurement (examples/audit_common): a Kaiser window with
 //! side lobes under -150 dB.
@@ -81,9 +82,85 @@ fn pitching_up_does_not_fold_back() {
     }
 }
 
+/// 37 sine cycles in 2048 frames: loops seamlessly at 2048 frames.
+fn cycles(frames: usize, phase: f64) -> Vec<f32> {
+    (0..frames).map(|i| (2.0 * PI * 37.0 * i as f64 / 2048.0 + phase).sin() as f32).collect()
+}
+
+fn looped(data: Vec<f32>, mode: f64, ls: f64, le: f64, xfade: f64, semis: f64) -> Vec<f32> {
+    let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(data, SR)), 60.0);
+    s.set_param(p::LOOP, mode);
+    s.set_param(p::LOOP_START, ls);
+    s.set_param(p::LOOP_END, le);
+    s.set_param(p::XFADE, xfade);
+    s.set_param(p::FINE, (semis - semis.floor()) * 100.0);
+    let (l, _) = render(&mut s, SR, SKIP + N, &[on(0, (60.0 + semis.floor()) as u8, 1)]);
+    l[SKIP..].to_vec()
+}
+
+#[test]
+fn a_seamless_loop_stays_seamless() {
+    // the kernel read zeros past a loop that ends at the sample's end, and the sample's own
+    // frames past any other loop end: -60..-80 dB of junk at each pass of the seam
+    let base = 37.0 / 2048.0 * SR;
+    let cases = [("whole sample", 2048, 0.0, 1.0), ("middle third", 6144, 1.0 / 3.0, 2.0 / 3.0), ("last half", 4096, 0.5, 1.0)];
+    for (name, frames, ls, le) in cases {
+        for (phase, cut) in [(0.0, "zero crossing"), (PI / 2.0, "peak")] {
+            for semis in [0.05, 7.0, 12.0, -12.0] {
+                for xfade in [0.0, 10.0] {
+                    let x = looped(cycles(frames, phase), 1.0, ls, le, xfade, semis);
+                    let r = harmonic_report(&x, SR, &[base * (semis / 12.0f64).exp2()], 1);
+                    let any = db(r.all.amp / r.fund);
+                    println!("{name}, cut at a {cut}, {semis:+} st, crossfade {xfade} ms: {any:.1} dB");
+                    assert!(any < -110.0, "{name}, cut at a {cut}, {semis:+} st, crossfade {xfade} ms: {any:.1} dB");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ping_pong_loop_turns_smoothly() {
+    // a cosine of 64 frames a cycle with the loop from its first to its last peak: played back
+    // and forth it is the same cosine going on; the kernel reads the turned frames at both ends
+    let data: Vec<f32> = (0..=1280).map(|i| (2.0 * PI * i as f64 / 64.0).cos() as f32).collect();
+    for semis in [0.0, 0.05, 7.0, -12.0] {
+        let x = looped(data.clone(), 2.0, 0.0, 1.0, 0.0, semis);
+        let r = harmonic_report(&x, SR, &[750.0 * (semis / 12.0f64).exp2()], 1);
+        let any = db(r.all.amp / r.fund);
+        println!("ping-pong {semis:+} st: {any:.1} dB");
+        assert!(any < -100.0, "ping-pong {semis:+} st: {any:.1} dB");
+    }
+}
+
 /// Largest frame-to-frame change in `x[a..b]`.
 fn step(x: &[f32], a: usize, b: usize) -> f32 {
     (a..b).map(|i| (x[i + 1] - x[i]).abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_loop_from_the_sample_start_can_crossfade() {
+    // the loop cuts a 441.3 Hz sine mid-cycle and starts at the sample's start, so there is
+    // nothing before it to fade to: the crossfade used to be turned off. It now fades the loop's
+    // first frames from the frames after its end, which keeps the loop's length
+    let src = sine(441.3, 48000);
+    let run = |xfade: f64| {
+        let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(src.clone(), SR)), 69.0);
+        s.set_param(p::LOOP, 1.0);
+        s.set_param(p::LOOP_START, 0.0);
+        s.set_param(p::LOOP_END, 0.4071);
+        s.set_param(p::XFADE, xfade);
+        render(&mut s, SR, 4 * 48000, &[on(0, 69, 1)]).0
+    };
+    let (hard, soft) = (run(0.0), run(30.0));
+    let natural = (2.0 * PI * 441.3 / SR) as f32;
+    let (hs, ss) = (step(&hard, 1000, 4 * 48000 - 1) / natural, step(&soft, 1000, 4 * 48000 - 1) / natural);
+    println!("loop from the sample start: largest change x{hs:.2} of the tone's own without a crossfade, x{ss:.2} with 30 ms");
+    assert!(hs > 3.0, "the test loop should click without a crossfade (x{hs:.2})");
+    assert!(ss < 1.3, "x{ss:.2}");
+    // the loop keeps its length: one seam every 0.4071 s
+    let seams = |x: &[f32]| (1000..x.len() - 1).filter(|&i| (x[i + 1] - x[i]).abs() > 3.0 * natural).count();
+    assert!(seams(&hard) >= 8, "seams {}", seams(&hard));
 }
 
 #[test]

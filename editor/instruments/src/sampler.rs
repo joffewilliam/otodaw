@@ -198,12 +198,20 @@ struct Voice {
     slice_pitch: f32,
     gain: f32,
     gated: bool,
-    // play region in logical frames: [s, e); physical = reverse ? s + e - 1 - p : p
+    // play region in logical frames: [s, e); physical = reverse ? s + e - 1 - p : p. All whole
+    // frames. A forward loop plays ls..le and goes on from ls; a ping-pong loop turns at frames
+    // le and ls.
     s: f64,
     e: f64,
     ls: f64,
     le: f64,
+    /// Forward loop crossfade over the loop's last frames, toward the frames before its start.
     xfade: f64,
+    /// Forward loop crossfade over the loop's first frames (after going round), from the frames
+    /// after its end: for a loop with too few frames before its start.
+    xstart: f64,
+    /// The loop has been gone round at least once.
+    wrapped: bool,
     edge_fade: f64,
     fade_in: bool,
     fade_out: bool,
@@ -518,16 +526,29 @@ impl Sampler {
                 Some((x, y)) => (x as f64, y as f64),
                 None => (ps.cur(p::LOOP_START) as f64 * n, ps.cur(p::LOOP_END) as f64 * n),
             };
-            v.ls = ls.clamp(a, b);
-            v.le = le.clamp(v.ls, b);
+            v.ls = ls.clamp(a, b).round();
+            v.le = le.clamp(v.ls, b).round();
+            if loop_mode == 2 {
+                // a ping-pong loop turns on its last frame, which must be one of the sample's
+                v.le = v.le.min(b - 1.0);
+            }
             v.looping = if v.le - v.ls >= 2.0 { loop_mode } else { 0 };
             v.edge_fade = edge;
             v.fade_in = a > 0.0;
             v.fade_out = b < n;
         }
         if v.looping == 1 {
-            let x = ps.cur(p::XFADE) as f64 / 1000.0 * z.sample.rate;
-            v.xfade = x.min(v.ls - v.s).min(v.le - v.ls).max(0.0);
+            // the crossfade blends the loop's last frames with the frames before its start, or,
+            // where there are more frames after its end (a loop from the sample's start has none
+            // before it), its first frames with the frames after its end; either keeps the
+            // loop's length. A loop with no frames on either side has no crossfade.
+            let x = (ps.cur(p::XFADE) as f64 / 1000.0 * z.sample.rate).round().max(0.0).min(v.le - v.ls);
+            let (before, after) = (v.ls - v.s, v.e - v.le);
+            if before >= x || before >= after {
+                v.xfade = x.min(before);
+            } else {
+                v.xstart = x.min(after);
+            }
         }
         v.pos = v.s;
         let vel_amp = ps.cur(p::VEL_AMP);
@@ -663,6 +684,7 @@ impl Sampler {
             1 => {
                 if v.pos >= v.le {
                     v.pos -= v.le - v.ls;
+                    v.wrapped = true;
                 }
                 true
             }
@@ -670,7 +692,8 @@ impl Sampler {
                 if v.pos >= v.le {
                     v.pos = 2.0 * v.le - v.pos;
                     v.dir = -1.0;
-                } else if v.pos < v.ls {
+                    v.wrapped = true;
+                } else if v.pos < v.ls && v.wrapped {
                     v.pos = 2.0 * v.ls - v.pos;
                     v.dir = 1.0;
                 }
@@ -678,6 +701,63 @@ impl Sampler {
             }
             _ => v.pos < v.e,
         }
+    }
+
+    /// Whether a read at logical position `pos` reaches across the loop's ends, where the frames
+    /// the kernel would read from the sample are not the ones that play.
+    #[inline]
+    fn at_seam(v: &Voice, pos: f64, reach: f64) -> bool {
+        match v.looping {
+            1 => pos + reach >= v.le || (v.wrapped && v.xfade == 0.0 && pos - reach < v.ls),
+            2 => pos + reach > v.le || (v.wrapped && pos - reach < v.ls),
+            _ => false,
+        }
+    }
+
+    /// The logical frame that plays at logical frame `t` of the loop as it goes round: past the
+    /// end a forward loop goes on from its start, a ping-pong loop turns back; before the start
+    /// (once it has gone round) come the frames of the end, unless a crossfade there played the
+    /// frames before the start.
+    #[inline]
+    fn loop_frame(v: &Voice, t: i64) -> i64 {
+        let (ls, le) = (v.ls as i64, v.le as i64);
+        match v.looping {
+            1 => {
+                if t >= le || (v.wrapped && v.xfade == 0.0 && t < ls) {
+                    ls + (t - ls).rem_euclid(le - ls)
+                } else {
+                    t
+                }
+            }
+            2 => {
+                if t > le || (v.wrapped && t < ls) {
+                    let span = le - ls;
+                    let u = (t - ls).rem_euclid(2 * span);
+                    ls + if u <= span { u } else { 2 * span - u }
+                } else {
+                    t
+                }
+            }
+            _ => t,
+        }
+    }
+
+    /// The read at logical position `pos`: through the loop's frames where the kernel reaches
+    /// across its ends, otherwise straight from the sample.
+    #[inline]
+    fn read_at(v: &Voice, smp: &SampleBuf, pos: f64, reach: f64) -> (f32, f32) {
+        let flip = v.s + v.e - 1.0;
+        let phys = if v.reverse { flip - pos } else { pos };
+        if !Self::at_seam(v, pos, reach) {
+            return smp.read(phys, v.ratio);
+        }
+        let flip = flip as i64;
+        smp.read_mapped(phys, v.ratio, |tau| {
+            let t = if v.reverse { flip - tau } else { tau };
+            let t = Self::loop_frame(v, t);
+            let ph = if v.reverse { flip - t } else { t };
+            usize::try_from(ph).ok()
+        })
     }
 
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
@@ -692,16 +772,25 @@ impl Sampler {
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
         let smp = &*z.sample;
         for k in from..to {
-            let phys = if v.reverse { v.s + v.e - 1.0 - v.pos } else { v.pos };
-            let (mut a, mut b) = smp.read(phys, v.ratio);
+            let reach = if v.looping != 0 { smp.reach(v.ratio) } else { 0.0 };
+            let (mut a, mut b) = Self::read_at(v, smp, v.pos, reach);
+            // the other side of a crossfade is read straight from the sample: it is the sample
+            // going on past the loop's ends
+            let flip = v.s + v.e - 1.0;
             if v.xfade > 0.0 && v.pos >= v.le - v.xfade {
                 // blend toward the frames before the loop start
                 let w = ((v.pos - (v.le - v.xfade)) / v.xfade) as f32;
                 let q = v.pos - (v.le - v.ls);
-                let qp = if v.reverse { v.s + v.e - 1.0 - q } else { q };
-                let (c, d) = smp.read(qp, v.ratio);
+                let (c, d) = smp.read(if v.reverse { flip - q } else { q }, v.ratio);
                 a = a * (1.0 - w) + c * w;
                 b = b * (1.0 - w) + d * w;
+            } else if v.xstart > 0.0 && v.wrapped && v.pos < v.ls + v.xstart {
+                // blend from the frames after the loop end
+                let w = ((v.pos - v.ls) / v.xstart) as f32;
+                let q = v.pos + (v.le - v.ls);
+                let (c, d) = smp.read(if v.reverse { flip - q } else { q }, v.ratio);
+                a = a * w + c * (1.0 - w);
+                b = b * w + d * (1.0 - w);
             }
             let mut edge = 1.0f32;
             if v.edge_fade >= 1.0 {
