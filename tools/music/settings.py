@@ -32,7 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent              # <code>/tools/music
 CODE = HERE.parent.parent                           # the code folder (the repository)
 # audio, agent and versions are tables the editor's settings window writes (docs/app_shell.md, part 8); only the editor reads them
-KEYS = ("tools", "projects", "sample_folders", "plugin_folders", "blocked_plugins", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows")
+KEYS = ("tools", "projects", "sample_folders", "instrument_folders", "plugin_folders", "blocked_plugins", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows")
 MCP_PORT = 7391
 
 

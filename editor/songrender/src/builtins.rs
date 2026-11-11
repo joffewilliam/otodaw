@@ -1,7 +1,7 @@
 //! The built-in instruments of a song's tracks (`[plugins.<key>]` with `format = "builtin"`;
 //! docs/instruments.md, "In songs") as engine devices: the synth with its preset, the drum
-//! sampler with its pads, the sampler with its sample and slices. The same device plays live
-//! and offline.
+//! sampler with its pads, the sampler with its sample and slices, an instrument file with its
+//! zones (`instfile.rs`). The same device plays live and offline.
 
 use crate::samples::SampleSource;
 use engine::Device;
@@ -20,7 +20,12 @@ pub fn slot_key(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource) -> 
         .iter()
         .map(|n| if n.is_empty() { String::new() } else { samples.content_key(song, n).unwrap_or_else(|e| format!("error {e}")) })
         .collect();
-    format!("builtin:{}:{}:{}:{}", p.key, p.id, p.preset, smp.join(","))
+    // an instrument file: its definition, so a changed or newly installed one makes a new device
+    let file = match builtin::file_id(&p.id) {
+        Some(id) => music_model::instfile::library().get(id).map(|d| d.stamp.clone()).unwrap_or_else(|| "missing".into()),
+        None => String::new(),
+    };
+    format!("builtin:{}:{}:{}:{}{}", p.key, p.id, p.preset, smp.join(","), file)
 }
 
 fn buf(song: &Song, name: &str, samples: &mut dyn SampleSource, sr: f64) -> Result<(Arc<SampleBuf>, Vec<(usize, usize)>), String> {
@@ -28,9 +33,34 @@ fn buf(song: &Song, name: &str, samples: &mut dyn SampleSource, sr: f64) -> Resu
     Ok((Arc::new(SampleBuf::from_audio(&b.data, sr)), b.slices.clone()))
 }
 
+/// The notes a built-in instrument is about to play and how it may read its audio: what an
+/// instrument file needs to choose the zones it loads.
+pub struct Plays<'a> {
+    /// (key, velocity 0..1) of the track's notes.
+    pub notes: &'a [(u8, f32)],
+    /// An offline render: the audio is read before the device is returned.
+    pub offline: bool,
+}
+
+/// A built-in device as the mapping takes it.
+pub struct Made {
+    pub device: Box<dyn Device>,
+    /// An instrument file's zones, to ask for more of them later.
+    pub zones: Option<Arc<crate::instfile::Zones>>,
+    /// What to tell the user: files that can't be read, notes it has no samples for.
+    pub notes: Vec<String>,
+}
+
 /// The device for built-in instrument `p` at sample rate `sr`, with its values set.
 pub fn device(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, sr: f64) -> Result<Box<dyn Device>, String> {
+    device_for(song, p, samples, sr, &Plays { notes: &[], offline: true }).map(|m| m.device)
+}
+
+/// `device`, for the notes it is about to play.
+pub fn device_for(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, sr: f64, plays: &Plays<'_>) -> Result<Made, String> {
     let kind = builtin::kind_of(&p.id).ok_or_else(|| format!("'{}' is not a built-in instrument", p.id))?;
+    let mut zones = None;
+    let mut notes = vec![];
     let mut d: Box<dyn Device> = match kind {
         "synth" => Box::new(if p.preset.is_empty() { Synth::new() } else { Synth::preset(&p.preset).ok_or_else(|| format!("no synth preset '{}'", p.preset))? }),
         "drums" => {
@@ -41,6 +71,16 @@ pub fn device(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, sr: f
                 }
             }
             Box::new(d)
+        }
+        builtin::INSTRUMENT => {
+            let lib = music_model::instfile::library();
+            let def = lib.of_plugin(&p.id).ok_or("is not installed")?;
+            let load = if plays.offline { crate::instfile::Load::Now(plays.notes) } else { crate::instfile::Load::Background(plays.notes) };
+            let (s, z, problems) = crate::instfile::device(def, load);
+            notes = problems;
+            notes.extend(crate::instfile::outside(def, plays.notes));
+            zones = Some(z);
+            Box::new(s)
         }
         _ => {
             let mut s = Sampler::new();
@@ -72,5 +112,5 @@ pub fn device(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, sr: f
     for q in &p.params {
         d.set_param(q.id, q.value.v);
     }
-    Ok(d)
+    Ok(Made { device: d, zones, notes })
 }
