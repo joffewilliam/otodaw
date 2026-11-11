@@ -14,7 +14,6 @@
 //! `sound` measures what an instrument sounds like, for the `instruments` search, and keeps the
 //! result in `sounds_file()`.
 
-use engine::Device;
 use instruments::sampler::p;
 use instruments::{Later, SampleBuf, Sampler, Zone};
 use music_model::instfile::{Def, Kind};
@@ -426,15 +425,16 @@ pub(crate) fn keep_under(id: &str, key: &str, f: &SoundFacts) {
     }
 }
 
-/// Plays the sound test's notes on a device.
-struct Notes {
-    s: Box<dyn Device>,
+/// Plays the sound test's notes on a device of this process (an instrument file's sampler, the
+/// synth, a generated instrument).
+struct Notes<D: engine::Device + ?Sized> {
+    s: Box<D>,
     ids: HashMap<u8, u32>,
     next: u32,
     frame: i64,
 }
 
-impl crate::sound_test::Player for Notes {
+impl<D: engine::Device + ?Sized> crate::sound_test::Player for Notes<D> {
     fn play(&mut self, on: &[u8], off: &[u8], blocks: usize) -> Result<Vec<f32>, String> {
         use crate::sound_test::{BLOCK, RATE};
         let mut events = vec![];
@@ -465,31 +465,10 @@ impl crate::sound_test::Player for Notes {
     }
 }
 
-/// Measure `def` now: test notes played on it in this process.
-pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
-    let (s, _zones, _) = device(def, Load::Now(&[]));
-    let keys: Vec<u8> = match def.kind {
-        Kind::Kit => {
-            let mut k: Vec<u8> = def.zones.iter().map(|z| z.keys.0).collect();
-            k.sort_unstable();
-            k.dedup();
-            k
-        }
-        Kind::Pitched => (def.range.0..=def.range.1).collect(),
-    };
-    // the note that is described: the middle of a pitched instrument, a kit's lowest key
-    let held_key = match def.kind {
-        Kind::Pitched => keys.get(keys.len() / 2).copied(),
-        Kind::Kit => keys.first().copied(),
-    };
-    // a hit that plays to its end whatever the note's length does not sustain, however short it is
-    let one_shots = def.zones.iter().all(|z| z.one_shot);
-    measure_device(Box::new(s), keys, held_key, one_shots)
-}
-
-/// Measure a built-in device now: test notes on `keys`, and `held_key` described. `one_shots`:
-/// its notes play to their end whatever their length, so it doesn't sustain.
-pub(crate) fn measure_device(mut s: Box<dyn Device>, keys: Vec<u8>, held_key: Option<u8>, one_shots: bool) -> Result<SoundFacts, String> {
+/// Measure a device of this process: test notes on `keys`, and `held_key` held for what the
+/// sound is like. `one_shots`: its notes play to their end whatever the note's length, so it
+/// does not sustain however long it rings. Takes a device of a known type or a `Box<dyn Device>`.
+pub fn measure_device<D: engine::Device + ?Sized>(mut s: Box<D>, keys: Vec<u8>, held_key: Option<u8>, one_shots: bool) -> Result<SoundFacts, String> {
     use crate::sound_test::{self, Outcome};
     s.prepare(sound_test::RATE, sound_test::BLOCK);
     s.reset();
@@ -515,6 +494,28 @@ pub(crate) fn measure_device(mut s: Box<dyn Device>, keys: Vec<u8>, held_key: Op
         },
         Outcome::NotLoaded | Outcome::Broken => SoundFacts::default(),
     })
+}
+
+/// Measure `def` now: test notes played on it in this process.
+pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
+    let (s, _zones, _) = device(def, Load::Now(&[]));
+    let keys: Vec<u8> = match def.kind {
+        Kind::Kit => {
+            let mut k: Vec<u8> = def.zones.iter().map(|z| z.keys.0).collect();
+            k.sort_unstable();
+            k.dedup();
+            k
+        }
+        Kind::Pitched => (def.range.0..=def.range.1).collect(),
+    };
+    // the note that is described: the middle of a pitched instrument, a kit's lowest key
+    let held_key = match def.kind {
+        Kind::Pitched => keys.get(keys.len() / 2).copied(),
+        Kind::Kit => keys.first().copied(),
+    };
+    // a hit that plays to its end whatever the note's length does not sustain, however short it is
+    let one_shots = def.zones.iter().all(|z| z.one_shot);
+    measure_device(Box::new(s), keys, held_key, one_shots)
 }
 
 /// Drop the kept measurement of instrument `id`. Whether there was one.

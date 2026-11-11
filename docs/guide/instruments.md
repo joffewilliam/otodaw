@@ -36,8 +36,11 @@ loads it. Replace `<track>` with the track's name:
 | `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
 
 - Use an instrument from the **Instruments** list first when one fits the part: a piano, strings,
-  brass, woodwinds, a choir, a drum kit. It needs no plugin, plays on every computer and loads
-  at once.
+  brass, woodwinds, a choir, a drum kit, or a synth sound (`Acid bass`, `Warm pad`, `Supersaw`,
+  `Synth kick`). It needs no plugin, plays on every computer and loads at once.
+- A synth sound is the synth on one of its presets. It plays every key, so its row names no
+  range. A synth drum sound (`Synth kick`, `Synth snare`, `Synth clap`, the hats, `Synth tom`) is
+  one sound on any key; only the tom follows the key.
 - Otherwise use a plugin or sampled instrument when one fits.
 - Use the synth, drum sampler or sampler (the **Built-in** list) only when nothing else fits, and
   say why in `done`.
@@ -88,8 +91,8 @@ name are built in too.
 | Command | Does |
 |---|---|
 | `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument" in this topic. |
-| `track set <t> instrument="<name>"` | An instrument by name. Its values: Volume, Attack, Release, Cutoff, Tune, Velocity sensitivity; a `(generated)` one has its own sound controls instead. |
-| `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
+| `track set <t> instrument="<name>"` | An instrument by name. Its values: Volume, Attack, Release, Cutoff, Tune, Velocity sensitivity; a `(generated)` one has its own sound controls instead. A synth sound has the synth's values. |
+| `track set <t> instrument=synth [preset=<name>]` | The synth. A preset is a synth sound of the **Instruments** list, by its name (any case): `preset="Warm pad"` is the same as `instrument="Warm pad"`. `instruments synth bass`, `lead`, `pad`, `keys`, `effects` or `drums` lists them. |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
 | `fx <t> set instrument <param>=<value> ...` | A value by name or id, a number in range or `n%`; `<param>=default` goes back to the preset's value. |

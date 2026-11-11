@@ -1,0 +1,59 @@
+Sub|0|127|3|true|dark|132|0|0.00|follows|0|0
+Reese|0|127|5|true|dark|299|0|0.00|follows|-12|0
+Growl|0|127|2|true|bright|1800|0|0.06||0|0
+Synth bass 1|0|127|5|true|dark|133|0|0.00|follows|-12|0
+Synth bass 2|0|127|3|true|dark|422|0|0.00|follows|0|0
+Acid bass|0|127|2|true|dark|290|0|0.00|follows|0|0
+FM bass|0|127|3|true|dark|286|0|0.00|follows|-12|0
+808 bass|0|127|2|false|dark|146|1420|0.00|follows|0|0
+Lead|0|127|4|true|warm|1513|0|0.00|follows|0|0
+Choir lead|0|127|114|true|warm|1266|0|0.00|follows|-12|0
+Square lead|0|127|3|true|warm|974|0|0.00|follows|0|0
+Saw lead|0|127|3|true|warm|1191|0|0.00|follows|0|0
+Calliope lead|0|127|16|true|warm|819|0|0.02|follows|0|0
+Chiff lead|0|127|4|true|warm|718|0|0.00|follows|0|0
+Charang lead|0|127|3|true|warm|1082|0|0.00|follows|-12|0
+Voice lead|0|127|47|true|warm|1618|0|0.00|follows|0|0
+Fifths lead|0|127|5|true|warm|1274|0|0.00|many|0|0
+Bass and lead|0|127|3|true|dark|384|0|0.00|follows|-12|0
+Sync lead|0|127|3|true|bright|2854|0|0.00|follows|0|0
+Hoover|0|127|6|true|warm|670|0|0.03||0|0
+Pad|0|127|442|true|warm|672|5745|0.00|follows|0|0
+Warm pad|0|127|451|true|dark|241|0|0.00|follows|-12|0
+New age pad|0|127|140|true|dark|458|0|0.00|follows|0|0
+Choir pad|0|127|298|true|warm|1219|0|0.00|follows|-12|0
+Bowed pad|0|127|494|true|dark|351|0|0.00|follows|0|0
+Metallic pad|0|127|267|true|warm|1634|4334|0.00||0|0
+Halo pad|0|127|381|true|warm|1586|0|0.09|follows|0|0
+Sweep pad|0|127|397|true|dark|447|2154|0.00|follows|-12|0
+Synth strings 1|0|127|80|true|warm|721|0|0.00|follows|0|0
+Synth strings 2|0|127|224|true|dark|389|8031|0.00|follows|0|0
+Synth voice|0|127|141|true|warm|1269|0|0.00|follows|0|0
+Pluck|0|127|2|false|warm|1157|100|0.00|follows|0|0
+Arp pluck|0|127|2|false|warm|772|80|0.00|follows|0|0
+Stab|0|127|2|false|warm|925|120|0.00|follows|0|0
+Polysynth|0|127|5|true|warm|543|0|0.00|follows|0|0
+Supersaw|0|127|5|true|warm|861|0|0.01|follows|0|0
+Synth brass 1|0|127|12|true|dark|484|0|0.00|follows|0|0
+Synth brass 2|0|127|23|true|dark|304|0|0.00|follows|-12|0
+Bell|0|127|2|false|bright|3827|1180|0.00||0|0
+FM electric piano|0|127|2|false|warm|590|1300|0.00|follows|0|0
+Synth organ|0|127|4|true|dark|385|0|0.00|follows|-12|0
+Rain|0|127|4|true|warm|978|0|0.00|follows|0|0
+Soundtrack|0|127|582|true|dark|303|0|0.00|follows|-12|0
+Crystal|0|127|2|false|bright|4521|450|0.00|follows|0|0
+Atmosphere|0|127|3|true|dark|313|0|0.00|follows|0|0
+Brightness|0|127|7|true|warm|1667|0|0.00|follows|0|0
+Goblins|0|127|852|true|warm|733|8991|0.00|follows|-12|0
+Echoes|0|127|3|false|warm|702|2720|0.00|follows|0|0
+Sci-fi|0|127|170|true|warm|1721|0|0.00||0|0
+Noise riser|0|127|876|true|bright|1985|0|0.80||0|0
+Noise downlifter|0|127|11|false|bright|6588|1040|0.83|none|0|0
+White noise sweep|0|127|237|true|bright|6224|3394|0.91|none|0|0
+Laser zap|0|127|3|false|bright|2536|120|0.70|none|0|0
+Synth kick|0|127|2|false|dark|99|150|0.01|fixed|0|0
+Synth snare|0|127|2|false|bright|3289|110|0.65|none|0|0
+Synth clap|0|127|2|false|warm|1642|110|0.84|none|0|0
+Synth closed hat|0|127|2|false|bright|11951|60|0.64|none|0|0
+Synth open hat|0|127|2|false|bright|11730|180|0.63|none|0|0
+Synth tom|0|127|2|false|dark|145|230|0.00|follows|-12|0

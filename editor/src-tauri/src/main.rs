@@ -187,11 +187,14 @@ fn builtin_instrument(kind: String, preset: String) -> Value {
         .iter()
         .map(|q| json!({ "id": q.id, "name": q.name, "unit": q.unit, "min": q.min, "max": q.max, "default": q.default, "steps": q.steps, "group": q.group }))
         .collect();
-    json!({ "params": params, "presets": builtin::presets(word), "values": builtin::base_values_of(&id, &preset) })
+    // the presets by group too, for the panel's list: `[{ group, presets }]`
+    let groups: Vec<Value> = builtin::preset_groups(word).into_iter().map(|(g, names)| json!({ "group": g, "presets": names })).collect();
+    json!({ "params": params, "presets": builtin::presets(word), "preset_groups": groups, "values": builtin::base_values_of(&id, &preset) })
 }
 
 /// The instruments that load by name, by family, for the instrument panel: `[{ family, items:
-/// [{ name, id }] }]`, `id` as `builtin_instrument` takes it.
+/// [{ name, id, preset }] }]`, `id` as `builtin_instrument` takes it. A synth preset has the id
+/// `synth` and its preset; the others have no preset.
 #[tauri::command]
 fn named_instruments() -> Value {
     let list = music_model::named::list();
@@ -199,7 +202,7 @@ fn named_instruments() -> Value {
         .by_family()
         .into_iter()
         .map(|(family, items)| {
-            let items: Vec<Value> = items.iter().map(|n| json!({ "name": n.name, "id": n.plugin_id.trim_start_matches("builtin:") })).collect();
+            let items: Vec<Value> = items.iter().map(|n| json!({ "name": n.name, "id": n.plugin_id.trim_start_matches("builtin:"), "preset": n.preset })).collect();
             json!({ "family": family, "items": items })
         })
         .collect();

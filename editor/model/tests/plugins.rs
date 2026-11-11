@@ -124,6 +124,8 @@ fn code() -> PathBuf {
 impl T {
     fn new(name: &str) -> T {
         set_plugins(fake);
+        // no instrument files: the rows here don't depend on the recordings this computer has
+        music_model::instfile::set_folders(Some(vec![]));
         let dir = std::env::temp_dir().join(format!("daw_rs_plug_{}_{}_{name}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -590,7 +592,9 @@ fn instruments_lists_plugins_before_the_built_in_ones() {
     let out = e.run("instruments bass");
     let at = |text: &str| out.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{text}: {out:?}"));
     assert!(at("instrument=plugin:\"Fake Synth\" preset=\"Bass\"") < at("Built-in"), "{out:?}");
-    assert!(at("Built-in") < at("instrument=synth preset=\"Sub\"") || at("Built-in") < at("instrument=synth preset=\"Reese\""), "{out:?}");
+    // the synth's bass presets load by name: they are in the Instruments section, before the plugins
+    assert!(at("Instruments") < at("instrument=\"Sub\"") && at("instrument=\"Reese\"") < at("Plugins"), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("instrument=synth preset=")), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("preset=\"Init\"")), "a blank preset isn't a sound: {out:?}");
     assert!(!out.iter().any(|l| l.contains("Silent Bass")), "a silent sound isn't offered: {out:?}");
     assert!(!out.iter().any(|l| l.contains("Bass Copy")), "the same audio isn't offered twice: {out:?}");

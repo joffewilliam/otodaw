@@ -70,10 +70,10 @@ export function synthParams(): Param[] {
     sw(`LFO ${l} retrigger`, true, `LFO ${l}`);
     add(`LFO ${l} phase`, "", 0, 1, 0, `LFO ${l}`);
   }
-  const sources = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend, aftertouch, brightness";
+  const sources = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend, aftertouch, brightness, LFO 1 x mod wheel, LFO 2 x mod wheel";
   const targets = "none, pitch, A pitch, B pitch, C pitch, A level, B level, C level, A position, B position, C position, A FM, B FM, C FM, pulse width, filter 1 cutoff, filter 1 resonance, filter 2 cutoff, filter 2 resonance, shaper drive, filter 1 drive, amp level, pan, noise level, sub level, unison detune, LFO 1 rate, LFO 2 rate";
   for (let s = 1; s <= 8; s++) {
-    add(`Mod ${s} source`, sources, 0, 12, 0, `Mod ${s}`, 13);
+    add(`Mod ${s} source`, sources, 0, 14, 0, `Mod ${s}`, 15);
     add(`Mod ${s} target`, targets, 0, 27, 0, `Mod ${s}`, 28);
     add(`Mod ${s} amount`, "", -1, 1, 0, `Mod ${s}`);
   }

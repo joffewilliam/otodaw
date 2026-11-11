@@ -13,8 +13,8 @@ import { sliceEditor } from "./slices";
 import type { SliceSetting } from "./slices_model";
 import {
   ARP_MODES, ARP_RATES, KINDS, PADS, arpLine, arpOf, arpOffLine, instrumentLane, chooseLine, current, fromPos, groups, layerAddLine, layerChoices,
-  layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, infoKind, nameGroups, nameLine, padLine, panelKey, presetLine, sampleLine, sampleNames,
-  show, toPos, valueLine, valueOf, type Family, type Info, type InstSong, type Kind,
+  layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, infoKind, isCurrent, nameGroups, nameLine, padLine, panelKey, presetGroups, presetLine, sampleLine, sampleNames,
+  show, toPos, valueLine, valueOf, type Family, type Info, type InstSong, type Kind, type Named,
 } from "./instrument_model";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -46,6 +46,28 @@ function select(options: string[], value: string, empty: string | null, change: 
     o.value = v;
     if (v === value) o.selected = true;
     s.append(o);
+  }
+  s.addEventListener("change", () => change(s.value));
+  return s;
+}
+
+/** A list whose choices are in groups with a heading each; a group without a label has none. */
+function groupedSelect(groups: { label: string; items: string[] }[], value: string, empty: string, change: (v: string) => void): HTMLSelectElement {
+  const s = el("select", "in-select");
+  const option = (v: string, label: string) => {
+    const o = el("option", "", label);
+    o.value = v;
+    if (v === value) o.selected = true;
+    return o;
+  };
+  s.append(option("", empty));
+  for (const g of groups) {
+    const to = g.label ? el("optgroup") : s;
+    if (to instanceof HTMLOptGroupElement) {
+      to.label = g.label;
+      s.append(to);
+    }
+    for (const name of g.items) to.append(option(name, name));
   }
   s.addEventListener("change", () => change(s.value));
   return s;
@@ -236,8 +258,8 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     if (!open || open.box !== box) return;
     const named = nameGroups(families, cur);
     if (named.length) {
-      const here = cur.kind === "instrument" && !showLayer ? cur.id : "";
-      const s = el("select", `in-select in-named${here ? " on" : ""}`);
+      const here = (n: Named) => !showLayer && isCurrent(n, cur);
+      const s = el("select", `in-select in-named${named.some((g) => g.items.some(here)) ? " on" : ""}`);
       const none = el("option", "", "Instrument");
       none.value = "";
       s.append(none);
@@ -247,7 +269,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
         for (const n of g.items) {
           const o = el("option", "", n.name);
           o.value = n.name;
-          if (n.id === here) o.selected = true;
+          if (here(n)) o.selected = true;
           og.append(o);
         }
         s.append(og);
@@ -278,7 +300,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     const names = sampleNames(song);
     const head = el("div", "in-head");
     if (cur.kind === "synth") {
-      head.append(el("span", "in-label", "Preset"), select(i.presets, cur.preset, "Default", (v) => void run([presetLine(track, v)])));
+      head.append(el("span", "in-label", "Preset"), groupedSelect(presetGroups(i), cur.preset, "Default", (v) => void run([presetLine(track, v)])));
       // the synth's own window has every value; the sliders below stay as the short view
       const full = el("button", "in-kind in-open", "Open synth");
       full.addEventListener("click", () => {

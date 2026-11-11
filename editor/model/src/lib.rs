@@ -39,6 +39,7 @@ pub mod settings;
 pub mod sidefiles;
 pub mod song;
 pub mod spread;
+pub mod synth_sounds;
 pub mod theory;
 pub mod timing;
 pub mod userlib;

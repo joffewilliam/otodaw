@@ -347,6 +347,17 @@ the measured description (`builtins::sound`) and the default octave come from th
 device. Nothing in the commands, the search or the panel changes. The five registered now are in
 `docs/instruments.md`, "Generated instruments".
 
+The synth's factory presets are in the same list, with no entry in `GENERATED`:
+`named::generated()` adds one row per preset of `instruments::synth::presets::LIST` after the
+generated instruments, with the id `builtin:synth`, the preset's name as `preset` and the family
+`synth <group>` (`docs/instruments.md`, "Factory presets"). A new preset in that list is an
+instrument with a name without another step, apart from its line in
+`editor/model/src/synth_sounds.txt`, which is its measured description
+(`builtins::synth_preset_sound`).
+
+When names or General MIDI programs meet, an instrument file comes first, then a generated
+instrument, then a synth preset.
+
 ## Building the recorded instruments
 
 The instruments that come with the app are built from open-licensed recordings. Their audio isn't

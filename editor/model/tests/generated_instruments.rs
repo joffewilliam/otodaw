@@ -200,7 +200,8 @@ fn the_five_are_built_in_devices_with_their_own_parameters() {
 fn the_drum_kit_and_the_tine_electric_piano_are_not_registered() {
     let mut e = T::new("unregistered");
     let list = music_model::named::list();
-    assert!(!list.items.iter().any(|n| n.name.to_lowercase().contains("kit") || n.name.to_lowercase().contains("tine") || n.name.to_lowercase().contains("electric piano")), "{:?}", list.items.iter().map(|n| &n.name).collect::<Vec<_>>());
+    // the synth's presets are not generated instruments: its electric piano sound is one of them
+    assert!(!list.items.iter().filter(|n| n.preset.is_empty()).any(|n| n.name.to_lowercase().contains("kit") || n.name.to_lowercase().contains("tine") || n.name.to_lowercase().contains("electric piano")), "{:?}", list.items.iter().map(|n| &n.name).collect::<Vec<_>>());
     assert_eq!(builtin::kind_of("builtin:gen:drum_kit"), None);
     assert_eq!(builtin::kind_of("builtin:gen:tine_electric_piano"), None);
     e.fails("track set keys instrument=\"Drum kit (generated)\"", "no instrument 'Drum kit (generated)'");

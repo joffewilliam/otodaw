@@ -179,30 +179,102 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
   sample rate. A change to the path while a note plays (drive coming in, for example) does not
   click.
 - Three envelopes (amp, 2, 3), two LFOs (7 shapes, free or synced to the song, retrigger), and
-  an 8-slot mod matrix with 12 sources and 27 targets. Envelope attacks and releases of 0 ms play
-  as 1 ms, so a note doesn't start or stop mid-wave in one frame.
+  an 8-slot mod matrix with 14 sources and 27 targets. Two of the sources are an LFO scaled by
+  the mod wheel ("LFO 1 x mod wheel", "LFO 2 x mod wheel"), so the wheel can bring in vibrato.
+  Envelope attacks and releases of 0 ms play as 1 ms, so a note doesn't start or stop mid-wave in
+  one frame.
 - Mono or poly up to 32 voices, legato, glide, stealing without clicks. A stolen voice fades over
   4 ms, or over one cycle of its pitch for a note under 250 Hz, up to 20 ms. Expression: see
   "Expression".
 
 ### Factory presets
 
-`Synth::preset(name)` for each name in `presets::NAMES`:
+`Synth::preset(name)` for each name in `presets::NAMES`. `presets::LIST` has each preset's group,
+search words, General MIDI programs and the key it is made for. "GM n" below is the program
+(0 to 127) a preset stands for.
 
-| Preset | Sound |
-| --- | --- |
-| Sub | Clean sine with a little soft drive, mono glide. |
-| Reese | Detuned saws an octave apart, slow ladder movement, sine sub. |
-| Growl | Sine carrier with FM at about 5x, synced LFOs on FM depth and cutoff, hard clip. |
-| Pad | 7-voice saw unison and a moving wavetable, slow attack and release. |
-| Pluck | Saw and square through a ladder closed by a short envelope. |
-| Lead | Unison saw and pulse, vibrato, legato glide. |
-| Choir lead | Vowel wavetables through two parallel band-pass formants. |
-| Noise riser | Noise and wide saws, band-pass and pitch rising over 4 s. |
+| Group | Preset | Sound | Mod wheel |
+| --- | --- | --- | --- |
+| Bass | Sub | Clean sine with a little soft drive, mono glide. | More drive |
+| Bass | Reese | Detuned saws an octave apart, slow ladder movement, sine sub. | Opens the filter |
+| Bass | Growl | Sine carrier with FM at about 5x, synced LFOs on FM depth and cutoff, hard clip. | Opens the filter |
+| Bass | Synth bass 1 | Round: a saw over a square an octave down, a ladder closed by a short envelope. GM 38. | Opens the filter |
+| Bass | Synth bass 2 | Bright and resonant: a saw and a narrow pulse, the ladder ringing as it closes. GM 39. | Opens the filter |
+| Bass | Acid bass | One saw into a ladder close to ringing; a hard hit opens it, overlapping notes slide. | Opens the filter |
+| Bass | FM bass | Sine carrier with FM at its own pitch that falls away after the hit, sine sub. | More FM |
+| Bass | 808 bass | Long sine with a quick pitch drop at the hit and soft drive. | More drive |
+| Lead | Lead | Unison saw and pulse, vibrato, legato glide. | Opens the filter |
+| Lead | Choir lead | Vowel wavetables through two parallel band-pass formants. | Brighter vowel |
+| Lead | Square lead | Two squares a few cents apart. GM 80. | Vibrato |
+| Lead | Saw lead | Two saws a few cents apart. GM 81. | Vibrato |
+| Lead | Calliope lead | Triangle with its octave, breath noise and a puff at the start. GM 82. | Vibrato |
+| Lead | Chiff lead | Hollow pulse with a burst of noise and a filter blip at the start. GM 83. | Vibrato |
+| Lead | Charang lead | Saws and a square an octave down driven into a hard clip. GM 84. | Vibrato |
+| Lead | Voice lead | One sung vowel that opens from "oo" to "oh" as the note starts. GM 85. | Vibrato |
+| Lead | Fifths lead | Saws on the note and a fifth above it. GM 86. | Vibrato |
+| Lead | Bass and lead | Detuned saws, a square an octave down and a sine sub. GM 87. | Opens the filter |
+| Lead | Sync lead | The sync wavetable swept by an envelope. | Moves the sweep |
+| Lead | Hoover | Wide detuned saws over a pulse with a moving width; the pitch swoops up into each note. | Closes the filter |
+| Pad | Pad | 7-voice saw unison and a moving wavetable, slow attack and release. | Opens the filter |
+| Pad | Warm pad | Detuned saws and a triangle an octave down behind a low ladder. GM 89. | Opens the filter |
+| Pad | New age pad | A soft bell at the start of a glassy pad. GM 88. | Opens the filter |
+| Pad | Choir pad | Many voices on "aah", a few an octave down on "oh". GM 91. | Changes the vowel |
+| Pad | Bowed pad | A thin glassy tone that swells slowly, with a little bow noise. GM 92. | Opens the filter |
+| Pad | Metallic pad | A sine with FM from a sine that is not a harmonic of it, the depth drifting. GM 93. | More FM |
+| Pad | Halo pad | Voices on "oo" with air above them and a faint high shimmer. GM 94. | More air |
+| Pad | Sweep pad | A resonant ladder that opens slowly and keeps moving. GM 95. | Opens the filter |
+| Pad | Synth strings 1 | A bright ensemble of saws. GM 50. | Opens the filter |
+| Pad | Synth strings 2 | Softer and slower: pulses with a moving width. GM 51. | Opens the filter |
+| Pad | Synth voice | Voices on "ooh" that start quickly. GM 54. | Changes the vowel |
+| Keys | Pluck | Saw and square through a ladder closed by a short envelope. | Opens the filter |
+| Keys | Arp pluck | Very short and bright: a narrow pulse through a ladder that snaps shut. | Opens the filter |
+| Keys | Stab | A short chord hit: wide saws, the ladder closing fast. | Opens the filter |
+| Keys | Polysynth | Saws and a pulse with a filter that opens at the hit and settles. GM 90. | Opens the filter |
+| Keys | Supersaw | Seven detuned saws and seven more an octave up, wide. | Opens the filter |
+| Keys | Synth brass 1 | Saws with a filter that opens just after the note starts. GM 62. | Opens the filter |
+| Keys | Synth brass 2 | Softer and slower: a pulse over a saw an octave down. GM 63. | Opens the filter |
+| Keys | Bell | A sine with FM at 3.5 times its pitch, the FM dying away slowly. | More FM |
+| Keys | FM electric piano | A sine with FM at its own pitch, more for a harder hit, and a short high tine. GM 5. | More FM |
+| Keys | Synth organ | Four sines as drawbars: the note, an octave below, an octave above, the fifth above that. | Vibrato |
+| Effects | Rain | A bright glassy pluck over a quiet pad, each note at another place between the speakers. GM 96. | Closes the filter |
+| Effects | Soundtrack | Saws on the note and its fifth over a low sine, the filter opening over seconds. GM 97. | Opens the filter |
+| Effects | Crystal | A sine with FM far above its pitch and a high ping, both dying away. GM 98. | More FM |
+| Effects | Atmosphere | A plucked start that settles into a warm pad. GM 99. | Opens the filter |
+| Effects | Brightness | High saws and a glassy wavetable with the low end thinned out. GM 100. | Moves the wavetable |
+| Effects | Goblins | A talking wavetable and a low saw behind a ladder that wanders. GM 101. | Opens the filter |
+| Effects | Echoes | A pad cut into repeats in time with the song, each quieter and darker. GM 102. | Opens the filter |
+| Effects | Sci-fi | A sine with FM from a sine that drifts out of tune, over a slow sync sweep. GM 103. | More FM |
+| Effects | Noise riser | Noise and wide saws, band-pass and pitch rising over 4 s. | More resonance |
+| Effects | Noise downlifter | The riser backwards: loud and bright at the start, band-pass and pitch falling. | More resonance |
+| Effects | White noise sweep | Noise through a band-pass that sweeps up and back down while the note is held. | More resonance |
+| Effects | Laser zap | A saw and a square whose pitch falls three octaves in a blink. | Higher pitch |
+| Drums | Synth kick | A sine that falls from a click to 49 Hz, with soft drive. | More drive |
+| Drums | Synth snare | A short triangle that drops in pitch under a burst of bright noise. | Less noise |
+| Drums | Synth clap | Band-passed noise cut into a few bursts, the last one the tail. | Brighter |
+| Drums | Synth closed hat | Very short bright noise over two high squares out of tune with each other. | Darker |
+| Drums | Synth open hat | The closed hat left to ring. | Darker |
+| Drums | Synth tom | A sine an octave under the key that drops in pitch as it rings, with stick noise. GM 118. | More drive |
+
+- Each preset is an instrument with a name: `track set <t> instrument="Warm pad"` loads the synth
+  on that preset, and `instruments` lists it in the Instruments section under the family
+  `synth bass`, `synth lead`, `synth pad`, `synth keys`, `synth effects` or `synth drums`
+  (`music_model::named`).
+- The row's description (`dark, sustains, attack 451 ms`) is what the sound test measured. The
+  measurements are in `editor/model/src/synth_sounds.txt`. After a preset changes, write the file
+  again from `editor/`: `WRITE_SYNTH_SOUNDS=1 cargo test -p music-songrender --test
+  synth_preset_sounds`. Without the variable the test fails when a line is out of date.
+- Level: a note at velocity 0.7 on the preset's key measures -20 dB (K-weighted, loudest 100 ms),
+  within 1 dB. Arp pluck, Stab, Synth clap and the two hats are 3 to 6 dB under that so their
+  peaks stay under full scale. Sub, Reese, Growl, Lead, Choir lead, Pad, Pluck and Noise riser
+  keep the level they had before the rule, because songs name them.
+- The drum presets are one sound on any key. Only Synth tom follows the key.
+- `editor/instruments/tests/synth_presets.rs` has a table of what each preset has to measure as:
+  pitch within 5 cents, attack, held or fading, brightness, noise, level.
 
 Render examples of each preset with
 `cargo run -p music-instruments --release --example render_presets` (from `editor/`). The files
-go to `reports/instruments/`.
+go to `reports/instruments/`. `--example preset_demos -- <folder>` writes one phrase per preset
+as `<id>_phrase.wav` and a `demo_list.json` into the folder.
 
 ## In songs
 
@@ -234,7 +306,7 @@ params = [
   transients (`detect_slices`). Stored slice points are a `chop at <seconds> ...` edit, which
   the `slice` command and the slice editor write (`docs/guide/slices.md`); slice n plays on the key n above `First slice key`. A sample with no clear pitch plays at its own speed on key 60.
 - An instrument with a name (`track set <t> instrument="Grand piano"`) is an instrument file or
-  a generated instrument; `music_model::named` is the one list of both. A song that names an
+  a synth preset; `music_model::named` is the one list of both. A song that names an
   instrument file this computer doesn't have opens, and that track is silent.
 - The offline render and the live player build the same device (`songrender::builtins`). It is
   rebuilt only when its preset or samples change (for an instrument file: when its definition

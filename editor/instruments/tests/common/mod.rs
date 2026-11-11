@@ -1,6 +1,8 @@
 //! Shared test helpers: driving a device, test signals, spectra, and the sample library path.
 #![allow(dead_code)]
 
+pub mod measure;
+
 use engine::{Device, Event, ProcessCtx, Transport};
 use instruments::SampleBuf;
 use std::path::PathBuf;

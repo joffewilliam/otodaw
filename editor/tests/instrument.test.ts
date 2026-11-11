@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   arpLine, arpOf, arpOffLine, layerAddLine, layerChoices, layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links,
-  chooseLine, current, familyLabel, fromPos, groups, infoKind, nameGroups, nameLine, num, padLine, panelKey, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
-  word, type Info, type InstSong, type Param,
+  chooseLine, current, familyLabel, fromPos, groups, infoKind, isCurrent, nameGroups, nameLine, num, padLine, panelKey, presetGroups, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
+  word, type Info, type InstSong, type Named, type Param,
 } from "../src/rack/instrument_model.ts";
 
 const song: InstSong = {
@@ -36,6 +36,27 @@ test("what a track plays", () => {
   assert.deepEqual(sampleNames(song), ["kick", "hat"]);
 });
 
+test("a synth preset is an instrument with a name, and the preset list is in groups", () => {
+  const warm: Named = { name: "Warm pad", id: "synth", preset: "Warm pad" };
+  const pad: Named = { name: "Pad", id: "synth", preset: "Pad" };
+  // the track `keys` plays the synth on the preset Pad
+  const k = current(song, "keys");
+  assert.ok(isCurrent(pad, k) && !isCurrent(warm, k));
+  // the synth without a preset, the drums and a plugin are none of them
+  const plain: InstSong = { tracks: [{ name: "a", instrument: "x" }], plugins: { x: { name: "Synth", id: "builtin:synth", format: "builtin" } } };
+  assert.ok(!isCurrent(pad, current(plain, "a")) && !isCurrent(pad, current(song, "beat")) && !isCurrent(pad, current(song, "lead")));
+  // a preset in the list is not a missing instrument
+  const fams = [{ family: "synth pad", items: [pad, warm] }];
+  assert.deepEqual(nameGroups(fams, k), [{ label: "Synth pad", items: [pad, warm] }]);
+  assert.equal(nameLine("keys", "Warm pad"), 'track set keys instrument="Warm pad"');
+  // the preset list: the synth's groups in its order, then any preset no group has
+  const info: Info = { params: [], values: [], presets: ["Sub", "Acid bass", "Pad", "Odd"], preset_groups: [{ group: "Bass", presets: ["Sub", "Acid bass"] }, { group: "Lead", presets: [] }, { group: "Pad", presets: ["Pad"] }] };
+  assert.deepEqual(presetGroups(info), [{ label: "Bass", items: ["Sub", "Acid bass"] }, { label: "Pad", items: ["Pad"] }, { label: "Other", items: ["Odd"] }]);
+  // no groups: one list without a heading; no presets: nothing
+  assert.deepEqual(presetGroups({ params: [], values: [], presets: ["A", "B"] }), [{ label: "", items: ["A", "B"] }]);
+  assert.deepEqual(presetGroups({ params: [], values: [], presets: [] }), []);
+});
+
 test("an instrument with a name", () => {
   const s: InstSong = {
     tracks: [{ name: "keys", instrument: "p1" }, { name: "pad", instrument: "a1" }],
@@ -56,6 +77,11 @@ test("an instrument with a name", () => {
   assert.deepEqual(nameGroups([fams[1]], k), [{ label: "Not installed", items: [{ name: "Grand piano", id: "inst:grand_piano" }] }, { label: "Strings", items: fams[1].items }]);
   assert.deepEqual(nameGroups([], current(s, "pad")), []);
   assert.equal(familyLabel("drums"), "Drums");
+  assert.equal(familyLabel("synth bass"), "Synth bass");
+  // which name the list shows as chosen
+  assert.ok(isCurrent({ name: "Grand piano", id: "inst:grand_piano" }, k));
+  assert.ok(!isCurrent({ name: "Violin", id: "inst:violin" }, k));
+  assert.ok(!isCurrent({ name: "Grand piano", id: "inst:grand_piano" }, current(s, "pad")));
   // another instrument on the track builds the panel again
   const other = { ...s, plugins: { ...s.plugins, p1: { ...s.plugins!.p1, id: "builtin:inst:violin", name: "Violin" } } };
   assert.notEqual(panelKey(s, "keys"), panelKey(other, "keys"));

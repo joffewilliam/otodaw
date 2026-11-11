@@ -159,6 +159,33 @@ fn mod_wheel_aftertouch_and_brightness_drive_the_mod_matrix() {
 }
 
 #[test]
+fn the_mod_wheel_scales_an_lfo_in_the_two_lfo_x_mod_wheel_sources() {
+    // a square LFO to the level, amount 1: the level swings by the wheel's position each way
+    for (l, source) in [(0, src::LFO1_WHEEL), (1, src::LFO2_WHEEL)] {
+        let swing = |wheel: f32| {
+            let mut s = sine();
+            s.set_param(p::lfo(l, 0), 4.0);
+            s.set_param(p::lfo(l, 1), 5.0);
+            s.set_param(p::mm(0, 0), source as f64);
+            s.set_param(p::mm(0, 1), dst::AMP as f64);
+            s.set_param(p::mm(0, 2), 1.0);
+            let script = Script::new().cc(0, 0, cc::MOD_WHEEL, wheel).on(0, 69, 1.0, 1);
+            let out = render(&mut s, SR, 256, 4000 + 48000, &script);
+            // 25 ms is 11 whole periods of the note
+            let levels: Vec<f32> = out[0][4000..].chunks_exact(1200).map(rms).collect();
+            let (lo, hi) = levels.iter().fold((f32::MAX, 0f32), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            hi / lo
+        };
+        let still = swing(0.0);
+        assert!(still < 1.01, "source {source}: the level moves by x{still} with the wheel down");
+        let half = swing(0.5);
+        assert!((half - 3.0).abs() < 0.15, "source {source}: wheel at half swings the level 0.5 to 1.5, measured x{half}");
+        let quarter = swing(0.25);
+        assert!((quarter - 1.25 / 0.75).abs() < 0.08, "source {source}: wheel at a quarter swings 0.75 to 1.25, measured x{quarter}");
+    }
+}
+
+#[test]
 fn sustain_pedal_holds_notes_until_it_comes_up() {
     for mut d in [Box::new(sine()) as Box<dyn Device>, Box::new(sampler())] {
         let name = d.info().name;

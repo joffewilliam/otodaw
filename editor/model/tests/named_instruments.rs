@@ -185,8 +185,8 @@ fn an_instrument_loads_by_its_name_in_any_case_and_by_a_start_of_it() {
 fn an_unclear_or_unknown_name_says_what_is_close() {
     let mut e = T::new("unknown");
     e.fails("track set keys instrument=grand", "'grand' is the start of 2 instruments: \"Grand organ\", \"Grand piano\"; give more of the name");
-    e.fails("track set keys instrument=piano", "no instrument 'piano'; close: \"Electric piano\", \"Grand piano\"");
-    e.fails("track set keys instrument=\"grand pino\"", "close: \"Electric piano\", \"Grand organ\", \"Grand piano\"");
+    e.fails("track set keys instrument=piano", "no instrument 'piano'; close: \"Electric piano\", \"FM electric piano\", \"Grand piano\"");
+    e.fails("track set keys instrument=\"grand pino\"", "close: \"Electric piano\", \"FM electric piano\", \"Grand organ\", \"Grand piano\"");
     let err = e.fails("track set keys instrument=zither", "no instrument 'zither'; instruments <words> lists the ones that fit");
     assert!(err.contains("instrument=synth, drums, sampler, plugin:"), "{err}");
     e.fails("track set bus instrument=\"Grand piano\"", "'bus' is a group track");
@@ -262,27 +262,33 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     let mut e = T::new("search");
     let out = e.run("instruments piano");
     let at = |head: &str| out.iter().position(|l| l.starts_with(head)).unwrap_or_else(|| panic!("no '{head}' in {out:?}"));
-    // the pianos, then the organs (the generated drawbar organ is the fourth; generated_instruments.rs
-    // checks its row): `instruments` lists a related kind after the kind asked for
-    assert_eq!(out[at("Instruments")], "Instruments, 4 that fit:", "{out:?}");
+    // the pianos, then the organs: `instruments` lists a related kind after the kind asked for.
+    // Of the rows, one is the generated drawbar organ (generated_instruments.rs checks its row)
+    // and one is a synth preset; the rows here are the instrument files.
+    assert_eq!(out[at("Instruments")], "Instruments, 5 that fit:", "{out:?}");
     assert!(at("Instruments") < at("Plugins") && at("Plugins") < at("Built-in"));
-    let rows: Vec<&String> = out[at("Instruments") + 1..at("Plugins")].iter().filter(|l| !l.contains("(generated)")).collect();
-    assert_eq!(rows, ["  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand organ\""], "{out:?}");
+    let rows: Vec<&String> = out[at("Instruments") + 1..at("Plugins")].iter().filter(|r| is_file(r)).collect();
+    assert_eq!(rows, ["  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Grand organ\""], "{out:?}");
     // the row's command loads it
-    e.run(&rows[0].trim().replace("<track>", "keys"));
+    e.run(&rows[1].trim().replace("<track>", "keys"));
     assert_eq!(e.inst("keys").id, "builtin:inst:grand_piano");
     // by family, by a search word, by a related word
     let named = |e: &mut T, words: &str| -> Vec<String> {
         let out = e.run(&format!("instruments {words}"));
         let a = out.iter().position(|l| l.starts_with("Instruments")).unwrap();
         let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
-        out[a + 1..b].iter().filter(|l| !l.contains("(generated)")).cloned().collect()
+        let rows: Vec<String> = out[a + 1..b].iter().filter(|r| is_file(r)).cloned().collect();
+        if rows.is_empty() {
+            vec!["  none".to_string()]
+        } else {
+            rows
+        }
     };
     assert_eq!(named(&mut e, "brass"), ["  track set <track> instrument=\"Brass section\"", "  track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)"]);
     assert_eq!(named(&mut e, "concert"), ["  track set <track> instrument=\"Grand piano\""]);
     assert_eq!(named(&mut e, "church organ"), ["  track set <track> instrument=\"Grand organ\""]);
     // the organ's search words say keys; a related word finds the pianos after it
-    assert_eq!(named(&mut e, "keys"), ["  track set <track> instrument=\"Grand organ\"", "  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\""]);
+    assert_eq!(named(&mut e, "keys"), ["  track set <track> instrument=\"Grand organ\"", "  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand piano\""]);
     // a kit says its keys
     assert_eq!(named(&mut e, "drum kit"), [format!("  Rock kit, {KIT_KEYS}: track set <track> instrument=\"Rock kit\" (dark, fades out in 300 ms, attack 2 ms, plays C2-D#4)")]);
     assert_eq!(named(&mut e, "zither"), ["  none"]);
@@ -292,13 +298,62 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     assert!(!out.iter().any(|l| l.contains("No zones")), "{out:?}");
 }
 
-/// The rows of the Instruments section of `instruments <words>`, without the generated instruments
-/// (their rows are checked in generated_instruments.rs).
-fn named_rows(e: &mut T, words: &str) -> Vec<String> {
+/// A row of the Instruments section that loads a synth preset.
+fn is_preset(row: &str) -> bool {
+    instruments::synth::presets::NAMES.iter().any(|n| row.contains(&format!("instrument=\"{n}\"")))
+}
+
+/// A row of the Instruments section that loads an instrument file: not a generated instrument
+/// (their rows are checked in generated_instruments.rs) and not a synth preset.
+fn is_file(row: &str) -> bool {
+    !row.contains("(generated)") && !is_preset(row)
+}
+
+/// Every row of the Instruments section of `instruments <words>`: instrument files, generated
+/// instruments and synth presets.
+fn all_rows(e: &mut T, words: &str) -> Vec<String> {
     let out = e.run(&format!("instruments {words}"));
     let a = out.iter().position(|l| l.starts_with("Instruments")).unwrap_or_else(|| panic!("no Instruments in {out:?}"));
     let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
-    out[a + 1..b].iter().filter(|l| !l.contains("(generated)")).map(|l| l.trim().to_string()).collect()
+    out[a + 1..b].iter().map(|l| l.trim().to_string()).collect()
+}
+
+/// The rows of the Instruments section of `instruments <words>` that are instrument files. The
+/// synth presets of the same section have their own test.
+fn named_rows(e: &mut T, words: &str) -> Vec<String> {
+    let rows: Vec<String> = all_rows(e, words).into_iter().filter(|r| is_file(r)).collect();
+    if rows.is_empty() {
+        vec!["none".into()]
+    } else {
+        rows
+    }
+}
+
+#[test]
+fn the_synth_presets_are_listed_with_the_instrument_files_and_load_by_the_rows_command() {
+    let mut e = T::new("presets");
+    // by name: the preset first with what it measured as, then the other pads
+    let rows = all_rows(&mut e, "warm pad");
+    assert_eq!(rows[0], "track set <track> instrument=\"Warm pad\" (dark, sustains, attack 451 ms, sounds an octave lower than written)", "{rows:?}");
+    assert!(rows.len() > 1 && rows.iter().all(|r| is_preset(r)), "{rows:?}");
+    // the row's command loads the synth with that preset
+    e.run(&rows[0].split(" (").next().unwrap().replace("<track>", "keys"));
+    let p = e.inst("keys");
+    assert_eq!((p.id.as_str(), p.name.as_str(), p.preset.as_str()), ("builtin:synth", "Synth", "Warm pad"));
+    assert_eq!(all_rows(&mut e, "acid bass")[0], "track set <track> instrument=\"Acid bass\" (dark, sustains, attack 2 ms)");
+    // a drum sound of the synth is listed after the kit that has the key, the hats before the other drums
+    let rows = all_rows(&mut e, "hat");
+    assert!(rows[0].contains("\"Rock kit\""), "{rows:?}");
+    assert_eq!(rows[1..3], ["track set <track> instrument=\"Synth open hat\" (bright, fades out in 180 ms, attack 2 ms, noisy, no clear pitch)", "track set <track> instrument=\"Synth closed hat\" (bright, fades out in 60 ms, attack 2 ms, noisy, no clear pitch)"], "{rows:?}");
+    // a describing word orders the presets by what they measured as
+    let rows = all_rows(&mut e, "bright bell");
+    assert!(rows[0].starts_with("track set <track> instrument=\"Bell\" (bright, fades out in"), "{rows:?}");
+    // the Built-in section has the synth itself, and no row for a preset
+    let out = e.run("instruments pad");
+    let built = out.iter().position(|l| l.starts_with("Built-in")).unwrap();
+    assert!(!out[built..].iter().any(|l| l.contains("preset=")), "{out:?}");
+    let out = e.run("instruments synth");
+    assert!(out.iter().any(|l| l.trim() == "track set <track> instrument=synth"), "{out:?}");
 }
 
 #[test]
@@ -326,7 +381,7 @@ fn a_kit_is_found_by_the_name_of_a_key_and_the_row_says_which_key() {
 fn the_instrument_asked_for_comes_first_then_related_ones_and_no_other() {
     let mut e = T::new("order");
     // the pianos, then the organ (its search words say keys); the upright bass is no piano
-    assert_eq!(named_rows(&mut e, "piano"), ["track set <track> instrument=\"Grand piano\"", "track set <track> instrument=\"Electric piano\"", "track set <track> instrument=\"Grand organ\""]);
+    assert_eq!(named_rows(&mut e, "piano"), ["track set <track> instrument=\"Electric piano\"", "track set <track> instrument=\"Grand piano\"", "track set <track> instrument=\"Grand organ\""]);
     // the name before a search word, and the rest of the family after both
     let rows = named_rows(&mut e, "trombone");
     assert_eq!(rows, ["track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)", "track set <track> instrument=\"Brass section\""]);

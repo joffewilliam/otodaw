@@ -457,6 +457,13 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         }
         let list = crate::named::list_in(&s.env.settings);
         return match list.find(v) {
+            // a synth preset: the synth with that preset, then what the command sets
+            Ok(n) if !n.preset.is_empty() => {
+                let name = crate::builtin::KINDS.iter().find(|k| k.1 == n.plugin_id).map(|k| k.2).unwrap_or(&n.name);
+                let mut sets = vec![format!("preset={}", n.preset)];
+                sets.extend(extra.iter().cloned());
+                set_builtin(s, track, &n.plugin_id, name, &sets)
+            }
             Ok(n) => set_builtin(s, track, &n.plugin_id, &n.name, extra),
             Err(e) => {
                 // an installed plugin's name without plugin: -> the way to write it

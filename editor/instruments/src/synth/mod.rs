@@ -128,7 +128,7 @@ pub mod p {
 
 /// Mod matrix sources.
 pub mod src {
-    pub const NAMES: &str = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend, aftertouch, brightness";
+    pub const NAMES: &str = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend, aftertouch, brightness, LFO 1 x mod wheel, LFO 2 x mod wheel";
     pub const NONE: u32 = 0;
     pub const ENV2: u32 = 1;
     pub const ENV3: u32 = 2;
@@ -144,7 +144,12 @@ pub mod src {
     pub const AFTERTOUCH: u32 = 11;
     /// The note's brightness expression, else its channel's CC 74.
     pub const BRIGHTNESS: u32 = 12;
-    pub const COUNT: u32 = 13;
+    /// LFO 1 scaled by the mod wheel: nothing at wheel 0, all of the LFO at wheel 1 (vibrato on
+    /// the wheel).
+    pub const LFO1_WHEEL: u32 = 13;
+    /// LFO 2 scaled by the mod wheel.
+    pub const LFO2_WHEEL: u32 = 14;
+    pub const COUNT: u32 = 15;
 }
 
 /// Mod matrix targets. Amount 1 moves pitch 24 semitones, cutoff 60 semitones, drive 36 dB,
@@ -1027,7 +1032,7 @@ impl Synth {
             }
         }
         let ex = v.ex;
-        let srcs = [0.0, v.env[1].level, v.env[2].level, lv[0], lv[1], v.vel, (v.key_now as f32 - 60.0) / 60.0, ex.wheel, v.rnd, v.env[0].level, ex.bend, ex.pressure, ex.bright];
+        let srcs = [0.0, v.env[1].level, v.env[2].level, lv[0], lv[1], v.vel, (v.key_now as f32 - 60.0) / 60.0, ex.wheel, v.rnd, v.env[0].level, ex.bend, ex.pressure, ex.bright, lv[0] * ex.wheel, lv[1] * ex.wheel];
         let mut m = [0f32; dst::COUNT];
         for s in 0..8u32 {
             let a = ps.cur(p::mm(s, 2));
