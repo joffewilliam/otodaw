@@ -529,7 +529,9 @@ def collect(part, recipe, tools):
                     e["note"] = part.get("index_base", 0) + part.get("index_step", 1) * note[1]
                 else:
                     e["note"], e["label"] = -1, note[1]
-            if mic_folders:
+            if mic_folders and mic_suffixes:  # each microphone has its own folder and name ending
+                e["mics"] = [(d / m / (stem + sfx + p.suffix), g) for m, sfx, g in zip(mic_folders, mic_suffixes, gains)]
+            elif mic_folders:
                 e["mics"] = [(d / m / p.name, g) for m, g in zip(mic_folders, gains)]
             elif mic_suffixes:
                 e["mics"] = [(d / (stem + sfx + p.suffix), g) for sfx, g in zip(mic_suffixes, gains)]

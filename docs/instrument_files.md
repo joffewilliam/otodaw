@@ -377,7 +377,7 @@ It needs:
 
 An instrument whose recipe is unchanged isn't built again. A folder in `instruments/` that this
 tool built and that has no recipe any more is removed. The run ends with the size of each
-instrument and the total, and fails when the total passes 1.2 GB. Results go to
+instrument and the total, and fails when the total passes 1.4 GB. Results go to
 `reports/instruments/` (`table.md`, one JSON per instrument in `build/`).
 
 What the converter does to each recording:
@@ -439,6 +439,7 @@ A pitched instrument has one or more `[[parts]]`:
 | `folder`, `folders` | Where the files are, relative to the source. |
 | `match` | A regular expression on the file name without its ending, with the groups `note` (`A#3`, `Bb3`, `As3`), `dyn`, `rr`, or `index` (a number: the key is `index_base + index_step * index`), or `label` (a name with no note: the note is the measured pitch, inside `pitch_range`). Left out: the note, `v<n>` or `vl<n>` and `rr<n>` are found in the name. |
 | `skip` | A regular expression: files it finds are left out. |
+| `files` | A table from file name (without its ending) to key, for names that hold no note: `[parts.files]` with `"F3_01" = 53`. Only the files in the table are used, a file of the table that isn't there is an error, and `octave` is 0. `match` can still name `dyn` and `rr`. |
 | `dyn` | The dynamics to keep, soft to loud, instead of `layers`. |
 | `keys` | The keys the part plays. Default: the range, or what it has recordings for. |
 | `notes` | Only recordings between these two notes are used. |
@@ -446,7 +447,7 @@ A pitched instrument has one or more `[[parts]]`:
 | `gain_db`, `transpose` | Level of the part, and semitones added to its notes. |
 | `loops`, `sfz` | `loops = true` takes the source's loops; `sfz` lists the SFZ files that hold them. |
 | `tag` | Starts the part's file names, when two parts would write the same name. |
-| `mic_folders`, `mic_suffixes`, `mic_gains_db` | One recording made with several microphones, in folders or as name endings: they are summed. |
+| `mic_folders`, `mic_suffixes`, `mic_gains_db` | One recording made with several microphones, in folders or as name endings: they are summed. With both, microphone `n` is in folder `n` and its names end in ending `n`. |
 | `fade_keys`, `fade_low`, `fade_high`, `reach` | In a blend: the part fades in and out over this many keys where another part shares the range, and a recording is used at most `reach` semitones from its note (default 4). |
 
 A kit has one `[[keys]]` per key: `key`, `name` (the key's name in the piano roll), the part keys
