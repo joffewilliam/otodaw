@@ -18,8 +18,9 @@ the sounds' names. It reads bright, dark and warm; plucked and held; short and l
 clean; a slow or fast attack; a long or short tail. So a different description lists different
 sounds, and the same instrument name alone lists the same ones every time.
 
-It lists only what this computer has: plugins and their presets, sampled instruments and the
-built-in instruments. Sounds that fit equally come in turn from each plugin and preset folder and
+It lists only what this computer has: the instruments that come with the app (the
+**Instruments** list, first), plugins and their presets, sampled instruments and the built-in
+instruments. Sounds that fit equally come in turn from each plugin and preset folder and
 from dark to bright, so the first rows are different sounds. Each list says how many fit
 (`Plugins, 1-10 of 44 that fit:`). When the rows shown miss the sound, run the last line's
 command for the next rows (`instruments lead page=2`) or describe the sound another way. A word
@@ -28,13 +29,21 @@ loads it. Replace `<track>` with the track's name:
 
 | Command | Does |
 |---|---|
+| `track set <t> instrument="<name>"` | An instrument from the **Instruments** list, by its name. Any case; the start of the name is enough when only one starts that way. |
 | `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. A sampled instrument loads the same way. |
 | `track set <t> instrument=plugin:"<name>"` | A plugin instrument with its own default sound. |
 | `plugins "<name>" presets` | Every preset the search can see for a plugin. |
 | `plugins "<name>" test "<preset>"` | Plays test notes on one preset or sampled instrument now and shows what it found. `plugins "<name>" test` alone has all the plugin's sounds tested again in the background. |
 
-- Use a plugin or sampled instrument when one fits.
-- Use a built-in instrument only when nothing else fits, and say why in `done`.
+- Use an instrument from the **Instruments** list first when one fits the part: a piano, strings,
+  brass, woodwinds, a choir, a drum kit. It needs no plugin, plays on every computer and loads
+  at once.
+- Otherwise use a plugin or sampled instrument when one fits.
+- Use the synth, drum sampler or sampler (the **Built-in** list) only when nothing else fits, and
+  say why in `done`.
+- An **Instruments** row says what it plays (`plays notes 21-108`); a drum kit's row names its
+  keys (`keys C2 Kick, D2 Snare`). Write notes on those keys: a note outside them is silent, and
+  the render says which.
 - For a new lead or signature sound, compare a few suitable candidates with different attacks,
   sustain or textures. Refine the query or inspect a plugin's presets if the results miss the
   intended sound; a generic pad match for an organ request is not enough. Choose a strong default
@@ -59,11 +68,13 @@ loads it. Replace `<track>` with the track's name:
 ## Built-in instruments
 
 A track's note clips play on a built-in
-instrument instead of their samples (`docs/instruments.md`, "In songs").
+instrument instead of their samples (`docs/instruments.md`, "In songs"). The instruments with a
+name are built in too.
 
 | Command | Does |
 |---|---|
 | `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument" in this topic. |
+| `track set <t> instrument="<name>"` | An instrument by name. Its values: Volume, Attack, Release, Cutoff, Tune, Velocity sensitivity. |
 | `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |

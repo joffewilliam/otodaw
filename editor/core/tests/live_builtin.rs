@@ -278,3 +278,77 @@ fn a_piano_roll_key_plays_on_the_instrument_while_stopped() {
     let off = rig.run(24000, SIZES);
     assert!(rms(&off[2 * 12000..]) < 1e-5, "the key stops when it is let go");
 }
+
+/// Zero crossings (upward) of the left channel of interleaved stereo.
+fn crossings(x: &[f32]) -> usize {
+    let left: Vec<f32> = x.iter().step_by(2).copied().collect();
+    left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+}
+
+/// A knob dragged in the synth window: the value reaches the held note at once without the song,
+/// out-of-range values are clamped, and the next song change puts the song's value back.
+#[test]
+fn a_previewed_value_is_heard_at_once_and_the_song_puts_it_back() {
+    let text = held(-6.0);
+    let mut rig = Rig::new("bi_preview", &text);
+    rig.ready(1);
+    rig.player.set_output_gain(-30.0);
+    let gain = music_model::builtin::params("synth").into_iter().find(|q| q.name == "Gain").unwrap();
+    assert!(!rig.player.preview_param("nobody", gain.id, -12.0), "a track that isn't there takes nothing");
+    assert!(!rig.player.preview_param("keys", 100_000, -12.0), "a parameter the synth doesn't have");
+    assert!(!rig.player.preview_param("keys", gain.id, f64::NAN), "a value that is not a number");
+    assert!(rig.player.play_key("keys", 67, 0.8, true));
+    // past the 400 ms attack
+    let _ = rig.run(48000, SIZES);
+    let before = rms(&rig.run(9600, SIZES));
+    assert!(before > 1e-3, "the key sounds (rms {before})");
+    assert!(rig.player.preview_param("keys", gain.id, -12.0));
+    let _ = rig.run(4800, SIZES);
+    let down = rms(&rig.run(9600, SIZES));
+    let ratio = down / before;
+    println!("before {before:.5}, previewed 6 dB down {down:.5} ({ratio:.3})");
+    assert!((0.45..0.55).contains(&ratio), "the previewed gain is heard: {ratio:.3}");
+    // the song is the same: a new version of it brings its -6 dB back on the same note
+    rig.change(&held(-6.0));
+    let _ = rig.run(4800, SIZES);
+    let back = rms(&rig.run(9600, SIZES));
+    let ratio = back / before;
+    println!("after the song change {back:.5} ({ratio:.3})");
+    assert!((0.95..1.05).contains(&ratio), "the song's value plays again: {ratio:.3}");
+    // clamped to the range: -1000 dB is the bottom of the range, -60 dB
+    assert!(rig.player.preview_param("keys", gain.id, -1000.0));
+    let _ = rig.run(4800, SIZES);
+    let low = rms(&rig.run(9600, SIZES));
+    let want = before * 10f64.powf((gain.min + 6.0) / 20.0);
+    println!("at the bottom of the range {low:.7}, expected about {want:.7}");
+    assert!(low > 0.5 * want && low < 2.0 * want, "the value is clamped to {}: rms {low} against {want}", gain.min);
+    assert!(rig.player.play_key("keys", 67, 0.0, false));
+}
+
+/// The synth window's bend and mod wheels reach the track's instrument as the keys do.
+#[test]
+fn the_bend_wheel_bends_a_held_note() {
+    use editor_core::engine::DeviceEvent as Event;
+    let text = held(-6.0);
+    let mut rig = Rig::new("bi_bend_wheel", &text);
+    rig.ready(1);
+    rig.player.set_output_gain(-30.0);
+    let up = Event::PitchBend { offset: 0, channel: 0, value: 1.0 };
+    assert!(!rig.player.play_control("nobody", up), "a track that isn't there takes nothing");
+    assert!(rig.player.play_key("keys", 69, 0.8, true));
+    let _ = rig.run(24000, SIZES);
+    let plain = crossings(&rig.run(48000, SIZES));
+    assert!(rig.player.play_control("keys", up));
+    let _ = rig.run(4800, SIZES);
+    let bent = crossings(&rig.run(48000, SIZES));
+    // the synth's bend range is 2 semitones: A4 (440 Hz) goes up to B4 (493.9 Hz)
+    println!("crossings in a second: {plain} plain, {bent} bent up");
+    assert!((plain as i64 - 440).abs() <= 2, "the held A4: {plain}");
+    assert!((bent as i64 - 494).abs() <= 2, "bent up 2 semitones: {bent}");
+    assert!(rig.player.play_control("keys", Event::PitchBend { offset: 0, channel: 0, value: 0.0 }));
+    assert!(rig.player.play_control("keys", Event::Cc { offset: 0, channel: 0, cc: 1, value: 0.5 }), "the mod wheel");
+    let _ = rig.run(4800, SIZES);
+    let back = crossings(&rig.run(48000, SIZES));
+    assert!((back as i64 - 440).abs() <= 2, "the bend back at the middle: {back}");
+    assert!(rig.player.play_key("keys", 69, 0.0, false));
+}

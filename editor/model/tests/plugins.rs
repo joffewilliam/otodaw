@@ -131,6 +131,7 @@ impl T {
             tools: dir.join("tools"),
             projects: dir.join("projects"),
             sample_folders: vec![],
+            instrument_folders: vec![],
             plugin_folders: vec![],
             song_folders: vec![dir.clone()],
             reports: dir.join("reports"),

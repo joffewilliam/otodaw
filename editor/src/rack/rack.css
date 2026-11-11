@@ -62,11 +62,14 @@
 .in-pads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; margin-bottom: 8px; }
 .in-pad { display: flex; align-items: center; gap: 6px; }
 .in-pad .in-select { flex: 1; }
+.in-named { flex: 1; max-width: none; padding: 4px; }
+.in-named.on { background: var(--accent-line); border-color: var(--accent-hi); }
 .in-row { display: grid; grid-template-columns: 130px 1fr 72px; align-items: center; gap: 6px; height: 22px; }
 .in-number { width: 64px; background: var(--panel); color: inherit; border: 1px solid var(--edge); border-radius: 4px; font: inherit; padding: 2px 4px; }
 .in-link { margin-bottom: 8px; }
 .in-link .in-name { flex: 1; min-width: 0; }
 .in-link .in-kind { flex: none; padding: 2px 8px; }
+.in-head .in-open { flex: none; margin-left: auto; padding: 2px 8px; }
 .in-arp { margin-bottom: 8px; }
 .in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-slider { width: 100%; }

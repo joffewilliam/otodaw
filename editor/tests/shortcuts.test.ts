@@ -216,3 +216,18 @@ test("no key is written into the page's code outside the table", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+test("hiding or showing the synth windows is one View command on F12, like the other window keys", () => {
+  const c = commandById("view.synths");
+  assert.ok(c);
+  assert.equal(c.area, "View");
+  assert.equal(c.scope, "app");
+  assert.equal(c.key, "F12");
+  assert.ok(COMMANDS.includes(c), "the Shortcuts page lists it");
+  assert.equal(keyProblem("F12"), null, "the window doesn't keep F12");
+  const k = new Keymap();
+  assert.equal(k.match("F12", "app"), "view.synths");
+  for (const scope of ["timeline", "piano", "slices", "browser", "recording", "sample"] as const) assert.equal(k.match("F12", scope), "view.synths", scope);
+  assert.equal(k.clash("view.synths", "F12"), null, "no other command has F12");
+  assert.ok(!isTyping("F12"), "it works from a text box");
+});

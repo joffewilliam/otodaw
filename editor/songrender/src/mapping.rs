@@ -44,6 +44,8 @@ pub struct Ids {
     plugin_base: HashMap<u64, Vec<(u32, f64)>>,
     /// Per hosted plugin device: it has an aux input it takes a key on.
     plugin_takes_key: HashMap<u64, bool>,
+    /// Per instrument file device: its zones, to ask for the ones new notes play.
+    inst_zones: HashMap<u64, std::sync::Weak<crate::instfile::Zones>>,
     next_node: u64,
     next_dev: u64,
 }
@@ -1019,6 +1021,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         let mut keys: Vec<String> = vec![];
         let mut instrument: Option<(NotePlayer, String)> = None;
         let frozen = !t.frozen.is_empty();
+        // (key, velocity) of the notes the track's instrument plays
+        let mut played: Vec<(u8, f32)> = vec![];
         if t.kind == "track" && frozen {
             // a frozen track plays its render from bar 1; its clips, instrument and effects are not run
             let smp = samples.get(song, &t.frozen)?;
@@ -1043,6 +1047,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, &mut ss, sr)?;
                 set.notes = ncl;
                 instrument = Some((NotePlayer::new(progs, &chan_prog), format!("notes:{key}")));
+            }
+            if song.instrument(&t.name).is_some_and(|p| music_model::builtin::file_id(&p.id).is_some()) {
+                played = set.notes.iter().flat_map(|c| c.notes.iter().map(|x| (x.key, x.velocity))).collect();
             }
             n.clips = Arc::new(set);
         }
@@ -1113,13 +1120,24 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 inst_dev = Some((did, ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
                 let now = if p.is_builtin() { music_model::builtin::values(p) } else { crate::plugins::values(p) };
                 changed_values(ids, did, now, &mut set_values);
+                // an instrument file reads the zones of notes added since it was made
+                if let Some(z) = ids.inst_zones.get(&did.0).and_then(|z| z.upgrade()) {
+                    z.want(&played);
+                }
                 DeviceSlot::keep(did.0)
             } else {
                 let (dev, pids) = if p.is_builtin() {
-                    match crate::builtins::device(song, p, samples, sr) {
-                        Ok(d) => {
+                    match crate::builtins::device_for(song, p, samples, sr, &crate::builtins::Plays { notes: &played, offline: opts.offline }) {
+                        Ok(made) => {
+                            let d = made.device;
                             let pids = d.params().iter().map(|q| q.id).collect();
                             ids.builtin_values.insert(did.0, music_model::builtin::values(p));
+                            if let Some(z) = &made.zones {
+                                ids.inst_zones.insert(did.0, Arc::downgrade(z));
+                            }
+                            for text in made.notes {
+                                crate::plugins::note(format!("track {}: {text}", t.name));
+                            }
                             (d, pids)
                         }
                         Err(e) => {
@@ -1279,5 +1297,6 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
     let live: std::collections::HashSet<u64> = ids.slots.values().flatten().map(|(_, d)| *d).collect();
     ids.builtin_values.retain(|d, _| live.contains(d));
     ids.plugin_base.retain(|d, _| live.contains(d));
+    ids.inst_zones.retain(|d, _| live.contains(d));
     Ok(Mapped { spec, nodes: names, params: set_values })
 }

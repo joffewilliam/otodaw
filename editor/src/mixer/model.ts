@@ -2,6 +2,8 @@
 // fader taper, the meter ballistics and the command lines each gesture sends. The panel itself is
 // mixer.ts.
 
+import { KINDS, current, valueOf, type Info, type InstSong } from "../rack/instrument_model.ts";
+
 export type SongTrack = {
   name: string;
   kind: string;
@@ -18,8 +20,14 @@ export type SongTrack = {
   stereo_sep?: number;
   output_of?: { plugin?: string; bus?: number } | null;
   instrument?: string;
+  layer?: { track: string }[];
 };
-export type SongFile = { tracks: SongTrack[]; plugins?: Record<string, { name?: string; format?: string; multi_out?: boolean; key_from?: string }> };
+export type SongPlugin = {
+  name?: string; format?: string; multi_out?: boolean; key_from?: string;
+  /** A built-in instrument's id (`builtin:synth`), preset, samples and the values set on it. */
+  id?: string; preset?: string; samples?: string[]; state?: string; params?: { id: number; name?: string; value: number }[];
+};
+export type SongFile = { tracks: SongTrack[]; plugins?: Record<string, SongPlugin> };
 
 /** The timeline's track colors (main.ts PALETTE): a strip has the color of its track's row. */
 export const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
@@ -55,7 +63,84 @@ export type Strip = {
   /** The player mixes this strip's sound as its own output: it has a meter and can be soloed. A
    *  track inside a group is mixed inside the group's output. */
   output: boolean;
+  /** The instrument the track plays, as the strip's instrument slot shows it; null for none. */
+  inst: InstSlot | null;
 };
+
+// ------------------------------------------------------------------ the instrument slot
+
+/** What a strip's instrument slot shows: the instrument's name and, under `detail`, the synth's
+ *  preset or the sampler's sample. */
+export type InstSlot = { kind: "synth" | "drums" | "sampler" | "plugin" | "instrument"; name: string; detail: string };
+
+/** The instrument slot of `track`, or null when the track plays samples or is a layer of other
+ *  tracks (it has no instrument of its own). */
+export function instSlot(song: SongFile | null, track: string): InstSlot | null {
+  const c = current(song as InstSong | null, track);
+  if (c.kind === "samples" || c.kind === "layer") return null;
+  if (c.kind === "plugin") {
+    const key = song?.tracks.find((x) => x.name === track)?.instrument ?? "";
+    return { kind: "plugin", name: c.name || key, detail: "" };
+  }
+  // an instrument by name (docs/instrument_files.md)
+  if (c.kind === "instrument") return { kind: "instrument", name: c.name || c.id, detail: "" };
+  const k = KINDS.find((x) => x.kind === c.kind);
+  if (!k) return null;
+  const detail = c.kind === "synth" ? c.preset || "Default" : c.kind === "sampler" ? c.samples[0] ?? "" : "";
+  return { kind: c.kind, name: k.label, detail };
+}
+
+/** What a click on the slot opens: the synth's window, the plugin's own window, or the instrument
+ *  panel (drum sampler and sampler). */
+export type SlotAction = "synth window" | "plugin window" | "instrument panel";
+
+export function slotAction(s: InstSlot): SlotAction {
+  return s.kind === "synth" ? "synth window" : s.kind === "plugin" ? "plugin window" : "instrument panel";
+}
+
+/** How much room the instrument part takes on every strip, so the parts under it line up across
+ *  strips: `wave` when a strip shows a synth (picture and row), `row` when strips show only a row,
+ *  `none` when no strip has an instrument. */
+export function slotSpace(list: Strip[]): "wave" | "row" | "none" {
+  if (list.some((s) => s.inst?.kind === "synth")) return "wave";
+  return list.some((s) => s.inst) ? "row" : "none";
+}
+
+/** The synth parameters that draw oscillator A, by name (instruments/src/synth/mod.rs). */
+export const OSC_A = { mode: "A mode", shape: "A shape", table: "A table", pos: "A position", pw: "A pulse width" } as const;
+export type OscA = { mode: number; shape: number; table: number; pos: number; pw: number };
+
+/** Oscillator A of a synth track as it plays now: the values set on the track, else the preset's,
+ *  else the defaults (`info` is `builtin_instrument` for the track's preset). Null for a track that
+ *  doesn't play the synth or an `info` without those parameters. */
+export function oscA(song: SongFile | null, track: string, info: Info): OscA | null {
+  const c = current(song as InstSong | null, track);
+  if (c.kind !== "synth") return null;
+  const out: Partial<OscA> = {};
+  for (const [k, name] of Object.entries(OSC_A) as [keyof OscA, string][]) {
+    const p = info.params.find((q) => q.name === name);
+    if (!p) return null;
+    out[k] = valueOf(c, info, p);
+  }
+  return out as OscA;
+}
+
+/** An SVG path of `points` (one cycle, -1 to 1) drawn `cycles` times across a `w` by `h` box, the
+ *  top of the box +1. */
+export function wavePath(points: number[], w: number, h: number, cycles = 2): string {
+  const n = points.length;
+  if (!n) return "";
+  const r = (x: number) => String(Math.round(x * 10) / 10);
+  const mid = h / 2;
+  const amp = h * 0.4;
+  const parts: string[] = [];
+  const total = n * cycles;
+  for (let i = 0; i <= total; i++) {
+    const v = Math.max(-1, Math.min(1, points[i % n] || 0));
+    parts.push(`${i ? "L" : "M"}${r((i / total) * w)} ${r(mid - v * amp)}`);
+  }
+  return parts.join("");
+}
 
 // ------------------------------------------------------------------ strips
 
@@ -117,6 +202,7 @@ export function strips(song: SongFile | null): Strip[] {
     keysFrom: keysOf(x),
     outputFrom: outputFrom(x),
     output: depth === 0,
+    inst: x.kind === "group" || x.kind === "return" ? null : instSlot(song, x.name),
   });
   const add = (x: SongTrack, depth: number, color: string, into: Strip[], seen: Set<string>) => {
     if (seen.has(x.name)) return;
@@ -131,7 +217,7 @@ export function strips(song: SongFile | null): Strip[] {
 
 export const MASTER: Strip = {
   name: "Master", kind: "master", depth: 0, color: "#c9ced6", volume_db: 0, pan: 0, mute: false, frozen: false, group: "",
-  inserts: [], sends: [], sidechain: null, polarity: false, stereo_sep: 0, plugins: [], keysFrom: [], outputFrom: "", output: true,
+  inserts: [], sends: [], sidechain: null, polarity: false, stereo_sep: 0, plugins: [], keysFrom: [], outputFrom: "", output: true, inst: null,
 };
 
 function sidechainOf(sc: SongTrack["sidechain"]): Sidechain | null {

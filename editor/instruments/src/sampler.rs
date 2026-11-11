@@ -8,6 +8,12 @@
 //! Points (start, end, loop) are shares of the sample (0..1) so they can be automated; they are
 //! read when a note starts. In slice mode each slice plays from its start to the next slice's
 //! start, with short fades at both ends, and loops over itself when the loop is on.
+//!
+//! An instrument file's player (`Sampler::instrument`, docs/instrument_files.md) is the same
+//! sampler with a short parameter list (`INSTRUMENT_PARAMS`) and zones from the file: a zone can
+//! be a one-shot, belong to a choke group, and get its audio later (`Later`), so a large
+//! instrument plays while its samples are still being read. A note on a zone whose audio isn't
+//! there yet is silent and asks for it (`Later::want`); the audio code never reads a file.
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
@@ -18,9 +24,53 @@ use crate::sample::SampleBuf;
 use crate::slices::{self, DetectOptions};
 use crate::util::{db2a, pan_gains, Cursor};
 use engine::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 pub const MAX_VOICES: usize = 64;
+
+/// A zone's audio that is read after the zone is made. `set` is called off the audio thread,
+/// once; the audio code only looks (`get` is one atomic read).
+#[derive(Debug, Default)]
+pub struct Later {
+    buf: OnceLock<Arc<SampleBuf>>,
+    wanted: AtomicBool,
+}
+
+impl Later {
+    pub fn new() -> Later {
+        Later::default()
+    }
+    /// Give the audio. Off the audio thread. A second call is ignored.
+    pub fn set(&self, b: Arc<SampleBuf>) {
+        let _ = self.buf.set(b);
+    }
+    #[inline]
+    pub fn get(&self) -> Option<&SampleBuf> {
+        self.buf.get().map(|b| &**b)
+    }
+    pub fn ready(&self) -> bool {
+        self.buf.get().is_some()
+    }
+    /// A note needed this zone before its audio was there.
+    pub fn wanted(&self) -> bool {
+        self.wanted.load(Ordering::Relaxed)
+    }
+    /// Ask for the audio (the audio code does on a note; a loader may for the zones it expects).
+    pub fn want(&self) {
+        self.wanted.store(true, Ordering::Relaxed);
+    }
+}
+
+fn no_audio() -> Arc<SampleBuf> {
+    static EMPTY: OnceLock<Arc<SampleBuf>> = OnceLock::new();
+    EMPTY.get_or_init(|| Arc::new(SampleBuf::mono(vec![0.0; 4], 48000.0))).clone()
+}
+
+/// The values an instrument file's player has, in id order: (name, the sampler's own parameter).
+pub const INSTRUMENT_PARAMS: [(&str, u32); 6] = [("Volume", p::GAIN), ("Attack", p::ATTACK), ("Release", p::RELEASE), ("Cutoff", p::CUTOFF), ("Tune", p::TUNE), ("Velocity sensitivity", p::VEL_AMP)];
+/// At this cutoff or above, an instrument file's player leaves its filter out.
+pub const CUTOFF_OPEN: f32 = 19990.0;
 
 /// One sample in the key map.
 #[derive(Clone, Debug)]
@@ -38,11 +88,29 @@ pub struct Zone {
     pub rr: u32,
     /// Loop points in frames, overriding the loop parameters for this zone.
     pub loop_frames: Option<(usize, usize)>,
+    /// The sample plays to its end whatever the note's length (a drum hit).
+    pub one_shot: bool,
+    /// Choke group, 0 = none: a note on a zone of group g stops every sounding voice of group g.
+    pub choke: u8,
+    /// The audio comes later; until then `sample` is a stand-in and the zone is silent.
+    pub later: Option<Arc<Later>>,
 }
 
 impl Zone {
     pub fn new(sample: Arc<SampleBuf>, root: f32) -> Zone {
-        Zone { sample, keys: (0, 127), vels: (0.0, 1.0), root, tune_cents: 0.0, gain_db: 0.0, rr: 0, loop_frames: None }
+        Zone { sample, keys: (0, 127), vels: (0.0, 1.0), root, tune_cents: 0.0, gain_db: 0.0, rr: 0, loop_frames: None, one_shot: false, choke: 0, later: None }
+    }
+    /// A zone whose audio is given later through `later`.
+    pub fn later(later: Arc<Later>, root: f32) -> Zone {
+        Zone { later: Some(later), ..Zone::new(no_audio(), root) }
+    }
+    /// The zone's audio, or None while it isn't there yet. Audio thread safe.
+    #[inline]
+    pub fn buf(&self) -> Option<&SampleBuf> {
+        match &self.later {
+            None => Some(&self.sample),
+            Some(l) => l.get(),
+        }
     }
     pub fn keys(mut self, lo: u8, hi: u8) -> Zone {
         self.keys = (lo.min(hi), hi.max(lo));
@@ -238,6 +306,7 @@ struct Voice {
     pr: f32,
     pl_step: f32,
     pr_step: f32,
+    choke: u8,
 }
 
 impl VoiceSlot for Voice {
@@ -281,6 +350,13 @@ pub struct Sampler {
     fenv_t: AdsrTimes,
     ch: Channels,
     ex_k: f32,
+    /// An instrument file's player: the short parameter list, zones loop only on their own loop
+    /// points, a key no zone covers is silent and a velocity between the layers takes the
+    /// nearest layer.
+    view: Option<&'static [(&'static str, u32)]>,
+    /// Called for a zone whose audio isn't there when a note needs it; it may give the audio
+    /// before it returns. Only for offline renders: it runs inside `process`.
+    on_miss: Option<Box<dyn FnMut(usize) + Send>>,
 }
 
 impl Sampler {
@@ -308,6 +384,46 @@ impl Sampler {
             fenv_t: AdsrTimes::from_ms(0.5, 300.0, 0.0, 100.0, 48000.0),
             ch: Channels::default(),
             ex_k: expr::coef(CONTROL, 48000.0),
+            view: None,
+            on_miss: None,
+        }
+    }
+
+    /// The player of an instrument file: parameters `INSTRUMENT_PARAMS`, a 12 dB low pass that is
+    /// left out while Cutoff is fully open. Give it the file's zones with `set_zones`.
+    pub fn instrument() -> Sampler {
+        let mut s = Sampler::new();
+        s.params.set(p::FILTER, 1.0);
+        s.params.set(p::LOOP, 1.0);
+        s.params.set(p::VOICES, MAX_VOICES as f64);
+        s.view = Some(&INSTRUMENT_PARAMS);
+        s
+    }
+
+    /// One of the sampler's own parameters (`p::*`), whatever list `params` shows. Off the audio
+    /// thread.
+    pub fn set_own(&mut self, id: u32, value: f64) {
+        self.params.set(id, value);
+        if id == p::GAIN {
+            self.gain_cur = db2a(self.params.cur(p::GAIN));
+        }
+        self.times();
+    }
+    pub fn own(&self, id: u32) -> f64 {
+        self.params.get(id)
+    }
+
+    /// See the `on_miss` field. Off the audio thread.
+    pub fn set_on_miss(&mut self, f: Option<Box<dyn FnMut(usize) + Send>>) {
+        self.on_miss = f;
+    }
+
+    /// The sampler's own parameter behind a listed id.
+    #[inline]
+    fn own_id(&self, id: u32) -> Option<u32> {
+        match self.view {
+            Some(v) => v.get(id as usize).map(|x| x.1),
+            None => Some(id),
         }
     }
 
@@ -387,6 +503,19 @@ impl Sampler {
                 n += 1;
             }
         }
+        if n == 0 && self.view.is_some() {
+            // an instrument file: a key outside every zone is silent; a velocity between the
+            // layers takes the nearest layer, and its round robin
+            let gap = |z: &Zone| if vel < z.vels.0 { z.vels.0 - vel } else { (vel - z.vels.1).max(0.0) };
+            let near = self.zones.iter().enumerate().filter(|(_, z)| key >= z.keys.0 && key <= z.keys.1).min_by(|a, b| gap(a.1).total_cmp(&gap(b.1))).map(|(i, _)| i)?;
+            let vels = self.zones[near].vels;
+            for (i, z) in self.zones.iter().enumerate() {
+                if key >= z.keys.0 && key <= z.keys.1 && z.vels == vels && n < cands.len() {
+                    cands[n] = i;
+                    n += 1;
+                }
+            }
+        }
         if n == 0 {
             // nearest zone by key
             let d = |z: &Zone| if key < z.keys.0 { (z.keys.0 - key) as u32 } else { key.saturating_sub(z.keys.1) as u32 };
@@ -423,7 +552,11 @@ impl Sampler {
                 }
             }
             Event::AllNotesOff { .. } => self.all_off(),
-            Event::Param { id, value, .. } => self.params.set_smooth(id, value),
+            Event::Param { id, value, .. } => {
+                if let Some(id) = self.own_id(id) {
+                    self.params.set_smooth(id, value);
+                }
+            }
             Event::PitchBend { .. } | Event::ClipBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => match self.ch.apply(e) {
                 ChannelAction::PedalUp(c) => {
                     let mpe = self.params.on(p::MPE);
@@ -471,6 +604,18 @@ impl Sampler {
         }
         let zone = if slice_mode { if self.zones.is_empty() { None } else { Some(0) } } else { self.pick_zone(key, vel) };
         let Some(zi) = zone else { return };
+        // a zone whose audio isn't there yet: ask for it; without it the note is silent
+        if let Some(l) = &self.zones[zi].later {
+            if !l.ready() {
+                l.want();
+                if let Some(f) = self.on_miss.as_mut() {
+                    f(zi);
+                }
+                if !self.zones[zi].later.as_ref().is_some_and(|l| l.ready()) {
+                    return;
+                }
+            }
+        }
         let slice = if slice_mode {
             let first = self.params.int(p::SLICE_KEY);
             let i = key as i32 - first;
@@ -482,8 +627,15 @@ impl Sampler {
             None
         };
         let limit = if mono { 1 } else { self.params.int(p::VOICES).max(1) as usize };
-        let pick = alloc::pick(&self.voices, limit);
         let steal_frames = (alloc::STEAL_MS as f64 / 1000.0 * self.sr) as f32;
+        let choke = self.zones[zi].choke;
+        if choke > 0 {
+            for v in self.voices.iter_mut().filter(|v| v.on && !v.fade && v.choke == choke) {
+                v.fade = true;
+                v.amp.fast_release(steal_frames);
+            }
+        }
+        let pick = alloc::pick(&self.voices, limit);
         if let Some(s) = pick.steal {
             self.voices[s].fade = true;
             self.voices[s].amp.fast_release(steal_frames);
@@ -492,11 +644,13 @@ impl Sampler {
         self.ch.forget(id);
         let ex = VoiceExpr::start(&self.ch, channel, self.ranges());
         let z = &self.zones[zi];
-        let n = z.sample.frames() as f64;
+        let Some(smp) = z.buf() else { return };
+        let n = smp.frames() as f64;
         let ps = &self.params;
-        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: true, dir: 1.0, ex, ..Voice::default() };
-        let edge = (ps.cur(p::SLICE_FADE) as f64 / 1000.0 * z.sample.rate).max(0.0);
-        let loop_mode = ps.int(p::LOOP) as u8;
+        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: !z.one_shot, dir: 1.0, ex, choke, ..Voice::default() };
+        let edge = (ps.cur(p::SLICE_FADE) as f64 / 1000.0 * smp.rate).max(0.0);
+        // an instrument file's zone loops only on its own loop points
+        let loop_mode = if self.view.is_some() && z.loop_frames.is_none() { 0 } else { ps.int(p::LOOP) as u8 };
         let mut gain_db = z.gain_db;
         if let Some(si) = slice {
             let (s0, s1) = match self.slices.get(si) {
@@ -542,7 +696,7 @@ impl Sampler {
             // where there are more frames after its end (a loop from the sample's start has none
             // before it), its first frames with the frames after its end; either keeps the
             // loop's length. A loop with no frames on either side has no crossfade.
-            let x = (ps.cur(p::XFADE) as f64 / 1000.0 * z.sample.rate).round().max(0.0).min(v.le - v.ls);
+            let x = (ps.cur(p::XFADE) as f64 / 1000.0 * smp.rate).round().max(0.0).min(v.le - v.ls);
             let (before, after) = (v.ls - v.s, v.e - v.le);
             if before >= x || before >= after {
                 v.xfade = x.min(before);
@@ -624,6 +778,7 @@ impl Sampler {
         }
         let ex = v.ex;
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
+        let rate = z.buf().map(|b| b.rate).unwrap_or(sr);
         // glide toward the target key
         if v.key_now != v.key_target {
             let next = v.key_now + v.glide_step;
@@ -634,7 +789,7 @@ impl Sampler {
             Some(si) => (v.key_now - (ps.int(p::SLICE_KEY) as f64 + si as f64)) + v.slice_pitch as f64 + tune,
             None => v.key_now - z.root as f64 + tune,
         };
-        let ratio = (semis / 12.0).exp2() * z.sample.rate / sr;
+        let ratio = (semis / 12.0).exp2() * rate / sr;
         if jump {
             v.ratio = ratio;
             v.ratio_step = 0.0;
@@ -761,7 +916,10 @@ impl Sampler {
     }
 
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
-        let mode = Mode::from_index(self.params.int(p::FILTER));
+        let mut mode = Mode::from_index(self.params.int(p::FILTER));
+        if self.view.is_some() && self.params.cur(p::CUTOFF) >= CUTOFF_OPEN {
+            mode = Mode::Off;
+        }
         // resonance and drive where this stretch starts within the control step
         let into = (self.frame % CONTROL as u64) as f32;
         let (res_step, drive_step) = (self.res_step, self.drive_step);
@@ -770,7 +928,11 @@ impl Sampler {
         let (at, ft) = (self.amp_t, self.fenv_t);
         let v = &mut self.voices[i];
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
-        let smp = &*z.sample;
+        let Some(smp) = z.buf() else {
+            v.on = false;
+            v.fade = false;
+            return;
+        };
         for k in from..to {
             let reach = if v.looping != 0 { smp.reach(v.ratio) } else { 0.0 };
             let (mut a, mut b) = Self::read_at(v, smp, v.pos, reach);
@@ -839,7 +1001,18 @@ impl Device for Sampler {
         DeviceInfo { name: "Sampler".into(), kind: DeviceKind::Instrument, sidechain: false }
     }
     fn params(&self) -> Vec<ParamInfo> {
-        self.params.infos()
+        let own = self.params.infos();
+        match self.view {
+            None => own,
+            Some(v) => v
+                .iter()
+                .enumerate()
+                .filter_map(|(i, (name, id))| {
+                    let q = own.iter().find(|q| q.id == *id)?;
+                    Some(ParamInfo::new(i as u32, name, q.unit, q.min, q.max, q.default))
+                })
+                .collect(),
+        }
     }
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.sr = sample_rate;
@@ -849,7 +1022,8 @@ impl Device for Sampler {
     }
     fn tail(&self) -> Tail {
         let rel = self.params.get(p::RELEASE) / 1000.0 * self.sr;
-        let one_shot = if self.params.get(p::SLICE_MODE) >= 0.5 && self.params.get(p::SLICE_GATE) < 0.5 {
+        let hits = self.zones.iter().filter(|z| z.one_shot).filter_map(|z| z.buf()).map(|b| b.frames() as f64 * self.sr / b.rate).fold(0.0, f64::max) * 4.0;
+        let one_shot = hits + if self.params.get(p::SLICE_MODE) >= 0.5 && self.params.get(p::SLICE_GATE) < 0.5 {
             self.zones.iter().map(|z| z.sample.frames() as f64 * self.sr / z.sample.rate).fold(0.0, f64::max) * 4.0
         } else {
             0.0
@@ -865,7 +1039,12 @@ impl Device for Sampler {
         let mut i = 0;
         while i < frames {
             if self.frame % CONTROL as u64 == 0 {
-                self.params.control(automation, i);
+                self.params.step();
+                for lane in automation {
+                    if let (Some(id), Some(&v)) = (self.own_id(lane.id), lane.values.get(i)) {
+                        self.params.lane(id, v);
+                    }
+                }
                 self.times();
                 for k in 0..self.voices.len() {
                     if self.voices[k].on {
@@ -906,6 +1085,8 @@ impl Device for Sampler {
         }
         self.stack.clear();
         self.last_key = None;
+        // the round robin starts over, so the same notes after a reset pick the same samples
+        self.rr_count.iter_mut().for_each(|c| *c = 0);
         self.params.settle();
         self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));
@@ -917,9 +1098,10 @@ impl Device for Sampler {
         self.frame = 0;
     }
     fn param(&self, id: u32) -> f64 {
-        self.params.get(id)
+        self.own_id(id).map(|id| self.params.get(id)).unwrap_or(0.0)
     }
     fn set_param(&mut self, id: u32, value: f64) {
+        let Some(id) = self.own_id(id) else { return };
         if self.params.is_hidden(id) {
             return;
         }

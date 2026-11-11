@@ -221,7 +221,7 @@ fn target(song: &Song, track: &str, control: &str, fx: Option<&str>) -> Result<T
         if !p.is_builtin() {
             return Err("Pick one of the instrument plugin's values.".into());
         }
-        let kind = p.id.trim_start_matches("builtin:");
+        let kind = music_model::builtin::kind_of(&p.id).unwrap_or("synth");
         let q = music_model::builtin::params(kind).into_iter().find(|q| q.name == control).ok_or_else(|| format!("The {kind} has no value {control}."))?;
         return Ok(Target { track: track.into(), control: q.name.to_string(), param: q.id, min: q.min, max: q.max, fx: None });
     }
@@ -281,10 +281,10 @@ fn value_of(song: &Song, t: &Target) -> Option<f64> {
     if let Some(v) = p.params.iter().find(|q| q.id == t.param) {
         return Some(v.value.v);
     }
-    let kind = p.id.trim_start_matches("builtin:");
-    // preset_values is by id
+    let kind = music_model::builtin::kind_of(&p.id).unwrap_or("synth");
+    // base_values is by id
     let q = music_model::builtin::params(kind).into_iter().find(|q| q.id == t.param)?;
-    Some(music_model::builtin::preset_values(kind, &p.preset).get(q.id as usize).copied().unwrap_or(q.default))
+    Some(music_model::builtin::base_values(p).get(q.id as usize).copied().unwrap_or(q.default))
 }
 
 /// `invoke('midi_learn', { track, control, fx })`: the next knob or fader moved binds to it. `fx`

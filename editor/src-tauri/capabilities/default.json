@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window and the windows of single panels",
-  "windows": ["main", "pop-*"],
+  "description": "The main window, the windows of single panels and the synth windows",
+  "windows": ["main", "pop-*", "synth-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

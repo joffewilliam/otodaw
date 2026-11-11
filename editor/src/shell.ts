@@ -24,7 +24,8 @@ import { POP, popped, poppable, popToggle, type Poppable } from "./popout";
 import { commandFor, keyOf } from "./shortcuts";
 import { BROWSER_KEYS, COMMANDS, comboOf } from "./shortcuts_model";
 import { dropKind } from "./playlist/model";
-import { escapeLightsTitle, leavesMenu } from "./shell_model";
+import { escapeLightsTitle, leavesMenu, synthWindowsItem } from "./shell_model";
+import { synthWindows, synthWindowsShown, toggleSynthWindows } from "./mixer/synthwins";
 import "./shell.css";
 
 type Summary = {
@@ -322,6 +323,12 @@ function popItem(label: string, cmd: string, id: Poppable): Item {
   return { label, cmd, run: () => popToggle(id).catch((err) => showError(String(err))), on: () => popped(id), can: () => hasOpen() && poppable(id) };
 }
 
+/** Hides every synth window, or shows them again. A check mark means they are shown. */
+function synthItem(): Item {
+  const now = () => synthWindowsItem(synthWindows().length, synthWindowsShown());
+  return { label: "S&ynth windows", cmd: "view.synths", run: () => void toggleSynthWindows().catch((err) => showError(String(err))), on: () => now().on, can: () => hasOpen() && now().can };
+}
+
 const MENUS: Menu[] = [
   {
     title: "&File",
@@ -387,6 +394,8 @@ const MENUS: Menu[] = [
       popItem("Mixer in own window", "view.popmixer", "mixer"),
       popItem("Channel rack in own window", "view.poprack", "rack"),
       popItem("Piano roll in own window", "view.poppiano", "piano"),
+      "-",
+      synthItem(),
       "-",
       { label: "&Reset layout", run: resetLayout, can: hasOpen },
       "-",

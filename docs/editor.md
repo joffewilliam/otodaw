@@ -844,11 +844,16 @@ How it works:
   `sample` payload and adds the row on `browser-drop`.
 - Rows play audio clips only. Note clips stay in the piano roll.
 - **Instrument** in a row's menu opens the instrument panel (`instrument.ts`, logic in
-  `instrument_model.ts`): Samples, Synth, Drums or Sampler for the row's track, then the
+  `instrument_model.ts`): Samples, Synth, Drums or Sampler for the row's track, or an instrument
+  by name from the **Instrument** list under them (the instruments of `docs/instrument_files.md`,
+  grouped by family; the list is left out when there are none), then the
   synth's preset, the sampler's sample or the 16 drum pads, and a slider per value of one group
   at a time. A slider sends `fx <track> set instrument <param>=<value>` on release; a double
   click sends `=default`. Each change is one undo step. The panel reads the parameters from the
-  `builtin_instrument` command (`src-tauri/src/main.rs`).
+  `builtin_instrument` command and the names from `named_instruments` (`src-tauri/src/main.rs`).
+- For the synth, **Open synth** in the panel's preset row opens the track's synth window and
+  closes the panel. The sliders stay as the short view. The mixer's instrument slot opens the
+  same window.
 - The same panel has an **Arp** row for an instrument track (a built-in instrument or a plugin):
   Off or a mode (up, down, updown, random, played), the rate, and when on a gate, octaves and,
   for random, a seed. A change sends one `track arp` command (`arpLine` in `instrument_model.ts`),
@@ -1313,6 +1318,7 @@ A strip has, top to bottom:
 | Part | Does |
 |---|---|
 | Name | The track's name |
+| Instrument | What the track plays. The synth shows a small picture of oscillator A's wave in the track's color, with the values the track plays now, above a row with **Synth** and the preset. The drum sampler shows **Drums**, the sampler **Sampler** and its sample, a plugin its name. Click it: the synth opens its window (or brings it up), a plugin opens its own window, the drum sampler and the sampler open the instrument panel under the slot. The slot of a synth whose window is open is lit. A track that plays samples, a layer track, a group and a return have no slot; their strips keep the same room empty, so the parts below line up. It follows the song (a preset or instrument change, undo, the agent). |
 | Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
 | Sends | One row per send: the target, a **Pre** button and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **Pre** (lit when on) takes the send before the fader; one click, one undo step. **+** adds a send to any other track that doesn't feed back into this one and that this track doesn't send to yet. |
 | Stereo | Stereo separation, -100% (mono) to +100% (wider). Drag to change it, double-click for 0. Automatable. |
@@ -1363,7 +1369,9 @@ one command and stops the preview. A drag that ends where it started sends nothi
 
 **Meters are real.** The player's mixer holds one atomic per output and one for the master. The
 audio thread raises it with the loudest sample of each block and the page reads and clears it
-(`levels`, about 20 times a second while the mixer shows). The master's peak is taken after the
+(`levels`, about 20 times a second while the mixer shows). Each window that asks gets every peak
+since its own last call, so the mixer and a synth window can both show levels (`merge_levels` in
+`editor/src-tauri/src/mixer.rs`). The master's peak is taken after the
 limiter, so it is what reaches the speakers. A strip with no output of its own has no meter.
 
 **Pop-ups.** Every pop-up menu and pop-up panel (the menus, the rack's row menu, the instrument panel,
@@ -1376,8 +1384,9 @@ group (part 2). So a track inside a group has no meter and no solo; its sound is
 meter. Mute, volume and pan of such a track change the song and re-render the group. Solo is for
 listening only and isn't in the song file; it holds until you clear it or the track goes.
 
-Code: `editor/src/mixer/model.ts` (strip order, fader taper, meter behavior and the command lines;
-tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.css` (the panel),
+Code: `editor/src/mixer/model.ts` (strip order, fader taper, meter behavior, the instrument slot
+and the command lines; tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and
+`mixer.css` (the panel), `editor/src/mixer/synthwins.ts` (which synth windows are open),
 `editor/src-tauri/src/mixer.rs` (`levels`, `solo`, `preview`, `preview_clear`, `effect_names`),
 and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
 (solo and preview in `gains_for`).
@@ -1509,6 +1518,81 @@ Code: `editor/src/mixer/knobs_model.ts` (knob ranges, text, drag and command lin
 `editor/tests/knobs.test.ts`), `knobs.ts` and `knobs.css` (the knobs), `editor/src-tauri/src/mixer.rs`
 (`knob_params`), `editor/src-tauri/src/plugwin.rs` (the window), and in `editor/songrender`:
 `plugins.rs` (`live`, `editor_start`, `editor_changes`; tested by `tests/plugin_window.rs`).
+
+#### Synth window
+
+A track that plays the built-in synth has a window of its own that looks like a piece of
+equipment: wooden sides, a black panel printed in cream, knobs, toggle switches, screens and a
+keyboard. Every synth parameter has one control on it (the retired pitch bend and mod wheel ids
+128 and 129 have none; the wheels are live controls). The window's label is `synth-<n>`; it
+shows only the synth, and the app's keys (undo, play, save and the rest) work in it as in a panel
+window. The window asks `synth_window_track` for its track. When the track is renamed, the window
+goes on with the new name (`renamedTo` finds it by its place in the track list, then
+`synth_window_retrack {track}`); when the track is deleted or plays something else, it closes.
+
+The screen is drawn at 1180 px wide and scaled as a whole to fit the window, centred, so it reads
+the same from half size to double size. From the top:
+
+- **Head**: the track's name on a label strip in its colour; the preset with previous and next
+  arrows (they go round, Default first) and a click on the name for the list; a readout that shows
+  the name and value of the control under the pointer or being turned; the track's output meter.
+- **Osc A, B, C**: on and random phase switches; a screen with the wave (the classic shape, or
+  the wavetable as a stack of its frames with the frame at the position lit); mode, shape, table and
+  FM source; octave, semitones, fine, level, pan, FM amount, position, pulse width, unison, detune,
+  spread and phase. Controls that do nothing in the current setting are dimmed (the shape in
+  wavetable mode, the table and position in classic mode, the pulse width away from the square, the
+  FM amount with no source); an oscillator that is off has a dim screen.
+- **Sub, noise**: the sub and noise as they add up over a few cycles; octave, shape, level, noise
+  level and colour.
+- **Filter 1, Filter 2**: type in the header; the response curve of the filter as the engine runs
+  it (cutoff and resonance; drive is not drawn); the knobs; Filter 2 also has the routing.
+- **Shaper**: type in the header; the transfer curve with drive and mix.
+- **Amp**: the track's output level with its held peak; gain, pan and velocity to level.
+- **Voice**: the voice count as bars (one in mono); mono, legato, glide only when legato and MPE
+  switches; voices, glide, bend range, velocity to cutoff, tune and MPE bend range.
+- **Envelope**: Amp, 2 and 3 switches pick which envelope the screen and knobs show. The four
+  handles on the screen move attack, decay and sustain, sustain, and release.
+- **LFO 1, LFO 2**: the shape with a dot moving at the LFO's rate (the rate knob, or the synced
+  rate at the song's tempo where the playhead is); shape, sync, rate, phase and retrigger.
+- **Modulation**: the 8 slots, each a source, a target and a two-sided amount bar. A slot with no
+  source or no target is dimmed.
+- **Keyboard and wheels**: C2 to C7. A click plays the key on the track (lower on the key is
+  louder); dragging across the keys plays each key reached; held keys light up. The pitch wheel
+  springs back to the middle when let go; the mod wheel stays where it is left.
+
+How controls behave:
+
+- A knob turns by dragging up or down (200 px for the whole turn; Ctrl turns it ten times finer).
+  Envelope times and glide turn on a cube curve so short times get most of the turn; cutoff and
+  LFO rate turn on a log scale. The wheel steps a stepped value by one and anything else by 1% of
+  the turn (0.2% with Ctrl), and sends the change when the wheel rests for 0.4 seconds.
+- A double click sends the default. A right click starts MIDI learn for the control.
+- On and off values are toggle switches; choices are readout windows that open a list; mod amounts
+  are bars dragged left or right (the bar is the whole range; Ctrl is finer).
+- While a control moves, the engine plays the new value at once (`instrument_preview`, about 60
+  a second); when it is let go, the change goes into the song as one command batch, one undo step:
+  `fx <track> set instrument <param>=<value>` (an envelope handle that moves two values sends both
+  lines in one batch). Automation recording takes the move instead when it is armed, as in the
+  instrument panel. A change that fails shows its error in the readout and plays the song's value
+  again.
+- The window follows the song: changes from the agent, undo or the instrument panel show at once,
+  except on a control being held. When the track is deleted or stops playing the built-in synth,
+  the window closes.
+- The trace, knob pointers and lights take the track's colour as the playlist shows it. The
+  equipment's own colours are the same in both themes.
+
+Commands the window uses: `synth_window_track` (its track, or null), `song` and `state` (polled
+every 250 ms), `builtin_instrument` (the parameters and a preset's values), `synth_tables` (the
+wavetables' frames, read once), `edit`, `instrument_preview {track, id, value}`, `levels` (every
+50 ms; a track with no level of its own shows nothing), `audition_key {track, key, velocity, on}`
+and `audition_control {track, kind, value}` (`kind` is `bend`, -1 to 1, or `wheel`, 0 to 1).
+
+Code: `editor/src/synth/synth_model.ts` (the layout, which control each parameter gets, knob maths,
+the filter, shaper, envelope and LFO curves, the keyboard and wheels, the track colour, the command
+lines), `wave.ts` (oscillator waves and the wavetables, shared with the mixer's instrument slot),
+`synth.ts` (the window), `skin.ts` (the equipment colours, as CSS variables) and `synth.css`;
+`editor/src/popmode.ts` (`SYNTH`). Tests: `editor/tests/synth.test.ts` with the parameter list in
+`editor/tests/synth_params.ts`.
 
 ### Recording
 
@@ -1659,6 +1743,11 @@ paint is right. Every style sheet reads colours from CSS variables (`var(--page)
 (`PALETTE` lists in the mixer, rack and playlist, the change log's agent colours) are song data
 and the same in both themes. A new style sheet or canvas must use these names; the tests fail on
 a colour written into a style sheet (`editor/tests/theme.test.ts`).
+
+**Synth windows.** View > Synth windows (F12) hides every synth window, or shows them all again;
+it has a check mark while they are shown and is off while no synth window is open. It calls
+`synth_windows_show` with no value (a toggle). The main window keeps the list of open synth
+windows from `synth_windows` at start and the `synth-windows` event (`editor/src/mixer/synthwins.ts`).
 
 **Panel windows.** View > Mixer in own window (and Channel rack, Piano roll) moves the panel
 to a window of its own; the same item, or closing the window, puts it back. The window loads the

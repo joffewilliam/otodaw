@@ -841,7 +841,7 @@ measure each in the background, or the first time a song uses it.
 |---|---|---|
 | General | Projects folder; tools folder (plugins, libraries, caches) | `projects`, `tools` |
 | Audio | Output device, **Test sound** | `[audio] output` |
-| Sounds | Sample folders, counts, **Rescan** | `sample_folders` |
+| Sounds | Sample folders, counts, **Rescan**; instrument folders (`docs/instrument_files.md`) | `sample_folders`, `instrument_folders` |
 | Plugins | Plugin folders (the standard ones shown first), **Rescan** with progress, search, the plugin list with the format and state of each plugin (works, blocked, failed), **Block** and **Unblock**, and the failed files with the reason (`docs/editor.md`, "Plugin manager") | `plugin_folders`, `blocked_plugins` |
 | Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]` (`use`, `daily_limit`, `play`, `record`, `[agent.<agent>] auth, model`), `[mcp] port`. Keys: Windows Credential Manager |
 | Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2); backups kept (10, 0 turns them off) | `[versions]` (`idle_minutes`, `backups`) |

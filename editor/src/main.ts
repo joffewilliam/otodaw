@@ -5,7 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { C } from "./theme";
 import { chatSong } from "./chat";
-import { POP } from "./popmode";
+import { POP, SYNTH } from "./popmode";
+import { startSynth } from "./synth/synth";
 import { onKeys, tipOf } from "./shortcuts";
 import { initBrowser } from "./browser";
 import { layoutReady } from "./layout";
@@ -357,3 +358,5 @@ async function tick() {
 if (!POP) layoutReady.then(initBrowser);
 layoutReady.then(() => requestAnimationFrame(tick));
 if (!POP) initWaveforms().catch((err) => console.error(err));
+// a synth window (label `synth-<n>`): one synth track's screen
+if (SYNTH) startSynth().catch((err) => console.error(err));

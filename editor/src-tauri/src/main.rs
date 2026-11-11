@@ -24,6 +24,7 @@ mod plugwin;
 mod projects;
 mod recovery;
 mod sound_prep;
+mod synthwin;
 mod undo;
 mod updates;
 mod versions;
@@ -173,18 +174,36 @@ fn song(app: State<App>) -> Value {
 }
 
 /// A built-in instrument's parameters, presets and the values under `preset` ("" = the defaults),
-/// for the instrument panel (src/rack/instrument.ts).
+/// for the instrument panel (src/rack/instrument.ts). `kind` is its song id without `builtin:`:
+/// `synth`, `drums`, `sampler`, or `inst:<id>` for an instrument with a name.
 #[tauri::command]
 fn builtin_instrument(kind: String, preset: String) -> Value {
     use music_model::builtin;
-    if builtin::by_word(&kind).is_none() {
+    let id = format!("builtin:{kind}");
+    let Some(word) = builtin::kind_of(&id) else {
         return json!({ "params": [], "presets": [], "values": [] });
-    }
-    let params: Vec<Value> = builtin::params(&kind)
+    };
+    let params: Vec<Value> = builtin::params(word)
         .iter()
         .map(|q| json!({ "id": q.id, "name": q.name, "unit": q.unit, "min": q.min, "max": q.max, "default": q.default, "steps": q.steps, "group": q.group }))
         .collect();
-    json!({ "params": params, "presets": builtin::presets(&kind), "values": builtin::preset_values(&kind, &preset) })
+    json!({ "params": params, "presets": builtin::presets(word), "values": builtin::base_values_of(&id, &preset) })
+}
+
+/// The instruments that load by name, by family, for the instrument panel: `[{ family, items:
+/// [{ name, id }] }]`, `id` as `builtin_instrument` takes it.
+#[tauri::command]
+fn named_instruments() -> Value {
+    let list = music_model::named::list();
+    let families: Vec<Value> = list
+        .by_family()
+        .into_iter()
+        .map(|(family, items)| {
+            let items: Vec<Value> = items.iter().map(|n| json!({ "name": n.name, "id": n.plugin_id.trim_start_matches("builtin:") })).collect();
+            json!({ "family": family, "items": items })
+        })
+        .collect();
+    json!(families)
 }
 
 #[tauri::command]
@@ -353,12 +372,15 @@ fn main() {
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
         .manage(free_instruments::FreeInstruments::default())
-        .on_window_event(panels::window_event)
+        .on_window_event(|w, e| {
+            panels::window_event(w, e);
+            synthwin::window_event(w, e);
+        })
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
             browser::browser_preview_state, browser::browser_plugins, browser::plugin_block,
             undo::undo_history, undo::undo_goto,
-            song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
+            song, builtin_instrument, named_instruments, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::template_list, projects::template_save, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import, word_bank::words_available, word_bank::words_import, word_bank::words_add_link, word_bank::words_progress, dictation::dictate_available, dictation::dictate_start, dictation::dictate_stop, dictation::dictate_cancel,
@@ -383,6 +405,8 @@ fn main() {
             mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::listen_volume, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             panels::panel_pop, panels::panel_back,
+            synthwin::synth_window, synthwin::synth_window_track, synthwin::synth_window_retrack, synthwin::synth_window_close, synthwin::synth_windows, synthwin::synth_windows_show, synthwin::synth_windows_shown,
+            synthwin::instrument_preview, synthwin::audition_control, synthwin::synth_tables,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key, audition::audio_muted,
             backups::backups_list, backups::backups_open,

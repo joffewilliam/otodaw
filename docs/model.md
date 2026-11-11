@@ -38,6 +38,18 @@ preset. It reads them from `editor/instruments`, so the model depends on `music-
 the new keys `preset` and `samples`; `PluginInst::is_builtin` tells them apart. `HOSTED_FORMATS`
 is the VST3 and CLAP list the plugin commands take.
 
+**Instruments with a name.** `instfile` (`editor/model/src/instfile.rs`) reads instrument files
+(`docs/instrument_files.md`): the definitions and the folders they live in (`<code>/instruments`
+and the settings key `instrument_folders`), no audio. In a song one is a built-in table with the
+id `builtin:inst:<id>` and the kind word `instrument`; `builtin::base_values` gives its starting
+values from the file. `named` (`editor/model/src/named.rs`) is the one list of every instrument
+that loads by a plain name: the instrument files and the generated instruments (`generated()`).
+`track set <t> instrument="<name>"` looks the name up there (`List::find`: any case, a start of
+the name that only one has, and errors that list the close names), the `instruments` search
+lists them under **Instruments** with the command that loads each, and the instrument panel
+shows them by family (`List::by_family`). `find` and `sample` no longer offer the catalogue's
+`instrument/<name>` rows, which `sample` can't load; their errors say the command that works.
+
 ## Layer tracks and the arpeggiator
 
 `layer.rs` (model) reads and checks the two track keys; they stay plain tables on the track, so
@@ -606,6 +618,10 @@ changes `blocked_plugins` or `plugin_folders`. Tests: `tests/plugin_block.rs`,
 - `tests/undo_steps.rs` (8): step names, authors, the position, and going to a step.
 - `tests/builtin.rs` (4): the built-in instruments: `track set ... instrument=synth|drums|sampler`,
   presets, values, pads, samples, automation, undo and redo, errors, and the song file checks.
+- `tests/named_instruments.rs` (7): instruments with a name: loading by name, by a start of it
+  and in any case; the errors for an unclear or unknown name; values, automation, save and
+  reload; a kit's keys; a song whose instrument isn't installed; the search rows; `sample`'s
+  error for an instrument. It writes its own instrument files.
 - `tests/layer_arp.rs` (6): `track layer` and `track arp`: every form, the errors, undo and redo,
   rename, removing a child or a track that is in a layer, and the file round trip.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back

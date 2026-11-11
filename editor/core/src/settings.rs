@@ -2,7 +2,7 @@
 //! reports live, and the choices the settings window makes. The editor reads the same file and the
 //! same defaults, and writes it from the settings window (`write_patch`).
 //!
-//! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `plugin_folders`,
+//! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `instrument_folders`, `plugin_folders`,
 //! `song_folders`, `reports`, `mcp_port`, `update_url`, `[preset_favourites]` (plugin id = list of preset names; `favourites`, `set_favourite`), and the tables `[audio]`, `[agent]` (with `[agent.claude]`
 //! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
 //! accept the same keys.
@@ -24,6 +24,9 @@ pub struct Settings {
     pub playback: Playback,
     /// More sample folders for the library (`sample_folders`).
     pub sample_folders: Vec<PathBuf>,
+    /// More folders of instrument files, beside the ones that come with the app
+    /// (`instrument_folders`; docs/instrument_files.md).
+    pub instrument_folders: Vec<PathBuf>,
     /// VST3 and CLAP folders the plugin scanner looks in, beside the standard ones (`plugin_folders`).
     pub plugin_folders: Vec<PathBuf>,
     /// Plugins the user blocked, by id (`vst3:<class id>`, `clap:<plugin id>`; `blocked_plugins`).
@@ -72,6 +75,9 @@ pub struct Place {
 
 /// The panels that can have a window of their own, as `[windows.<panel>]` names them.
 pub const POP_PANELS: [&str; 3] = ["mixer", "rack", "piano"];
+/// The windows whose place `[windows.<name>]` keeps: the panel windows, and `synth`, where the
+/// last synth window was moved or sized by hand (one place for every synth window).
+pub const WINDOW_PLACES: [&str; 4] = ["mixer", "rack", "piano", "synth"];
 pub const THEME_MODES: [&str; 2] = ["dark", "light"];
 pub const WINDOW_MIN: i64 = 200;
 pub const WINDOW_MAX: i64 = 20000;
@@ -525,7 +531,7 @@ fn theme_of(d: &toml::Table, name: &str) -> Result<Theme, String> {
 fn windows_of(d: &toml::Table, name: &str) -> Result<std::collections::BTreeMap<String, Place>, String> {
     let mut out = std::collections::BTreeMap::new();
     let Some(t) = table(d, "windows", name)? else { return Ok(out) };
-    only_keys(t, "windows", &POP_PANELS, name)?;
+    only_keys(t, "windows", &WINDOW_PLACES, name)?;
     for (panel, v) in t {
         let w = v.as_table().ok_or_else(|| format!("{name}: windows.{panel} must be a table, like [windows.{panel}]"))?;
         only_keys(w, &format!("windows.{panel}"), &["x", "y", "w", "h"], name)?;
@@ -618,6 +624,7 @@ impl Settings {
             mcp_port,
             playback,
             sample_folders: folders(&d, "sample_folders", &base, &name)?,
+            instrument_folders: folders(&d, "instrument_folders", &base, &name)?,
             plugin_folders: folders(&d, "plugin_folders", &base, &name)?,
             blocked_plugins: blocked(&d, &name)?,
             audio: audio_of(&d, &name)?,
@@ -683,6 +690,7 @@ impl Settings {
             "reports": posix(&self.reports),
             "song_folders": list(&self.song_folders),
             "sample_folders": list(&self.sample_folders),
+            "instrument_folders": list(&self.instrument_folders),
             "plugin_folders": list(&self.plugin_folders),
             "blocked_plugins": self.blocked_plugins,
             "mcp_port": self.mcp_port,
@@ -727,7 +735,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
     for (k, v) in obj {
         match k.as_str() {
             "tools" | "projects" | "reports" => put(doc.as_table_mut(), k, one_path(k, v)?),
-            "sample_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
+            "sample_folders" | "instrument_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
             "blocked_plugins" => put(doc.as_table_mut(), k, id_list(k, v)?),
             "mcp_port" => put(
                 doc.as_table_mut(),
@@ -864,7 +872,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "theme");
             }
             "windows" => {
-                let o = sub(k, v, &POP_PANELS)?;
+                let o = sub(k, v, &WINDOW_PLACES)?;
                 for (panel, place) in o {
                     match place {
                         J::Null => {
@@ -1408,7 +1416,9 @@ key = \"x\"
         assert!(s.windows.is_empty());
         write_patch(&f, code, &json!({ "shortcuts": { "playlist.tool.draw": "B", "edit.redo": "" }, "theme": { "mode": "light", "accent": "#AA33CC" } })).unwrap();
         write_patch(&f, code, &json!({ "windows": { "mixer": { "x": -3840, "y": 10, "w": 1200, "h": 700 } } })).unwrap();
+        write_patch(&f, code, &json!({ "windows": { "synth": { "x": -3700, "y": 50, "w": 1180, "h": 900 } } })).unwrap();
         let s = load(&f);
+        assert_eq!(s.windows["synth"], Place { x: -3700, y: 50, w: 1180, h: 900 });
         assert_eq!(s.shortcuts["playlist.tool.draw"], "B");
         // a key set to empty means no key, and stays in the file
         assert_eq!(s.shortcuts["edit.redo"], "");
@@ -1423,7 +1433,7 @@ key = \"x\"
         // one key back to its own, then all of them
         write_patch(&f, code, &json!({ "shortcuts": { "edit.redo": null } })).unwrap();
         assert_eq!(load(&f).shortcuts.len(), 1);
-        write_patch(&f, code, &json!({ "shortcuts": null, "theme": { "accent": null }, "windows": { "mixer": null } })).unwrap();
+        write_patch(&f, code, &json!({ "shortcuts": null, "theme": { "accent": null }, "windows": { "mixer": null, "synth": null } })).unwrap();
         let s = load(&f);
         assert!(s.shortcuts.is_empty() && s.windows.is_empty());
         assert_eq!(s.theme, Theme { mode: "light".into(), accent: None });

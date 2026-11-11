@@ -367,7 +367,7 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   for (const v of offered) swing.append(new Option(`${v}%`, String(v), false, own?.swing === v));
   swing.addEventListener("change", () => void edit([setRowSwing(p.name, track, swing.value === "" ? null : Number(swing.value))]));
   head.append(swing);
-  const more = button("⋮", "Clone or delete this row", () => rowMenu(more, song, track), "rk-more");
+  const more = button("⋮", "Rename, instrument, clone or delete", () => rowMenu(more, song, track), "rk-more");
   head.append(more);
   row.append(head);
 

@@ -82,6 +82,7 @@ fn session(tag: &str, venv: bool) -> (Session, PathBuf) {
         tools: d.join("tools"),
         projects: d.join("projects"),
         sample_folders: vec![],
+        instrument_folders: vec![],
         plugin_folders: vec![],
         song_folders: vec![],
         reports: d.join("reports"),

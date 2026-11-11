@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   ACCENT_NAMES, MODES, PALETTE, accentVars, baseVars, camel, contrast, hardColours, isAccent, namesUsed, readable, themeCss, themeVars,
 } from "../src/theme_model.ts";
+import { SKIN } from "../src/synth/skin.ts";
 
 const src = join(import.meta.dirname, "..", "src");
 const walk = (d: string, ext: string, out: string[] = []) => {
@@ -34,6 +35,8 @@ test("every colour a style sheet uses is set by the theme", () => {
   // names that are not colours: a sheet or the page sets them (--cols, a track's colour)
   for (const f of sheets) for (const m of readFileSync(f, "utf8").matchAll(/(--[a-z0-9-]+)\s*:/g)) set.add(m[1].slice(2));
   for (const f of walk(src, ".ts")) for (const m of readFileSync(f, "utf8").matchAll(/setProperty\(\s*"--([a-z0-9-]+)"/g)) set.add(m[1]);
+  // the synth window's own equipment colours, set from one list (src/synth/skin.ts)
+  for (const n of Object.keys(SKIN)) set.add(n);
   for (const f of sheets) {
     for (const n of namesUsed(readFileSync(f, "utf8"))) assert.ok(set.has(n), `${f} uses --${n}`);
   }

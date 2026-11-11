@@ -102,6 +102,8 @@ pub fn open_path(handle: &AppHandle, path: &Path) -> Result<PathBuf, String> {
     if let Err(err) = project::recent_add(&project::recent_file(), &song, None) {
         eprintln!("recent list: {err}");
     }
+    // synth windows of tracks that don't play the synth in this song close
+    crate::synthwin::song_opened(handle, &song);
     push(handle);
     Ok(song)
 }
@@ -116,6 +118,7 @@ fn close_open(handle: &AppHandle) {
     if let Some(r) = handle.try_state::<crate::recovery::Recovery>() {
         r.set_song(None);
     }
+    crate::synthwin::close_all(handle);
     push(handle);
 }
 

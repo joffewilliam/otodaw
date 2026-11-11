@@ -17,3 +17,11 @@ export function leavesMenu(e: { key: string; ctrlKey: boolean; metaKey: boolean 
 export function escapeLightsTitle(openedByKeyboard: boolean): boolean {
   return openedByKeyboard;
 }
+
+/**
+ * View > Synth windows: disabled while no synth window exists, and checked while they are shown
+ * (not hidden with this item). `open` is how many synth windows exist, hidden ones included.
+ */
+export function synthWindowsItem(open: number, shown: boolean): { can: boolean; on: boolean } {
+  return { can: open > 0, on: open > 0 && shown };
+}

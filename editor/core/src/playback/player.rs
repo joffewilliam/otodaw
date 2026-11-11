@@ -147,6 +147,9 @@ struct Inner {
     instruments: HashMap<String, DeviceId>,
     /// Keys the piano roll holds down: (device, key).
     keys_down: Vec<(DeviceId, u8)>,
+    /// Built-in instrument values set on the playing device without the song (`preview_param`):
+    /// (device, parameter). The song's value goes back on them when the song changes.
+    previewed: Vec<(DeviceId, u32)>,
     sent: VecDeque<Sent>,
     /// The newest version playing, and the newest playing with all its samples.
     live_version: u64,
@@ -239,6 +242,7 @@ impl Player {
             nodes: IndexMap::new(),
             instruments: HashMap::new(),
             keys_down: vec![],
+            previewed: vec![],
             sent: VecDeque::new(),
             live_version: 0,
             complete_version: 0,
@@ -288,6 +292,7 @@ impl Player {
         s.nodes.clear();
         s.instruments.clear();
         s.keys_down.clear();
+        s.previewed.clear();
         s.sent.clear();
         s.live_version = 0;
         s.complete_version = 0;
@@ -334,6 +339,7 @@ impl Player {
         s.nodes.clear();
         s.instruments.clear();
         s.keys_down.clear();
+        s.previewed.clear();
         s.sent.clear();
         s.needs_map = false;
         let mut empty = engine::GraphSpec::new(SR, BLOCK, engine::TempoMap::constant(SR, 120.0));
@@ -367,6 +373,7 @@ impl Player {
         }
         self.apply_faders(&mut s);
         let _ = self.map_now(&mut s);
+        self.restore_previews(&mut s);
         self.build(s, song);
     }
 
@@ -463,6 +470,7 @@ impl Player {
         let Some(song) = s.song.clone() else { return };
         self.apply_faders(&mut s);
         let _ = self.map_now(&mut s);
+        self.restore_previews(&mut s);
         self.build(s, song);
     }
 
@@ -642,6 +650,7 @@ impl Player {
                 s.events.push("live: the sound option plays".into());
                 self.apply_faders(&mut s);
                 let _ = self.map_now(&mut s);
+                self.restore_previews(&mut s);
             }
         }
         // while an option waits, the graph keeps the samples it has: no remap
@@ -780,6 +789,61 @@ impl Player {
             }
         }
         true
+    }
+
+    /// Play a pitch bend, controller or pressure event on a track's instrument, as `play_key`
+    /// plays a key (the track's own instrument, or every child of a layer track): at the next
+    /// block, stopped or playing. False when the track has no instrument device.
+    pub fn play_control(&self, track: &str, event: engine::device::Event) -> bool {
+        let mut s = self.lock();
+        let targets: Vec<DeviceId> = match s.instruments.get(track).copied() {
+            Some(d) => vec![d],
+            None => layer_of(&s, track).into_iter().map(|(d, _)| d).collect(),
+        };
+        for &dev in &targets {
+            s.engine.send_event(dev, event);
+        }
+        !targets.is_empty()
+    }
+
+    /// Set parameter `id` of the track's built-in instrument on the playing device at once,
+    /// without the song: a knob is heard while it is dragged. The value is clamped to the
+    /// parameter's range (and to its whole steps, for one that takes steps). It holds until the
+    /// song changes, which puts the song's value back (or the value the song now has). False
+    /// when the track has no built-in instrument in the playing graph, the instrument has no
+    /// parameter `id`, or the value is not a number.
+    pub fn preview_param(&self, track: &str, id: u32, value: f64) -> bool {
+        let mut s = self.lock();
+        let Some(dev) = s.instruments.get(track).copied() else { return false };
+        let Some(song) = Self::playing(&s) else { return false };
+        let Some(kind) = song.instrument(track).filter(|p| p.is_builtin()).and_then(|p| music_model::builtin::kind_of(&p.id)) else { return false };
+        let Some(v) = music_model::builtin::params(kind).iter().find(|q| q.id == id).and_then(|q| clamp_param(q, value)) else { return false };
+        s.engine.set_param(dev, id, v);
+        if !s.previewed.contains(&(dev, id)) {
+            s.previewed.push((dev, id));
+        }
+        true
+    }
+
+    /// The song changed (or the sound option did): every value `preview_param` set goes back to
+    /// the value the playing song has. Call after `map_now`, so a value the song now sets
+    /// differently is sent once more (the same value), never the old one.
+    fn restore_previews(&self, s: &mut Inner) {
+        if s.previewed.is_empty() {
+            return;
+        }
+        let Some(song) = Self::playing(s) else {
+            s.previewed.clear();
+            return;
+        };
+        for (dev, id) in std::mem::take(&mut s.previewed) {
+            // the device's track in the graph now; a device that is gone needs nothing
+            let Some(track) = s.instruments.iter().find(|(_, d)| **d == dev).map(|(t, _)| t.clone()) else { continue };
+            let Some(p) = song.instrument(&track).filter(|p| p.is_builtin()) else { continue };
+            if let Some((_, v)) = music_model::builtin::values(p).into_iter().find(|x| x.0 == id) {
+                s.engine.set_param(dev, id, v);
+            }
+        }
     }
 
     /// The instruments a layer track plays in the playing graph, with the range each takes
@@ -985,10 +1049,58 @@ pub fn song_end(song: &Song) -> i64 {
     (song.bar_time((song.info.bars + 1) as f64) * SR).round() as i64
 }
 
+/// `value` inside the range of parameter `q`, on a whole step for a parameter that takes steps;
+/// None when it is not a number.
+pub fn clamp_param(q: &music_model::seams::PluginParamDesc, value: f64) -> Option<f64> {
+    if !value.is_finite() {
+        return None;
+    }
+    let (lo, hi) = (q.min.min(q.max), q.max.max(q.min));
+    let v = value.clamp(lo, hi);
+    if q.steps > 0 && hi > lo {
+        let step = (hi - lo) / q.steps as f64;
+        return Some((lo + ((v - lo) / step).round() * step).clamp(lo, hi));
+    }
+    Some(v)
+}
+
 /// The children of a layer track that have an instrument in the playing graph.
 fn layer_of(s: &Inner, track: &str) -> Vec<(DeviceId, music_model::layer::Link)> {
     let Some(song) = s.song.as_ref() else { return vec![] };
     let Ok(t) = song.track(track) else { return vec![] };
     let Ok(links) = music_model::layer::links(t) else { return vec![] };
     links.into_iter().filter_map(|l| s.instruments.get(&l.track).copied().map(|d| (d, l))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_param;
+    use music_model::seams::PluginParamDesc;
+
+    fn param(min: f64, max: f64, steps: u32) -> PluginParamDesc {
+        PluginParamDesc { id: 0, name: "p".into(), unit: String::new(), min, max, default: min, steps, read_only: false, group: String::new() }
+    }
+
+    #[test]
+    fn a_previewed_value_is_kept_inside_the_range() {
+        let gain = param(-60.0, 12.0, 0);
+        assert_eq!(clamp_param(&gain, -12.5), Some(-12.5));
+        assert_eq!(clamp_param(&gain, 100.0), Some(12.0));
+        assert_eq!(clamp_param(&gain, -1000.0), Some(-60.0));
+        assert_eq!(clamp_param(&gain, f64::NAN), None);
+        assert_eq!(clamp_param(&gain, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn a_value_with_steps_goes_to_the_nearest_step() {
+        // five choices, 0..4
+        let table = param(0.0, 4.0, 4);
+        assert_eq!(clamp_param(&table, 2.4), Some(2.0));
+        assert_eq!(clamp_param(&table, 2.6), Some(3.0));
+        assert_eq!(clamp_param(&table, 9.0), Some(4.0));
+        // a switch
+        let switch = param(0.0, 1.0, 1);
+        assert_eq!(clamp_param(&switch, 0.7), Some(1.0));
+        assert_eq!(clamp_param(&switch, -3.0), Some(0.0));
+    }
 }

@@ -22,6 +22,8 @@ use crate::settings::{Playback, Settings};
 use crate::song::Song;
 use crate::wav::WavFile;
 use crossbeam_channel::{bounded, select, unbounded, Receiver, Sender};
+/// An event for a playing device (a note, pitch bend, controller), as the live engine takes it.
+pub use ::engine::device::Event as DeviceEvent;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -288,6 +290,20 @@ impl Engine {
     /// the track has no instrument playing in the live engine.
     pub fn play_key(&self, track: &str, key: u8, velocity: f32, on: bool) -> bool {
         self.player_live.as_ref().map(|p| p.play_key(track, key, velocity, on)).unwrap_or(false)
+    }
+
+    /// Play a pitch bend, controller or pressure event on a track's instrument (the synth
+    /// window's bend and mod wheels). False when the track has no instrument playing in the live
+    /// engine.
+    pub fn play_control(&self, track: &str, event: DeviceEvent) -> bool {
+        self.player_live.as_ref().map(|p| p.play_control(track, event)).unwrap_or(false)
+    }
+
+    /// Set a value of the track's built-in instrument in the live engine at once, without the
+    /// song (a knob being dragged); the song's value comes back when the song changes. False
+    /// when the track has no built-in instrument playing in the live engine.
+    pub fn preview_param(&self, track: &str, id: u32, value: f64) -> bool {
+        self.player_live.as_ref().map(|p| p.preview_param(track, id, value)).unwrap_or(false)
     }
 
     /// "rust" when the live engine plays the song, "python" when the render worker's files do.
