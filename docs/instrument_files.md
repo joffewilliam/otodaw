@@ -289,9 +289,121 @@ To register a generated instrument:
 
 Nothing in the commands, the search or the panel changes.
 
+## Building the recorded instruments
+
+The instruments that come with the app are built from open-licensed recordings. Their audio isn't
+in the repository (`/instruments/*/` is ignored). One recipe per instrument is:
+`instruments_src/<id>.toml`.
+
+Rebuild all of them from the repository folder:
+
+```
+python tools/music/build_instruments.py
+```
+
+It needs:
+
+- Python 3.11 or later with `numpy`, `scipy` and `soundfile` (`pip install numpy scipy soundfile`).
+- The source libraries in the tools folder of the settings (`VCSL`, `VSCO-2-CE` and
+  `libs/<name>`), or in the folder the environment variable `MUSIC_SOURCES` names.
+- `cargo`, for the checks and the demo audio. `--no-check` builds without it.
+
+| Argument | Does |
+| --- | --- |
+| `<id> ...` | Builds only these instruments. |
+| `--out <folder>` | Writes there instead of `instruments/`. |
+| `--force` | Builds again an instrument whose recipe hasn't changed. |
+| `--no-check` | Skips the checks. |
+| `--check-only` | Runs the checks on what is built. |
+| `--demos <folder>` | Renders `<id>_phrase.wav` for each instrument, and `demo_list.json` when every instrument is built. |
+| `--copy-to <folder>` | Copies the built instruments to another `instruments/` folder. |
+| `--jobs <n>` | Instruments built at once. |
+
+An instrument whose recipe is unchanged isn't built again. A folder in `instruments/` that this
+tool built and that has no recipe any more is removed. The run ends with the size of each
+instrument and the total, and fails when the total passes 1.2 GB. Results go to
+`reports/instruments/` (`table.md`, one JSON per instrument in `build/`).
+
+What the converter does to each recording:
+
+1. Reads it (WAV, FLAC or OGG) and resamples it to 48 kHz when the source is above 48 kHz.
+2. Cuts the silence before the note, 3 ms before the level first passes -40 dB of the peak, and
+   the silence after it.
+3. Shortens it to `max_seconds` with a fade of `fade_seconds`. A looped recording ends just after
+   its loop instead.
+4. Measures its pitch and writes the difference from the note as the zone's `tune`. The pitch is
+   the note's period; where no period reads within a semitone (a timpani, a tremolo, the top of a
+   piano), it is the partial at the note's pitch. A blend is measured after mixing.
+5. Normalises it to -1 dBFS and writes the level it had in the zone's `gain_db`, so the layers keep
+   their difference.
+6. Writes FLAC: mono when the two channels are the same within -35 dB, 16-bit with dither unless
+   the recording's range from peak to noise floor is above 90 dB.
+
+A loop comes only from the source: `loop_start` and `loop_end` of its SFZ file, or the loop in the
+WAV file. The instrument's `gain_db` puts the loudest 400 ms of a middle note at velocity 80 at
+-28 dBFS RMS, lowered when the loudest zone at full velocity would pass -1 dBFS.
+
+### The recipe
+
+The top of a recipe is the definition's own keys (`name`, `family`, `kind`, `programs`, `words`,
+`range`, `licence`, `credit`, `loop_crossfade_ms`, `[envelope]`) and these:
+
+| Key | Meaning |
+| --- | --- |
+| `source` | The library's folder under the tools folder: `VCSL`, `libs/meatbass`. A part or a key can name another. |
+| `licence_file` | The library's licence file, relative to `source`. The instrument isn't built when the file isn't there. `licence_files = { "<source>" = "<file>" }` for more than one source. |
+| `blend` | `true`: the parts are mixed into one file per note instead of each playing its own keys (a section of several instruments). Needs `range`. |
+| `level_db` | Moves the instrument's level from the common target. |
+| `level_key` | The key the level is measured on. Default: the middle of the range, 38 for a kit. |
+| `demo` | The phrase of the demo audio: `melody`, `chordal`, `pluck`, `kit`, `timpani`. `demo_notes`, `demo_range`, `demo_tonic`, `demo_minor` and `demo_keys` change it. |
+
+`[options]` holds for every part:
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `step` | Keeps one note every this many semitones. | `3` |
+| `layers` | Dynamics kept at most: the softest, the loudest and the middle. | `3` |
+| `round_robins` | Takes kept per note and dynamic. | `1`, `2` for a kit |
+| `max_seconds`, `fade_seconds` | Length kept and the fade at its end. | whole file, `0.5` |
+| `octave` | Octaves added to the notes in the file names. Left out: found by measuring. | measured |
+| `tune` | `false`: no pitch measurement. | `true` |
+| `mono`, `bits` | Force mono or stereo, 16 or 24. | measured |
+| `start_db`, `pre_ms` | Where a note starts: the level under the peak, and the time kept before it. | `-40`, `3` |
+| `layer_step_db` | A louder layer is at least this much above the softer one. | `3` |
+| `layer_range_db` | The softest and the loudest layer of a key are at most this far apart: the softer ones are raised. For hits whose recorded layers are much further apart than the velocity needs. | as recorded |
+
+A pitched instrument has one or more `[[parts]]`:
+
+| Key | Meaning |
+| --- | --- |
+| `folder`, `folders` | Where the files are, relative to the source. |
+| `match` | A regular expression on the file name without its ending, with the groups `note` (`A#3`, `Bb3`, `As3`), `dyn`, `rr`, or `index` (a number: the key is `index_base + index_step * index`), or `label` (a name with no note: the note is the measured pitch, inside `pitch_range`). Left out: the note, `v<n>` or `vl<n>` and `rr<n>` are found in the name. |
+| `skip` | A regular expression: files it finds are left out. |
+| `dyn` | The dynamics to keep, soft to loud, instead of `layers`. |
+| `keys` | The keys the part plays. Default: the range, or what it has recordings for. |
+| `notes` | Only recordings between these two notes are used. |
+| `step`, `round_robins`, `octave`, `max_seconds`, `fade_seconds`, `start_db`, `pre_ms` | As in `[options]`, for this part. |
+| `gain_db`, `transpose` | Level of the part, and semitones added to its notes. |
+| `loops`, `sfz` | `loops = true` takes the source's loops; `sfz` lists the SFZ files that hold them. |
+| `tag` | Starts the part's file names, when two parts would write the same name. |
+| `mic_folders`, `mic_suffixes`, `mic_gains_db` | One recording made with several microphones, in folders or as name endings: they are summed. |
+| `fade_keys`, `fade_low`, `fade_high`, `reach` | In a blend: the part fades in and out over this many keys where another part shares the range, and a recording is used at most `reach` semitones from its note (default 4). |
+
+A kit has one `[[keys]]` per key: `key`, `name` (the key's name in the piano roll), the part keys
+`source`, `folder`, `match`, `skip`, `mic_folders`, `mic_suffixes`, `mic_gains_db`, and `layers`,
+`round_robins`, `choke`, `tune` (semitones), `gain_db`, `max_seconds`, `fade_seconds`. `level_db`
+is for a key taken from another library than the kit's own: its loudest hit plays this many dB
+under the kit's loudest hit.
+
+After a change to a recipe's `licence`, `credit` or source, run `python tools/music/credits.py`
+and `python editor/tools/licences.py --instruments`. They rewrite `tools/music/CREDITS.md` and the
+recorded instruments' part of `docs/licences.md` and `docs/licences.txt` (Help > Licences). The
+notices that CC BY 4.0 and MIT ask for are in `instruments_src/notices/`.
+
 ## Tests
 
-From `editor/`. All of them make their own audio (short sines).
+From `editor/`. All of them make their own audio (short sines), except the last, which checks
+the built instruments in `instruments/` and passes with a printed line when there are none.
 
 | Command | Covers |
 | --- | --- |
@@ -302,3 +414,4 @@ From `editor/`. All of them make their own audio (short sines).
 | `cargo test -p music-instruments --features rt-check --test rt_alloc` | No allocation on the audio thread. |
 | `cargo test -p music-songrender --test instrument_files` | Offline render: pitch, level, layers, loops, the same output twice, kits, a missing file, the measured description. |
 | `cargo test -p music-editor-core --test live_instrument_file` | Live play before and after the zones are read, against the offline render. |
+| `cargo test -p music-songrender --test recorded_instruments` | Every built instrument: it loads, every key in its range sounds, each key is within 10 cents, nothing clips at full velocity, a louder layer is louder and brighter, every kit key has a name. `RECORDED_INSTRUMENTS` names another folder, `RECORDED_INSTRUMENTS_ONLY` a list of ids. `build_instruments.py` runs it and writes `reports/instruments/table.md`. |
