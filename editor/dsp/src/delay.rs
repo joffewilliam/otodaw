@@ -6,12 +6,26 @@
 //! repeat is not darker than the first. The wet and dry mix is a cross-fade, as in the Python
 //! `delay`: `out = (1 - wet) * in + wet * echo`.
 //!
-//! The delay is a whole number of frames, cut down from the exact time as Pedalboard's delay
-//! does (the time is first rounded to f32, which matters for times such as 0.45 s that are not
-//! exact in f32). A jump in the delay time (a new note value, a tempo change) cross-fades from
-//! the old delay to the new one over 30 ms, so it neither clicks nor bends pitch. Small moves
-//! (a tempo ramp, an automated time) glide at up to 5% pitch change. The longest delay is 12 s;
-//! at a tempo too slow for the time, the delay stops at 12 s.
+//! The delay time, frame by frame:
+//!
+//! - Target: the time in frames, cut down to a whole frame from the exact time as Pedalboard's
+//!   delay does (the time is first rounded to f32, which matters for times such as 0.45 s that
+//!   are not exact in f32). The longest delay is 12 s; at a tempo too slow for the time, the
+//!   delay stops at 12 s.
+//! - A jump: the target moves by more than `JUMP` frames (1.3 ms at 48 kHz) from one frame to the
+//!   next (a new note value, a set value, a step in a lane, a tempo change). The output
+//!   cross-fades from the old delay to the new one over 30 ms, so it neither clicks nor bends
+//!   pitch.
+//! - Anything slower (an automated sweep, a tempo ramp) glides: the delay follows the target
+//!   through two one-pole smoothers in series (2 ms each), which turn the whole-frame steps of the
+//!   target into a smooth curve, and the line is read between frames with six-point Lagrange
+//!   interpolation. The pitch bends as on a tape delay, and the level stays.
+//! - When the delay comes within 0.001 frame of a still target it lands on it exactly, so a
+//!   steady delay is a whole number of frames and reads the line without interpolation (the same
+//!   output as Pedalboard's).
+//!
+//! `time` has no ramp of its own (`smooth` 0): a jump is a cross-fade and a sweep is a glide, so
+//! a ramp would only turn jumps into fast pitch bends.
 
 use crate::biquad::OnePole;
 use crate::common::{beats_to_s, flush, Bank, Core, Fx, PDef, Ring};
@@ -25,9 +39,15 @@ pub const HIGHCUT: usize = 4;
 pub const PINGPONG: usize = 5;
 
 const MAX_S: f64 = 12.0;
+/// A move of the target larger than this many frames in one frame is a jump.
+const JUMP: f64 = 64.0;
+const FADE_MS: f64 = 30.0;
+const GLIDE_MS: f64 = 2.0;
+/// The shortest delay, frames (the Lagrange read needs two frames on each side).
+const MIN_D: f64 = 3.0;
 
 static DEFS: [PDef; 6] = [
-    PDef::new("time", "beats", 1.0 / 16.0, 8.0, 0.5).log().smooth(20.0),
+    PDef::new("time", "beats", 1.0 / 16.0, 8.0, 0.5).log().smooth(0.0),
     PDef::new("feedback", "frac", 0.0, 0.6, 0.3),
     PDef::new("wet", "frac", 0.0, 1.0, 0.25),
     PDef::new("lowcut", "Hz", 20.0, 2000.0, 200.0).log(),
@@ -39,14 +59,30 @@ pub struct DelayCore {
     sr: f64,
     bpm: f64,
     ring: [Ring; 2],
-    d: f32,
-    d_new: f32,
+    /// The target of the last frame.
+    target: f64,
+    /// The glide: two one-pole stages, the delay is the second.
+    g1: f64,
+    d: f64,
+    glide_c: f64,
+    /// A jump: the delay faded to, and how far the fade is (0 to 1).
+    d_new: f64,
     fade: f32,
     fading: bool,
+    /// A fade has just ended: the target may have moved on while it ran.
+    faded: bool,
     fade_step: f32,
     d_init: bool,
     hp: [OnePole; 2],
     lp: [OnePole; 2],
+}
+
+/// Read `ring` `d` frames back (`d` >= 3; the read happens before this frame's push).
+#[inline(always)]
+fn read(ring: &Ring, d: f64) -> f32 {
+    let r = d - 1.0;
+    let i = r as usize;
+    ring.read_lag6_at(i, (r - i as f64) as f32)
 }
 
 impl Core for DelayCore {
@@ -60,10 +96,14 @@ impl Core for DelayCore {
             sr: 48000.0,
             bpm: 120.0,
             ring: [Ring::new(16), Ring::new(16)],
+            target: 0.0,
+            g1: 0.0,
             d: 0.0,
+            glide_c: 1.0,
             d_new: 0.0,
             fade: 0.0,
             fading: false,
+            faded: false,
             fade_step: 0.0,
             d_init: false,
             hp: [OnePole::default(); 2],
@@ -74,7 +114,8 @@ impl Core for DelayCore {
         self.sr = sr;
         let n = (sr * MAX_S) as usize + 8;
         self.ring = [Ring::new(n), Ring::new(n)];
-        self.fade_step = (1.0 / (0.030 * sr)) as f32;
+        self.fade_step = (1.0 / (FADE_MS * 0.001 * sr)) as f32;
+        self.glide_c = 1.0 - (-1.0 / (GLIDE_MS * 0.001 * sr)).exp();
         self.d_init = false;
     }
     fn tail(&self, bank: &Bank) -> Tail {
@@ -91,6 +132,7 @@ impl Core for DelayCore {
         }
         self.d_init = false;
         self.fading = false;
+        self.faded = false;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         self.bpm = ctx.transport.bpm.clamp(20.0, 999.0);
@@ -112,37 +154,47 @@ impl Core for DelayCore {
                 }
             }
             bank.clean();
-            // delay in whole frames (as Pedalboard's: the time as f32, times the rate, cut down):
-            // small moves glide, jumps cross-fade
+            // the target in whole frames (as Pedalboard's: the time as f32, times the rate, cut down)
             let sec = beats_to_s(bank.get(TIME) as f64, self.bpm).min(MAX_S) as f32;
-            let want = ((sec as f64 * self.sr).floor() as f32).max(2.0);
+            let want = (sec as f64 * self.sr).floor().max(MIN_D);
             if !self.d_init {
                 self.d = want;
+                self.g1 = want;
+                self.target = want;
                 self.d_init = true;
-            } else if !self.fading {
-                let diff = want - self.d;
-                if diff.abs() > 64.0 {
+            }
+            let jumped = (want - self.target).abs() > JUMP;
+            self.target = want;
+            if !self.fading {
+                let moved_on = std::mem::take(&mut self.faded) && (want - self.d).abs() > JUMP;
+                if jumped || moved_on {
+                    // a jump, or a target that moved on while a fade ran: fade to it
                     self.fading = true;
                     self.fade = 0.0;
                     self.d_new = want;
-                } else if diff.abs() <= 0.05 {
+                } else if (want - self.d).abs() < 1e-3 && (want - self.g1).abs() < 1e-3 {
                     self.d = want;
+                    self.g1 = want;
                 } else {
-                    self.d += diff.clamp(-0.05, 0.05);
+                    self.g1 += (want - self.g1) * self.glide_c;
+                    self.d += (self.g1 - self.d) * self.glide_c;
                 }
             }
             let (xl, xr) = (il[i], ir[i]);
-            let mut e = [self.ring[0].read_cubic(self.d - 1.0), self.ring[1].read_cubic(self.d - 1.0)];
+            let mut e = [read(&self.ring[0], self.d), read(&self.ring[1], self.d)];
             if self.fading {
-                let f = self.fade;
+                // raised-cosine weight of the new delay
+                let f = self.fade * self.fade * (3.0 - 2.0 * self.fade);
                 for ch in 0..2 {
-                    let nb = self.ring[ch].read_cubic(self.d_new - 1.0);
+                    let nb = read(&self.ring[ch], self.d_new);
                     e[ch] += (nb - e[ch]) * f;
                 }
                 self.fade += self.fade_step;
                 if self.fade >= 1.0 {
                     self.d = self.d_new;
+                    self.g1 = self.d_new;
                     self.fading = false;
+                    self.faded = true;
                 }
             }
             // the loop takes the echo as it is; only the wet output is filtered

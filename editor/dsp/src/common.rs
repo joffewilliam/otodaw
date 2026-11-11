@@ -750,7 +750,12 @@ impl Ring {
     pub fn read_lag6(&self, d: f32) -> f32 {
         let d = d.max(2.0);
         let i = d as usize;
-        let f = d - i as f32;
+        self.read_lag6_at(i, d - i as f32)
+    }
+    /// `read_lag6` at `i + f` frames back (`i` >= 2, 0 <= `f` < 1), for delays too long for an
+    /// f32 to hold the fraction finely.
+    #[inline(always)]
+    pub fn read_lag6_at(&self, i: usize, f: f32) -> f32 {
         // the points at -2..3 frames from `i`: the factors (f - x) for each
         let (a, b, c, e, g, h) = (f + 2.0, f + 1.0, f, f - 1.0, f - 2.0, f - 3.0);
         let ab = a * b;
