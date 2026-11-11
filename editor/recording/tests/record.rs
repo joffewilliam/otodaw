@@ -35,7 +35,8 @@ fn a_take_recorded_with_the_measured_latency_lines_up_with_the_music() {
     assert_eq!(t.timeline_start, BAR);
     assert!(t.frames > BAR as u64 * 2 - 3000 && t.frames <= BAR as u64 * 2, "frames {}", t.frames);
     assert!(!t.damaged);
-    let err = alignment_error(&t, &r.music, 0, 0);
+    // (the transport starts with the take: skip its fade-in)
+    let err = alignment_error(&t, &r.music, 0, PLAY_FADE_IN);
     assert!(err < 1e-5, "take is off from the music: {err}");
 }
 
@@ -55,7 +56,7 @@ fn the_latency_shift_moves_the_take_by_exactly_the_offset() {
         let t = r.rec.takes().last().unwrap().clone();
         assert_eq!(t.latency_frames, 512 + 1024 + offset);
         // a larger latency reads later input, which holds later music
-        let err = alignment_error(&t, &r.music, offset, offset.unsigned_abs() as usize);
+        let err = alignment_error(&t, &r.music, offset, offset.unsigned_abs() as usize + PLAY_FADE_IN);
         assert!(err < 1e-5, "offset {offset}: {err}");
         // and the wrong shift does not fit
         let (k, _) = fit(&t, &r.music, 0, 0);
@@ -191,7 +192,7 @@ fn stopping_the_transport_ends_the_take_where_it_stopped() {
     // the transport played one bar plus 30000 frames from the start, to the tick
     let played = BAR as u64 + 30000;
     assert!(t.frames > played - 1500 && t.frames < played + 1500, "{}", t.frames);
-    assert!(alignment_error(t, &r.music, 0, 0) < 1e-5);
+    assert!(alignment_error(t, &r.music, 0, PLAY_FADE_IN) < 1e-5);
 }
 
 #[test]

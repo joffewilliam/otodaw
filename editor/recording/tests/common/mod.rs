@@ -171,6 +171,10 @@ impl Rig {
     }
 }
 
+/// The engine fades the sound in over 5 ms when it plays from stopped; a take that starts where
+/// the transport started has the music faded in over its first frames.
+pub const PLAY_FADE_IN: usize = 240;
+
 /// Compare a take with the music: take frame i should be `k * music[start + shift + i]` for one
 /// gain k. Returns the largest error after the first `skip` frames.
 pub fn alignment_error(t: &Take, music: &[f32], shift: i64, skip: usize) -> f32 {
