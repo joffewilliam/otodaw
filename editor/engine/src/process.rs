@@ -985,8 +985,8 @@ unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph
         f.process(ProcessCtx { frames: n, input, output: [&mut xl[..n], &mut xr[..n]], sidechain: sc, events: ev, automation: lanes, transport: &tr });
         for i in 0..n {
             let w = x.w_new(i);
-            ol[i] = ol[i] * w + xl[i] * (1.0 - w);
-            or[i] = or[i] * w + xr[i] * (1.0 - w);
+            ol[i] = xl[i] + (ol[i] - xl[i]) * w;
+            or[i] = xr[i] + (or[i] - xr[i]) * w;
         }
     }
 }
@@ -1043,7 +1043,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             let t0 = b.t - on.in_lat as i64 - o.lat as i64;
             for k in 0..n {
                 let w = x.w_new(k);
-                ln.buf[k] = ln.buf[k] * w + o.curve.value_at(t0 + k as i64) * (1.0 - w);
+                let ov = o.curve.value_at(t0 + k as i64);
+                ln.buf[k] = ov + (ln.buf[k] - ov) * w;
             }
         }
     }
@@ -1162,7 +1163,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                     // w: the weight of what the slot is from now on (dry when bypassed)
                     let w = x.w_new(k);
                     let (dry, wet) = (src[ch][k], dst[ch][k]);
-                    dst[ch][k] = if to_dry { dry * w + wet * (1.0 - w) } else { wet * w + dry * (1.0 - w) };
+                    dst[ch][k] = if to_dry { wet + (dry - wet) * w } else { dry + (wet - dry) * w };
                 }
             }
         }
@@ -1187,8 +1188,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                 let og = on.pol_lane.map(|l| 1.0 - 2.0 * lane_at(on, l, t)).unwrap_or(on.pol.cur);
                 let ow = on.sep_lane.map(|l| 1.0 + lane_at(on, l, t) / 100.0).unwrap_or(on.width.cur);
                 let wn = x.w_new(k);
-                g_pol = g_pol * wn + og * (1.0 - wn);
-                w = w * wn + ow * (1.0 - wn);
+                g_pol = og + (g_pol - og) * wn;
+                w = ow + (w - ow) * wn;
             }
             let m = 0.5 * (pl[k] + pr[k]);
             let s = 0.5 * (pl[k] - pr[k]) * w;
@@ -1213,8 +1214,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                 let op = on.pan_lane.map(|l| lane_at(on, l, t)).unwrap_or(on.pan_g.cur);
                 let (ol, or) = fader_gains(ov, op);
                 let w = x.w_new(k);
-                gl = gl * w + ol * (1.0 - w);
-                gr = gr * w + or * (1.0 - w);
+                gl = ol + (gl - ol) * w;
+                gr = or + (gr - or) * w;
             }
             let m = mute.next() * ghost_w(k);
             post[0][k] = pre[0][k] * gl * m;
@@ -1268,7 +1269,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                     None => 0.0,
                 };
                 let w = x.w_new(k);
-                gk = gk * w + og * (1.0 - w);
+                gk = og + (gk - og) * w;
             }
             gk *= ghost_w(k);
             sl[k] = src[0][k] * gk;
