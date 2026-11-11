@@ -23,6 +23,10 @@ A note clip's `notes` are scale degrees, one token a step, `|` between bars. The
 | `~5` | slide: the note before glides into it without a new attack, even with gaps or no `glide=` (60 ms then) |
 | `;` | starts another voice: the voices play at once and have the same number of bars (chords) |
 
+Write a repeated figure as a repeat instead of typing every step: `(#2 -)*8` is `#2 -` eight
+times (16 steps), `-*4` is four rests, and a group of whole bars repeats as bars:
+`(1 . 3 . | 5 . . .)*2` is four bars. Groups may hold groups. The song keeps the written-out text.
+
 A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, so a note can start and end
 on a 1/48 beat. Marks combine in this order: `~b3'v90p-40c15r64m`. A `+` may come before a pan or
 fine pitch (`p+40`); 0 is the same as no mark and is written without it (`r` has no 0: no mark is

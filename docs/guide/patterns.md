@@ -24,6 +24,9 @@ the bars. It replaces the track's clips that start in those bars (`add` keeps th
 | `-` | rest |
 | `\|` | end of a bar |
 
+Repeats save counting: `(x - - -)*4` is a bar of 16 steps, `x*4` is `x x x x`, and
+`(x - - - | - - x -)*2` is four bars.
+
 A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps: 4 = quarter notes, 8 = eighths, 16 =
 sixteenths, 12 = eighth triplets. With `step=1/8` (or `1/16`, `1/8T`) a pattern can have any
 length. `loop` makes a held slice repeat; without it a held slice plays once and then rests.

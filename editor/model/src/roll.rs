@@ -164,9 +164,10 @@ pub fn parse(text: &str) -> Result<Roll, String> {
             }
             if !NOTE_STEPS.contains(&toks.len()) {
                 return Err(format!(
-                    "{pre}bar {} has {} steps; a bar needs one of {} steps so they fall on the grid",
+                    "{pre}bar {} has {} steps{}; a bar needs one of {} steps so they fall on the grid",
                     bi + 1,
                     toks.len(),
+                    crate::repeat::off_by(toks.len(), &NOTE_STEPS),
                     NOTE_STEPS.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
                 ));
             }
