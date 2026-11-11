@@ -8,6 +8,7 @@
 
 use crate::biquad::{rbj, Coef, Kind, State};
 use crate::common::{db2a, flush, one_pole_coef, Bank, Core, Fx, PDef};
+use crate::distortion::MATCH_MAX;
 use engine::device::{ProcessCtx, Tail};
 
 pub const DEPTH: usize = 0;
@@ -186,9 +187,14 @@ impl Core for MultibandCore {
                 y[0] += bands[b][0] * g;
                 y[1] += bands[b][1] * g;
             }
-            // level match to the input, slow; hold the gain while the input is quiet
-            self.px += (0.5 * (x[0] * x[0] + x[1] * x[1]) - self.px) * self.c_lm;
-            self.py += (0.5 * (y[0] * y[0] + y[1] * y[1]) - self.py) * self.c_lm;
+            // level match to the input, slow; hold the gain while the input is quiet. The
+            // followers read no sample as larger than +18 dBFS: one wild input sample would
+            // otherwise fill the input's average for seconds while the compressed output's stays
+            // low, and the gain would sit at its limit (+18 dB) until it had decayed
+            let cap = |v: f32| v.clamp(-MATCH_MAX, MATCH_MAX);
+            let (cx, cy) = ([cap(x[0]), cap(x[1])], [cap(y[0]), cap(y[1])]);
+            self.px += (0.5 * (cx[0] * cx[0] + cx[1] * cx[1]) - self.px) * self.c_lm;
+            self.py += (0.5 * (cy[0] * cy[0] + cy[1] * cy[1]) - self.py) * self.c_lm;
             self.px = flush(self.px);
             self.py = flush(self.py);
             let (ex, ey) = (self.px.sqrt(), self.py.sqrt());

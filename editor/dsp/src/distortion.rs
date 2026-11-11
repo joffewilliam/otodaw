@@ -1,31 +1,43 @@
-//! Clipper and saturation. Both run their curve at a higher rate (4x and 2x, linear-phase
-//! halfband stages) so the harmonics above the band don't fold back; the stages' delay is the
-//! device's latency.
+//! Clipper and saturation. Both run their curve at 16 times 48 kHz (16x at 44.1 and 48 kHz, 8x at
+//! 88.2 and 96 kHz, 4x at 192 kHz; linear-phase halfband stages, 100 dB) so the harmonics above
+//! the band don't fold back: with 24 dB of drive on a 5 kHz sine, what folds below 20 kHz is
+//! under -90 dBc. The stages' delay is the device's latency.
 //!
 //! Clipper (`clip`): `u = in * drive`; hard clip at the ceiling; `soft` blends in
-//! `ceiling * tanh(u / ceiling)`; then `trim`.
+//! `ceiling * tanh(u / ceiling)`; then `trim`. A clip has a corner, so its harmonics fall slowly
+//! and oversampling alone leaves some folding. The curve is therefore computed in first-order
+//! antiderivative form, `(F(u1) - F(u0)) / (u1 - u0)` with `F` the integral of the curve: the
+//! curve applied to the straight line between two samples, averaged over it.
 //!
-//! The down-sampling filter rings on a clipped edge, so the plain clipper can pass its ceiling by up
-//! to about 3 dB in true peak on dense clipping (about 1 dB on a clipped sine). With `true_peak`
+//! The down-sampling filter rings on a clipped edge (it has to: a band-limited square wave passes
+//! its own flat top), so the plain clipper passes its ceiling in true peak: by about 2 dB on a
+//! clipped sine and by 4 to 5.5 dB on noise that is clipped hard (measured: 5.3 dB with 24 dB of
+//! drive). With `true_peak`
 //! on, the clipped signal goes through the engine's true-peak limiter (8x oversampled detector,
-//! look-ahead) set to the ceiling, which takes the overshoot away: the true peak never passes the
-//! ceiling. Clipping an oversampled signal again does not do it: every pass leaves a smaller
-//! overshoot of the same kind, and it takes many passes. The limiter adds its delay to the
-//! latency; the latency is the same with the switch off (a plain delay stands in for it), because
-//! a graph reads it once. Switching on first empties the limiter and fills its look-ahead from the
-//! last frames, so the switch does not click.
+//! look-ahead) set to the ceiling, which takes the overshoot away: the true peak stays within
+//! about 0.5 dB of the ceiling. Clipping an oversampled signal again does not do it: every pass
+//! leaves a smaller overshoot of the same kind, and it takes many passes. The limiter adds its
+//! delay to the latency; the latency is the same with the switch off (a plain delay stands in for
+//! it), because a graph reads it once. Switching on first empties the limiter and fills its
+//! look-ahead from the last frames, so the switch does not click.
 //!
 //! Saturation (`sat`): `curve` 0 is `tanh(u g) / g` (the Python `sat`), 1 a softer, tape-like
 //! curve (arctangent) that also loses a little treble as the drive rises, 2 a tube-like asymmetric
 //! curve that adds even harmonics (the DC it makes is removed). Each has gain 1 for small signals.
 //! With `level_match` the output level follows the input level (slow RMS), as the Python `sat`
 //! does; without it the effect is the Python `drive` (set `trim` to bring the level down).
+//! A change of `curve` or `level_match` moves from the old sound to the new one over 8 ms.
 
 use crate::biquad::OnePoleHp;
-use crate::common::{db2a, flush, one_pole_coef, Bank, Core, Fx, PDef, Ring};
+use crate::common::{db2a, flush, one_pole_coef, Bank, Core, Fade, Fx, PDef, Ring};
 use crate::oversample::Oversampler;
 use engine::device::{ProcessCtx, Tail};
 use engine::limiter::Limiter;
+
+/// The curves run at this many times 48 kHz.
+const TIMES: usize = 16;
+/// A change of a switch takes this long, ms.
+const SWITCH_MS: f64 = 8.0;
 
 // ----------------------------------------------------------------------------------- clipper
 
@@ -46,8 +58,71 @@ static CLIP_DEFS: [PDef; 5] = [
     PDef::new("true_peak", "", 0.0, 1.0, 0.0).stepped(2),
 ];
 
+/// The clip curve at `u` (after the drive): ceiling `c`, soft share `s`.
+#[inline(always)]
+fn clip_curve(u: f64, c: f64, s: f64) -> f64 {
+    let hard = u.clamp(-c, c);
+    if s <= 0.0 {
+        hard
+    } else {
+        (1.0 - s) * hard + s * c * (u / c).tanh()
+    }
+}
+
+/// `ln(cosh(v))`, without overflow.
+#[inline(always)]
+fn ln_cosh(v: f64) -> f64 {
+    let a = v.abs();
+    a + (-2.0 * a).exp().ln_1p() - std::f64::consts::LN_2
+}
+
+/// The integral of `clip_curve` from 0 to `u`.
+#[inline(always)]
+fn clip_integral(u: f64, c: f64, s: f64) -> f64 {
+    let a = u.abs();
+    let hard = if a <= c { 0.5 * u * u } else { c * a - 0.5 * c * c };
+    if s <= 0.0 {
+        hard
+    } else {
+        (1.0 - s) * hard + s * c * c * ln_cosh(u / c)
+    }
+}
+
+/// The clip curve in first-order antiderivative form, one channel.
+#[derive(Clone, Copy)]
+struct ClipAdaa {
+    u: f64,
+    f: f64,
+    c: f64,
+    s: f64,
+}
+
+impl ClipAdaa {
+    const NEW: ClipAdaa = ClipAdaa { u: 0.0, f: 0.0, c: -1.0, s: -1.0 };
+    #[inline(always)]
+    fn run(&mut self, x: f32, g: f32, c: f32, s: f32) -> f32 {
+        let (c, s) = (c as f64, s as f64);
+        let u = x as f64 * g as f64;
+        if c != self.c || s != self.s {
+            // the last sample's integral, on the curve as it is now
+            self.f = clip_integral(self.u, c, s);
+            self.c = c;
+            self.s = s;
+        }
+        let f = clip_integral(u, c, s);
+        let d = u - self.u;
+        // two samples too close for the quotient: the curve at their middle (the same value in the limit)
+        let y = if d.abs() > 1e-6 * c { (f - self.f) / d } else { clip_curve(0.5 * (u + self.u), c, s) };
+        self.u = u;
+        self.f = f;
+        y as f32
+    }
+}
+
 pub struct ClipCore {
     os: Option<Oversampler>,
+    factor: usize,
+    adaa: [ClipAdaa; 2],
     /// The true-peak limiter (fixed 0 dBTP ceiling: the signal goes in divided by the ceiling).
     lim: Option<Limiter>,
     /// The clipped signal, kept for the delay that stands in for the limiter and for filling its
@@ -66,17 +141,6 @@ pub struct ClipCore {
     t: Vec<f32>,
 }
 
-#[inline(always)]
-fn clip_shape(u: f32, g: f32, c: f32, s: f32) -> f32 {
-    let u = u * g;
-    let hard = u.clamp(-c, c);
-    if s <= 0.0 {
-        hard
-    } else {
-        (1.0 - s) * hard + s * c * (u / c).tanh()
-    }
-}
-
 impl Core for ClipCore {
     const NAME: &'static str = "Clipper";
     const TAG: [u8; 4] = *b"DCLP";
@@ -86,6 +150,8 @@ impl Core for ClipCore {
     fn create() -> Self {
         ClipCore {
             os: None,
+            factor: 1,
+            adaa: [ClipAdaa::NEW; 2],
             lim: None,
             hist: [Ring::new(16), Ring::new(16)],
             lat_extra: 0,
@@ -99,7 +165,8 @@ impl Core for ClipCore {
         }
     }
     fn prepare(&mut self, sr: f64, max_block: usize, _bank: &Bank) {
-        self.os = Some(Oversampler::new(4, sr, max_block));
+        self.factor = Oversampler::factor_for(TIMES, sr);
+        self.os = Some(Oversampler::for_adaa(self.factor, sr, max_block));
         let lim = Limiter::new(sr.round() as u32, 0.0);
         self.lat_extra = lim.latency();
         self.lim = Some(lim);
@@ -122,6 +189,7 @@ impl Core for ClipCore {
         if let Some(o) = &mut self.os {
             o.reset();
         }
+        self.adaa = [ClipAdaa::NEW; 2];
         if let Some(l) = &mut self.lim {
             // the engine's limiter has no reset: silence through it, as the limiter effect does
             for _ in 0..(2 * self.lat_extra + self.flush) {
@@ -168,18 +236,20 @@ impl Core for ClipCore {
             l.copy_from_slice(&il[start..start + n]);
             r.copy_from_slice(&ir[start..start + n]);
             let (g, c, s) = (&self.g, &self.c, &self.s);
+            let f = self.factor;
+            let [al, ar] = &mut self.adaa;
             os.process(l, r, |a, b| {
                 for (j, (x, y)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
-                    let k = j / 4;
-                    *x = clip_shape(*x, g[k], c[k], s[k]);
-                    *y = clip_shape(*y, g[k], c[k], s[k]);
+                    let k = j / f;
+                    *x = al.run(*x, g[k], c[k], s[k]);
+                    *y = ar.run(*y, g[k], c[k], s[k]);
                 }
             });
-            // The ceiling holds in the oversampled signal. The down-sampling filter rings a little
-            // on a clipped edge, so the plain clipper can pass the ceiling by up to about 1.1 dB;
-            // a hard clip on the output would fold that back as aliasing. With `true_peak` on, the
-            // true-peak limiter takes the overshoot away; with it off a delay of the same length
-            // keeps the latency.
+            // The ceiling holds in the oversampled signal. The down-sampling filter rings on a
+            // clipped edge, so the plain clipper passes the ceiling in true peak (see the module
+            // text); a hard clip on the output would fold that back as aliasing. With `true_peak`
+            // on, the true-peak limiter takes the overshoot away; with it off a delay of the same
+            // length keeps the latency.
             for k in 0..n {
                 self.hist[0].push(l[k]);
                 self.hist[1].push(r[k]);
@@ -226,15 +296,33 @@ static SAT_DEFS: [PDef; 5] = [
     PDef::new("trim", "dB", -24.0, 0.0, 0.0),
 ];
 
+/// The level followers of `level_match` read no sample as larger than this (+18 dBFS). One wild
+/// sample (a glitch of 80 dB over full scale, which the input guard lets through as 10000) would
+/// otherwise sit in the 300 ms average for seconds: the curve holds the output down, so the
+/// output's average never sees it, and the gain stayed at its limit of 8 until it had decayed.
+pub(crate) const MATCH_MAX: f32 = 8.0;
+
 pub struct SatCore {
     os: Option<Oversampler>,
+    factor: usize,
     max_block: usize,
     sr: f64,
     g: Vec<f32>,
-    curve: Vec<u8>,
     mix: Vec<f32>,
     trim: Vec<f32>,
-    matched: Vec<bool>,
+    /// The curve in use, the one it is fading from, and the weight of the one in use.
+    cv: Vec<u8>,
+    cv_old: Vec<u8>,
+    cv_t: Vec<f32>,
+    /// The share of the level-matched sound, 0 to 1.
+    mw: Vec<f32>,
+    curve: u8,
+    curve_old: u8,
+    curve_fade: Fade,
+    match_w: f32,
+    fade_len: u32,
+    /// No frame yet since a reset: the switches start where they are set.
+    fresh: bool,
     // dry path delayed by the latency, level match followers, tape treble, tube DC
     dry: [Ring; 2],
     lat: usize,
@@ -249,21 +337,17 @@ pub struct SatCore {
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
 const TUBE_BIAS: f32 = 0.35;
 
+/// The curve at `u` (after the drive). Every curve has slope 1 at zero, so the curve divided by
+/// the drive has gain 1 for small signals.
 #[inline(always)]
-fn sat_shape(x: f32, g: f32, curve: u8, norm: bool) -> f32 {
-    // every curve has slope 1 at zero, so `1 / g` (norm) gives the small-signal gain 1
-    let y = match curve {
-        1 => (1.0 / HALF_PI) * (HALF_PI * x * g).atan(),
+fn sat_curve(u: f32, curve: u8) -> f32 {
+    match curve {
+        1 => (1.0 / HALF_PI) * (HALF_PI * u).atan(),
         2 => {
             let sech2 = 1.0 - TUBE_BIAS.tanh().powi(2);
-            ((x * g + TUBE_BIAS).tanh() - TUBE_BIAS.tanh()) / sech2
+            ((u + TUBE_BIAS).tanh() - TUBE_BIAS.tanh()) / sech2
         }
-        _ => (x * g).tanh(),
-    };
-    if norm {
-        y / g
-    } else {
-        y
+        _ => u.tanh(),
     }
 }
 
@@ -276,13 +360,22 @@ impl Core for SatCore {
     fn create() -> Self {
         SatCore {
             os: None,
+            factor: 1,
             max_block: 0,
             sr: 48000.0,
             g: vec![],
-            curve: vec![],
             mix: vec![],
             trim: vec![],
-            matched: vec![],
+            cv: vec![],
+            cv_old: vec![],
+            cv_t: vec![],
+            mw: vec![],
+            curve: 0,
+            curve_old: 0,
+            curve_fade: Fade::default(),
+            match_w: 1.0,
+            fade_len: 384,
+            fresh: true,
             dry: [Ring::new(8), Ring::new(8)],
             lat: 0,
             px: 0.0,
@@ -294,16 +387,20 @@ impl Core for SatCore {
         }
     }
     fn prepare(&mut self, sr: f64, max_block: usize, _bank: &Bank) {
-        let os = Oversampler::new(2, sr, max_block);
+        self.factor = Oversampler::factor_for(TIMES, sr);
+        let os = Oversampler::new(self.factor, sr, max_block);
         self.lat = os.latency().round() as usize;
         self.os = Some(os);
         self.max_block = max_block;
         self.sr = sr;
         self.g = vec![1.0; max_block];
-        self.curve = vec![0; max_block];
         self.mix = vec![1.0; max_block];
         self.trim = vec![1.0; max_block];
-        self.matched = vec![true; max_block];
+        self.cv = vec![0; max_block];
+        self.cv_old = vec![0; max_block];
+        self.cv_t = vec![1.0; max_block];
+        self.mw = vec![1.0; max_block];
+        self.fade_len = ((SWITCH_MS * 0.001 * sr).round() as u32).max(1);
         self.dry = [Ring::new(self.lat + 4), Ring::new(self.lat + 4)];
         self.pc = one_pole_coef(300.0, sr);
         for d in self.dc.iter_mut() {
@@ -329,6 +426,8 @@ impl Core for SatCore {
         for d in self.dc.iter_mut() {
             d.clear();
         }
+        self.curve_fade.stop();
+        self.fresh = true;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let Some(os) = self.os.as_mut() else { return };
@@ -341,21 +440,46 @@ impl Core for SatCore {
             for k in 0..n {
                 bank.frame(start + k, &mut blk);
                 self.g[k] = db2a(bank.get(sat::DRIVE));
-                self.curve[k] = bank.get(sat::CURVE).round() as u8;
                 self.mix[k] = bank.get(sat::MIX);
                 self.trim[k] = db2a(bank.get(sat::TRIM));
-                self.matched[k] = bank.get(sat::LEVEL_MATCH) >= 0.5;
+                let want = bank.get(sat::CURVE).round() as u8;
+                let want_m = if bank.get(sat::LEVEL_MATCH) >= 0.5 { 1.0 } else { 0.0 };
+                if self.fresh {
+                    self.fresh = false;
+                    self.curve = want;
+                    self.match_w = want_m;
+                } else if want != self.curve && !self.curve_fade.active() {
+                    // both curves run until the new one has faded in; a further change waits
+                    self.curve_old = self.curve;
+                    self.curve = want;
+                    self.curve_fade.start(self.fade_len);
+                }
+                let fading = self.curve_fade.active();
+                self.cv[k] = self.curve;
+                self.cv_t[k] = self.curve_fade.step();
+                self.cv_old[k] = if fading { self.curve_old } else { self.curve };
+                let step = 1.0 / self.fade_len as f32;
+                self.match_w += (want_m - self.match_w).clamp(-step, step);
+                self.mw[k] = self.match_w;
             }
             bank.clean();
             let (l, r) = (&mut ol[start..start + n], &mut or[start..start + n]);
             l.copy_from_slice(&il[start..start + n]);
             r.copy_from_slice(&ir[start..start + n]);
-            let (g, cv, mt) = (&self.g, &self.curve, &self.matched);
+            let (g, cv, co, ct) = (&self.g, &self.cv, &self.cv_old, &self.cv_t);
+            let f = self.factor;
             os.process(l, r, |a, b| {
                 for (j, (x, y)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
-                    let k = j / 2;
-                    *x = sat_shape(*x, g[k], cv[k], mt[k]);
-                    *y = sat_shape(*y, g[k], cv[k], mt[k]);
+                    let k = j / f;
+                    let (ul, ur) = (*x * g[k], *y * g[k]);
+                    let (mut yl, mut yr) = (sat_curve(ul, cv[k]), sat_curve(ur, cv[k]));
+                    if co[k] != cv[k] {
+                        let t = ct[k];
+                        yl = sat_curve(ul, co[k]) * (1.0 - t) + yl * t;
+                        yr = sat_curve(ur, co[k]) * (1.0 - t) + yr * t;
+                    }
+                    *x = yl;
+                    *y = yr;
                 }
             });
             // per-frame tail: curve-specific filtering, level match, mix, trim
@@ -365,38 +489,58 @@ impl Core for SatCore {
                 self.dry[0].push(xl);
                 self.dry[1].push(xr);
                 let (dl, dr) = (self.dry[0].tap(self.lat), self.dry[1].tap(self.lat));
+                let (cur, old, t) = (self.cv[k], self.cv_old[k], self.cv_t[k]);
                 let (mut yl, mut yr) = (l[k], r[k]);
-                match self.curve[k] {
-                    1 => {
-                        // tape: the treble falls from 20 kHz as the drive goes up
-                        let drive_lin = self.g[k];
-                        let fc = (20000.0 / (1.0 + 0.25 * (drive_lin - 1.0))).clamp(3000.0, 20000.0) as f64;
-                        let a = (1.0 - (-2.0 * std::f64::consts::PI * fc / self.sr).exp()) as f32;
-                        self.lp[0] += (yl - self.lp[0]) * a;
-                        self.lp[1] += (yr - self.lp[1]) * a;
-                        self.lp[0] = flush(self.lp[0]);
-                        self.lp[1] = flush(self.lp[1]);
-                        yl = self.lp[0];
-                        yr = self.lp[1];
-                    }
-                    2 => {
-                        yl = self.dc[0].run(yl);
-                        yr = self.dc[1].run(yr);
-                    }
-                    _ => {}
+                // tape: the treble falls from 20 kHz as the drive goes up. While the tape curve is
+                // not in use its filter follows the signal, so it comes in without a jump
+                if cur == 1 || old == 1 {
+                    let drive_lin = self.g[k];
+                    let fc = (20000.0 / (1.0 + 0.25 * (drive_lin - 1.0))).clamp(3000.0, 20000.0) as f64;
+                    let a = (1.0 - (-2.0 * std::f64::consts::PI * fc / self.sr).exp()) as f32;
+                    self.lp[0] = flush(self.lp[0] + (yl - self.lp[0]) * a);
+                    self.lp[1] = flush(self.lp[1] + (yr - self.lp[1]) * a);
+                } else {
+                    self.lp = [yl, yr];
                 }
-                if self.matched[k] {
-                    // follow the input (delayed like the output) and output power; hold the gain while the input is quiet
-                    self.px += (0.5 * (dl * dl + dr * dr) - self.px) * self.pc;
-                    self.py += (0.5 * (yl * yl + yr * yr) - self.py) * self.pc;
-                    self.px = flush(self.px);
-                    self.py = flush(self.py);
-                    let (ex, ey) = (self.px.sqrt(), self.py.sqrt());
-                    if ex >= 1e-5 {
-                        self.gm = if ey > 1e-7 { (ex / ey).clamp(0.0, 8.0) } else { 1.0 };
-                    }
-                    yl *= self.gm;
-                    yr *= self.gm;
+                // tube: the DC the curve makes is removed (the filter runs all the time, so it is
+                // settled when the curve comes in)
+                let hp = [self.dc[0].run(yl), self.dc[1].run(yr)];
+                let pick = |curve: u8, plain: f32, lp: f32, hp: f32| match curve {
+                    1 => lp,
+                    2 => hp,
+                    _ => plain,
+                };
+                let (nl, nr) = (pick(cur, yl, self.lp[0], hp[0]), pick(cur, yr, self.lp[1], hp[1]));
+                if old != cur {
+                    yl = pick(old, yl, self.lp[0], hp[0]) * (1.0 - t) + nl * t;
+                    yr = pick(old, yr, self.lp[1], hp[1]) * (1.0 - t) + nr * t;
+                } else {
+                    yl = nl;
+                    yr = nr;
+                }
+                // level match: the curve over the drive has gain 1 for small signals; then follow
+                // the input (delayed like the output) and output power, and hold the gain while
+                // the input is quiet. The followers run with the switch off too, so the gain is
+                // right when it comes on.
+                let inv_g = 1.0 / self.g[k];
+                let (ml, mr) = (yl * inv_g, yr * inv_g);
+                let cap = |v: f32| v.clamp(-MATCH_MAX, MATCH_MAX);
+                let (cl, cr, el, er) = (cap(dl), cap(dr), cap(ml), cap(mr));
+                self.px += (0.5 * (cl * cl + cr * cr) - self.px) * self.pc;
+                self.py += (0.5 * (el * el + er * er) - self.py) * self.pc;
+                self.px = flush(self.px);
+                self.py = flush(self.py);
+                let (ex, ey) = (self.px.sqrt(), self.py.sqrt());
+                if ex >= 1e-5 {
+                    self.gm = if ey > 1e-7 { (ex / ey).clamp(0.0, 8.0) } else { 1.0 };
+                }
+                let w = self.mw[k];
+                if w >= 1.0 {
+                    yl = ml * self.gm;
+                    yr = mr * self.gm;
+                } else if w > 0.0 {
+                    yl += (ml * self.gm - yl) * w;
+                    yr += (mr * self.gm - yr) * w;
                 }
                 let (m, t) = (self.mix[k], self.trim[k]);
                 l[k] = (dl + (yl - dl) * m) * t;

@@ -273,12 +273,16 @@ const BASIC: [Row; 19] = [
     // with the 1 ms attack, -0.06 dB and -40 dB with 10 ms (that one was +1.55 dB, null -10.3 dB).
     Row("comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB", "comp_b.py.f32", "comp_b.rs.f32", 0.12, -30.0),
     Row("comp threshold=-30dB ratio=10x attack=10ms release=100ms", "comp_c.py.f32", "", 0.08, -39.0),
-    // 4x oversampling against the Python clip's 2x oversampling and its different halfband filters
-    Row("clip 24dB", "clip_a.py.f32", "", 0.02, -45.0),
-    Row("clip 24dB soft=50%", "clip_b.py.f32", "", 0.02, -45.0),
-    Row("sat 6dB", "sat_a.py.f32", "", 0.01, -48.0),
-    Row("sat 18dB mix=50%", "sat_b.py.f32", "", 0.01, -53.0),
-    Row("drive 12dB", "drive_a.py.f32", "", 0.01, -47.0),
+    // differs: 16 times oversampling (the clip's hard part in antiderivative form) against the
+    // Python effects' 2x oversampling, with different halfband filters. Almost all of the
+    // difference is between 20 and 24 kHz, where the filters' transition bands differ; below
+    // 20 kHz each band differs by -53 dB or less. (The null was -45 to -53 dB with ours at 4x
+    // and 2x.) The level still matches.
+    Row("clip 24dB", "clip_a.py.f32", "clip_a.rs.f32", 0.03, -33.0),
+    Row("clip 24dB soft=50%", "clip_b.py.f32", "clip_b.rs.f32", 0.03, -33.0),
+    Row("sat 6dB", "sat_a.py.f32", "sat_a.rs.f32", 0.03, -33.0),
+    Row("sat 18dB mix=50%", "sat_b.py.f32", "sat_b.rs.f32", 0.03, -39.0),
+    Row("drive 12dB", "drive_a.py.f32", "drive_a.rs.f32", 0.03, -33.0),
     // differs: a causal allpass crossover against the Python zero-phase filter; the mid and the
     // side keep their level (checked below)
     Row("width 1.3", "width_a.py.f32", "width_a.rs.f32", 0.01, 4.5),
