@@ -102,6 +102,10 @@ def write_settings(work: Path) -> Path:
 class Server:
     def __init__(self, work: Path, code: Path):
         env = dict(os.environ, MUSIC_SETTINGS=str(write_settings(work)), MUSIC_CODE=str(code))
+        # hosted plugins (VST3, CLAP) play through the release build's plugin host, as in the app
+        host = code / "editor" / "target" / "release" / ("music-plughost.exe" if os.name == "nt" else "music-plughost")
+        if host.is_file():
+            env.setdefault("MUSIC_PLUGHOST_EXE", str(host))
         self.log = open(work / "server.log", "wb")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         self.proc = subprocess.Popen([str(server_exe()), SONG], cwd=work, env=env, stdin=subprocess.PIPE,
@@ -240,16 +244,10 @@ def wait_idle(mcp: Mcp, seconds=600):
         time.sleep(5)
 
 
-def newest_wav(song: Path, since: float):
-    """The mix the last render wrote to the project's renders folder (not a stem)."""
-    best = None
-    for f in (song.parent / "renders").rglob("*.wav"):
-        if any("stems" in x.lower() for x in f.relative_to(song.parent).parts[:-1]):
-            continue
-        m = f.stat().st_mtime
-        if m >= since and (best is None or m > best[0]):
-            best = (m, f)
-    return best[1] if best else None
+def rendered_wav(render_text: str):
+    """The mix file a `render` reply names (`... -> <file>.wav`)."""
+    m = re.search(r"-> (.+?\.wav)\s*$", render_text, re.M)
+    return Path(m.group(1)) if m and Path(m.group(1)).is_file() else None
 
 
 def post(mcp: Mcp, srv: Server, out: Path) -> dict:
@@ -267,7 +265,7 @@ def post(mcp: Mcp, srv: Server, out: Path) -> dict:
     (out / "post" / "render.txt").write_text(text, encoding="utf-8")
     res["render_failed"] = failed
     res["render_s"] = round(time.time() - t, 1)
-    wav = newest_wav(srv.song, t - 2)
+    wav = rendered_wav(text)
     if wav:
         shutil.copy2(wav, out / "final.wav")
         res["render_source"] = str(wav)

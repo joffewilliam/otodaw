@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import shlex
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -198,7 +199,9 @@ def instrument_kind(plugin: dict) -> str:
 
 
 def bar_signatures(song: dict) -> list:
-    """For each bar, what plays in it: per track, the clip's content and where in the clip the bar is."""
+    """For each bar, what plays in it on every track: the notes of the bar (a note clip's text
+    loops over its bars) or the audio clip and where in it the bar is. Velocity and gain are left
+    out, and an audio clip longer than 8 bars (a bed that runs through the song) too."""
     bars = int(song.get("song", {}).get("bars", 0))
     sig = [[] for _ in range(bars + 1)]
     for c in song.get("clips", []):
@@ -207,15 +210,14 @@ def bar_signatures(song: dict) -> list:
             a, z = int(b[0]), int(b[-1])
         except (TypeError, ValueError):
             continue
-        body = {k: v for k, v in c.items() if k not in ("bars", "name", "color")}
-        notes = body.get("notes")
-        per_bar = [x.strip() for x in notes.split("|")] if isinstance(notes, str) and "|" in notes else None
+        body = {k: v for k, v in c.items() if k not in ("bars", "name", "color", "velocity", "vel", "gain_db", "notes")}
+        notes = c.get("notes")
+        if not isinstance(notes, str) and z - a + 1 > 8:
+            continue
+        voices = [[x.strip() for x in v.split("|")] for v in notes.split(";")] if isinstance(notes, str) else None
         for bar in range(max(a, 1), min(z, bars) + 1):
-            if per_bar and len(per_bar) == z - a + 1:
-                rest = {k: v for k, v in body.items() if k != "notes"}
-                item = json.dumps([rest, per_bar[bar - a]], sort_keys=True, default=str)
-            else:
-                item = json.dumps([body, bar - a], sort_keys=True, default=str)
+            what = [v[(bar - a) % len(v)] for v in voices] if voices else bar - a
+            item = json.dumps([body, what], sort_keys=True, default=str)
             sig[bar].append(hashlib.sha1(item.encode()).hexdigest()[:12])
     return [tuple(sorted(s)) for s in sig[1:]]
 
@@ -314,8 +316,15 @@ def read_levels(text: str) -> dict:
 
 # ------------------------------------------------------------------ the summary
 
+def recover_wav(out: Path, render_text: str):
+    """final.wav from the file the post-run render names, when the run did not copy it."""
+    m = re.search(r"-> (.+?\.wav)\s*$", render_text, re.M)
+    if m and not (out / "final.wav").is_file() and Path(m.group(1)).is_file():
+        shutil.copy2(m.group(1), out / "final.wav")
+
+
 def summarize(out) -> dict:
-    out = Path(out)
+    out = Path(out).resolve()
     run = json.loads((out / "run.json").read_text(encoding="utf-8")) if (out / "run.json").is_file() else {}
     tr = read_transcript(out / "transcript.jsonl")
     calls = tr["calls"]
@@ -339,6 +348,8 @@ def summarize(out) -> dict:
     usage = res.get("usage", {})
     song = read_song(out / "final.song.toml")
     post = lambda n: (out / "post" / n).read_text(encoding="utf-8", errors="replace") if (out / "post" / n).is_file() else ""
+    recover_wav(out, post("render.txt"))
+    own = re.search(r"(\d+) of (\d+) bars repeat an earlier section on most tracks", post("repeats.txt"))
     s = {
         "run": out.name,
         "brief": run.get("brief"),
@@ -379,6 +390,8 @@ def summarize(out) -> dict:
         "final_message": tr["texts"][-1][:3000] if tr["texts"] else None,
         **song,
         "levels": read_levels(post("levels.txt")),
+        "final_wav": str(out / "final.wav") if (out / "final.wav").is_file() else None,
+        "repeats_bars_on_most_tracks": int(own.group(1)) if own else None,
         "repeats_report": post("repeats.txt")[:4000],
         "all_commands": rc["commands"],
     }
