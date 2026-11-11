@@ -99,8 +99,7 @@ const OLD: &str = concat!(
 fn a_song_with_only_old_eq_strings_renders_to_the_same_bits() {
     // The premaster and the mastered render of OLD, with and without an automated frequency and
     // gain. The hat loops, so the engine's loop seam smoothing (`engine::clip::LOOP_SEAM_S`)
-    // changes the bits; with it set to 0 they are the build's before the bands were added:
-    // [0x2bb3daf12f7ee742, 0xc083fc1cec94637f, 0x8064aa3c3e78ea96, 0xe884fd5d0e11d592].
+    // changes the bits, as do the matched eq filters and the master's hold and 8x clipper.
     let lanes = lane(1, "freq", "[1.0, 60.0], [3.0, 400.0]") + &lane(2, "gain", "[1.0, -3.0], [3.0, 0.0]");
     let got = [
         hash(&offline(&song(OLD, ""), false)),
@@ -112,7 +111,10 @@ fn a_song_with_only_old_eq_strings_renders_to_the_same_bits() {
     assert_eq!(got, GOLDEN, "an old eq song renders differently");
 }
 
-const GOLDEN: [u64; 4] = [0xb0f92a11114bce45, 0x6851c3e31fb3a5bd, 0x082d0db7200df9ec, 0x211ea20e6aa56ae3];
+// Taken again when the eq's filters became the matched ones (`dsp::biquad::matched`) and the
+// master changed (the limiter holds its gain 20 ms before the release, the bus clipper runs at
+// 8x), both on purpose.
+const GOLDEN: [u64; 4] = [0x6a182d09541e0f9a, 0x0d6d1781fd4cc734, 0x7bacb5124ea035b6, 0x30c8fa8410325e8f];
 
 /// Eight bands of every type, with two switched off.
 const EIGHT: &str = concat!(
