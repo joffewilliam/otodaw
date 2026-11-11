@@ -64,7 +64,7 @@ test("the file credits every recorded instrument and has the CC BY and MIT notic
   for (const f of recipes) {
     const src = readFileSync(new URL(f, folder), "utf8");
     const name = value(src, "name"), licence = value(src, "licence"), credit = value(src, "credit");
-    assert.match(licence, /^(CC0-1\.0|CC-BY-4\.0|MIT)$/, `${f}: a licence the app may ship`);
+    assert.match(licence, /^(CC0-1\.0|Unlicense|CC-BY-4\.0|MIT)$/, `${f}: a licence the app may ship`);
     assert.ok(credit.length > 5, `${f} has a credit`);
     assert.ok(section.includes(`  ${name}: ${licence}\n    ${credit}\n`), `${name} is credited in licences.txt`);
     assert.ok(md.includes(`| ${name} | `), `${name} is in licences.md`);
@@ -77,6 +77,7 @@ test("the file credits every recorded instrument and has the CC BY and MIT notic
   assert.match(section, /https:\/\/doi\.org\/10\.5281\/zenodo\.1442513/);
   assert.match(section, /epic-choir by thepok/);
   assert.match(section, /Malaclypse the Younger/);
+  assert.match(section, /Blue Jeans and Moonbeams \(BJAM 5\) by Malaclypse the Younger/);
   assert.match(section, /Permission is hereby granted, free of charge/);
   assert.match(section, /alterations which are distributed are to be attributed/);
 });

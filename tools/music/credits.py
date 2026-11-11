@@ -46,8 +46,8 @@ def music_credits(libs):
         rows += ["", "## Recorded instruments shipped with the app", "",
                  "The app's own instruments (`instruments/`) are built from the libraries below by "
                  "`tools/music/build_instruments.py`, one recipe each in `instruments_src/`. Their audio is "
-                 "shipped, so only libraries that allow redistribution and sale are used: CC0, CC BY 4.0 and "
-                 "MIT. Each credit is in the instrument's `instrument.toml` and in `docs/licences.txt` "
+                 "shipped, so only libraries that allow redistribution and sale are used: CC0, the Unlicense, "
+                 "CC BY 4.0 and MIT. Each credit is in the instrument's `instrument.toml` and in `docs/licences.txt` "
                  "(Help > Licences).", "",
                  "| Instrument | Source | Licence | Credit |", "|---|---|---|---|"]
         rows += [f"| {n} | {s} | {lic} | {c} |" for n, s, lic, c in inst]

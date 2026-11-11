@@ -96,16 +96,23 @@ Never send audio from these libraries to ElevenLabs or any other AI tool (licenc
 
 ## Recorded instruments shipped with the app
 
-The app's own instruments (`instruments/`) are built from the libraries below by `tools/music/build_instruments.py`, one recipe each in `instruments_src/`. Their audio is shipped, so only libraries that allow redistribution and sale are used: CC0, CC BY 4.0 and MIT. Each credit is in the instrument's `instrument.toml` and in `docs/licences.txt` (Help > Licences).
+The app's own instruments (`instruments/`) are built from the libraries below by `tools/music/build_instruments.py`, one recipe each in `instruments_src/`. Their audio is shipped, so only libraries that allow redistribution and sale are used: CC0, the Unlicense, CC BY 4.0 and MIT. Each credit is in the instrument's `instrument.toml` and in `docs/licences.txt` (Help > Licences).
 
 | Instrument | Source | Licence | Credit |
 |---|---|---|---|
+| 1970s drum kit | gogodze_phu_2 | CC0-1.0 | Gogodze Phu Vol II (Karoryfer Samples) |
 | Accordion | freepats_accordion | CC0-1.0 | FreePats Button Accordion HN; a Hohner accordion recorded by Jeff Stauffer, sound bank by michael02022 |
 | Alto recorder | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Alto sax | weresax | CC0-1.0 | Weresax (Karoryfer Samples) |
+| Analog drum machine kit | mck_drum_machines | CC0-1.0 | MckSamplePacks, MckAudio; one-shots of a Behringer RD-6 |
 | Bagpipe | freepats_bagpipe | CC0-1.0 | FreePats Bagpipe; recorded by Gilles Sadowski on a bagpipe in G designed by Rémy Dubois and built by Olle Geris |
+| Balafon | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Banjo | ganjo | CC0-1.0 | Ganjo; an SX six-string banjo recorded, edited and mapped by itsclipping |
 | Baritone sax | bear_sax | CC0-1.0 | Bear Sax (Karoryfer Samples); a 1926 Conn baritone saxophone |
+| Bass recorder | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Bassoon | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Bowed psaltery | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Bowed vibraphone | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Brass section | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Brush kit | swirly_drums | CC0-1.0 | Swirly Drums (Karoryfer Samples) |
 | Cello | bigcat_cello | CC0-1.0 | Karoryfer x bigcat cello (Karoryfer Samples); cello performed by Kamila Borowiak |
@@ -114,29 +121,72 @@ The app's own instruments (`instruments/`) are built from the libraries below by
 | Choir ooh | epic_choir | CC-BY-4.0 | Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw |
 | Church organ | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Clarinet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Clean electric guitar | emilyguitar | CC0-1.0 | Emilyguitar (Karoryfer Samples); an Epiphone Emily the Strange guitar played and mapped by D. Smolken |
+| Dan tranh | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Double bass bowed | meatbass | CC0-1.0 | Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof |
 | Double bass plucked | meatbass | CC0-1.0 | Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof |
+| Drawbar organ | freepats_organ | CC0-1.0 | FreePats Drawbar Organ Emulation; recorded from the setBfree organ by Roberto, zenvoid.org |
 | Drum kit | VCSL, big_rusty_drums | CC0-1.0 | Big Rusty Drums (Karoryfer Samples); hand percussion from the Versilian Community Sample Library, Versilian Studios LLC |
+| Drum machine kit | mck_drum_machines | CC0-1.0 | MckSamplePacks, MckAudio; one-shots of a Roland TR-8 (808 and 727 sounds, a 909 ride, a 707 tambourine) |
+| Electric bass finger | fashionbass | CC0-1.0 | Fashionbass (Karoryfer Samples); a Killer KB-Simmony bass guitar played and mapped by D. Smolken |
+| Electric bass pick | black_and_blue_basses | CC0-1.0 | Black And Blue Basses (Karoryfer Samples); the baby blue bass, played with a pick on the bridge pickup |
+| Electric piano | discordgm_rhodes | CC0-1.0 | jRhodes3c, General MIDI version; a 1977 Rhodes Mark I recorded by Jeff Learman |
 | Erhu | aliexpress_erhu | CC0-1.0 | Aliexpress Erhu (sfzinstruments) |
+| FM clavinet | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| FM electric piano | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| FM piano | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Flatwound bass | swagbass | CC0-1.0 | Swagbass (Karoryfer Samples); a bass guitar with flatwound strings played and mapped by D. Smolken |
 | Flute | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Folk harp | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | French horn | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Glockenspiel | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Grand piano | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Guitar harmonics | bjam | MIT | Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw |
+| Hand chimes | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Hand drums kit | VCSL, gogodze_phu_1 | CC0-1.0 | Gogodze Phu Vol I (Karoryfer Samples): bobobo drums and cajon; bongos, congas, darbuka and frame drums from the Versilian Community Sample Library, Versilian Studios LLC |
+| Harmon mute trumpet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Harmonica | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Harp | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Harpsichord | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Hollowbody bass | big_little_bass | CC0-1.0 | Big Little Bass (Karoryfer Samples); a Washburn AB95 hollowbody bass guitar |
+| Jazz guitar | fsbs_jazz | CC0-1.0 | FreePats Electric Guitar FSBS (jazz); a Fender electric guitar sampled direct and processed through an amplifier and effects rack by the FreePats project |
+| Kalimba | freepats_kalimba | CC0-1.0 | FreePats Kalimba; recorded by Xavimart, Gonzalo and Roberto, zenvoid.org |
+| Male voice | legato_vocal_tutorial | CC0-1.0 | Legato vocal tutorial; the voice of Karoryfer Hadzi-Fia, Karoryfer Samples |
+| Marimba | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Muted French horn | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Muted guitar | bjam | MIT | Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw |
 | Muted trumpet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Nylon guitar | spanish_classical_guitar | CC0-1.0 | FreePats Spanish Classical Guitar; recorded and edited by Roberto for the FreePats project |
 | Oboe | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Ocarina | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Orchestral percussion kit | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Pan flute | party_pipes | MIT | Party Pipes (Singing Straws) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw |
+| Percussive organ | freepats_organ | CC0-1.0 | FreePats Percussive Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team |
 | Piccolo | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Pizzicato strings | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Plucked psaltery | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Renaissance organ | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Rock organ | freepats_organ | CC0-1.0 | FreePats Rock Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team |
+| Soprano recorder | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Soprano sax | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Steel drums | jsteeldrum | Unlicense | jSteelDrum; a hand-made Trinidad steel drum recorded by Jeff Learman |
+| Steel-string guitar | shinyguitar | CC0-1.0 | Shinyguitar (Karoryfer Samples); an archtop guitar played and mapped by D. Smolken, microphone signal |
 | String section | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Strumstick | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Tenor recorder | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Tenor sax | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Timpani | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Tremolo strings | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Trombone | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Trumpet | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Tuba | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Tubular bells | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Tubular glockenspiel | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Ukulele | ukulele | CC0-1.0 | FreePats Ukulele; a Flight Fireball tenor ukulele recorded by Mateusz Dąbrowski |
 | Upright piano | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Vibraphone | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
 | Violas | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Violin | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
 | Violins | VSCO-2-CE | CC0-1.0 | VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote |
+| Wine glasses | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |
+| Xylophone | VCSL | CC0-1.0 | Versilian Community Sample Library, Versilian Studios LLC |

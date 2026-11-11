@@ -162,11 +162,11 @@ def instrument_notices():
 
 def instruments_md():
     inst = recorded_instruments()
-    bad = [n for n, _, lic, _ in inst if lic not in ("CC0-1.0", "CC-BY-4.0", "MIT")]
+    bad = [n for n, _, lic, _ in inst if lic not in ("CC0-1.0", "Unlicense", "CC-BY-4.0", "MIT")]
     lines = [INSTRUMENTS_MD, "",
              f"The {len(inst)} instruments in `instruments/` are shipped. `tools/music/build_instruments.py` builds",
              "them from the recipes in `instruments_src/`, only from recordings that may be redistributed and",
-             "sold: CC0, CC BY 4.0 and MIT. `docs/licences.txt` lists each one's credit and prints the notices",
+             "sold: CC0, the Unlicense, CC BY 4.0 and MIT. `docs/licences.txt` lists each one's credit and prints the notices",
              "that CC BY 4.0 and MIT ask for (`instruments_src/notices/`).",
              "",
              "| Instrument | Source | Licence | Credit |", "|---|---|---|---|"]
@@ -177,8 +177,8 @@ def instruments_md():
 def instruments_txt():
     inst = recorded_instruments()
     lines = [BAR, INSTRUMENTS_TXT, BAR, "",
-             "Each instrument is built from the recordings named here. CC0-1.0 recordings are in the",
-             "public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.", ""]
+             "Each instrument is built from the recordings named here. CC0-1.0 and Unlicense recordings are",
+             "in the public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.", ""]
     for n, s, lic, c in inst:
         lines += [f"  {n}: {lic}", f"    {c}"]
     lines += [""]
