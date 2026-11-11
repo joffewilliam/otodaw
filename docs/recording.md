@@ -12,7 +12,8 @@ the real default input (see [Tests](#tests)).
 ## What the crate does
 
 - Lists the sound inputs and opens one at the engine's sample rate. If the device runs at
-  another rate, the resampler in `editor/engine` (`engine::resample`) converts. `editor/core`
+  another rate, the resampler in `editor/engine` (`engine::resample`) converts: a streaming
+  Kaiser-windowed sinc, flat within 0.1 dB to 20 kHz and about 100 dB down. `editor/core`
   re-exports it, together with the limiter and the loudness meter.
 - Writes takes as 24-bit or 32-bit float WAV files from a writer thread. The input callback
   pushes into a lock-free ring and does not allocate.
@@ -87,7 +88,9 @@ Create everything on the control thread, then move the audio-thread parts into t
 
    `monitor` and `metro` are instruments: put each on its own track in the graph and drive it
    with `Engine::set_param`. `prime` is the monitor's delay in frames; `window` is how far the
-   two clocks may drift before the monitor skips ahead.
+   two clocks may drift before the monitor skips ahead. Neither makes a click: a start fades in
+   over 1 ms, a skip crossfades from the old place to the new one over 1 ms, and the monitor
+   stops 1 ms before the ring runs dry, fading out over the last frames it has.
 
 4. Record.
 
@@ -356,7 +359,7 @@ cargo test -p music-recording --test hardware -- --ignored --nocapture
 | File | What it covers |
 | --- | --- |
 | `src/*.rs` | Unit tests: ring, clock, latency, input processing. |
-| `tests/devices.rs` | Metronome (beat frames, tempo changes, block-size independence, accent, count-in only, state), input monitor (delay, drift, level, fade). |
+| `tests/devices.rs` | Metronome (beat frames, tempo changes, block-size independence, accent, count-in only, state), input monitor (delay, drift, level, fade, a skip ahead that crossfades with no click, running dry and starting again with no click). |
 | `tests/writer.rs` | WAV exactness for float and 24-bit, mono, history, gaps, late stop, files that open while recording, the writer thread through a ring. |
 | `tests/record.rs` | The real engine and a simulated sound card with a loopback cable: loopback measurement, latency shift, punch, count-in, loop passes (also with a loop that wraps inside an engine block), stop, mixed block sizes. |
 | `tests/midi.rs` | Parsing and time stamps, placing events on the timeline (stop, seek, loop), recording note clips, quantize, pedal, bend and controllers, note text against `songrender`, thru, MIDI learn and its TOML file. |

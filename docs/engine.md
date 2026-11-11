@@ -23,9 +23,15 @@ the audio thread, then sends it to the audio thread.
   1. The post-fader tap.
   1. The output (master, another node, or none) and the sends.
 - **Audio clips** (`AudioClip`) have a start frame, an offset, a length, an optional loop range,
-  gain, fade-in and fade-out, and reverse. Every value is sample-accurate.
+  gain, fade-in and fade-out, and reverse. Every value is sample-accurate. Where a clip cuts into
+  its sample (a start that is not the sample's first frame, an end that is not its last), the
+  fade is at least 0.5 ms (`MIN_FADE_S`), so a cut sound starts and ends without a step. After a
+  loop's seam, the step from the loop's last frame to its first is let in over 5 ms
+  (`LOOP_SEAM_S`).
 - **Stretch and pitch.** `stretch::stretch(data, ratio, semitones, sr)` uses Signalsmith
-  Stretch (MIT, vendored C++). It runs when the graph is built, never on the audio thread.
+  Stretch (MIT, vendored C++). It runs when the graph is built, never on the audio thread. The
+  stretcher uses the default preset's 0.12 s block with twice its overlap (a 0.015 s interval).
+  A stretch longer than 2x runs in passes of at most 2x each.
 - **Note clips** (`NoteClip`) send note-on and note-off events to the node's instrument at the
   exact frame. After a jump, the engine starts the notes that are already held (note chase).
   Note clips also carry control points (pitch bend, CC, pressure and per-note expressions). See
@@ -35,9 +41,13 @@ the audio thread, then sends it to the audio thread.
 - **Sidechain.** An insert can take a key from any node's pre-fader or post-fader tap. The key
   is delay-compensated.
 - **Automation** (`Lane`) targets volume, pan, a send level, or any device parameter. Curves
-  have linear, hold, curve and smooth points. The engine works out the values per frame.
-- **The master stage** reuses `editor/core`'s true-peak limiter and BS.1770 loudness code, which
-  the engine includes through `#[path]`. The default ceiling is −1 dBTP.
+  have linear, hold, curve and smooth points. The engine works out the values per frame. In a
+  lane that sets a gain (volume, pan, send, polarity, stereo separation), each jump in the curve
+  is spread over the 2 ms before it along half a cosine (`LANE_SLEW_S`), so the new value is
+  there at the jump's frame without a click.
+- **The master stage** uses the engine's true-peak limiter (`engine::limiter`: 8x detection, a
+  look-ahead, a 20 ms hold, then the release) and BS.1770 loudness code. `editor/core`
+  re-exports both for the player. The default ceiling is −1 dBTP.
 - **Delay compensation.** Each node's input delay is the largest latency among its inputs. Each
   shorter path is delayed to match. Clips and automation are read early by the latency in front
   of them, so every path lines up on the timeline. The whole graph's latency is reported, and
@@ -50,7 +60,10 @@ the audio thread, then sends it to the audio thread.
 The transport has play, stop, seek and loop. The tempo map (`TempoMap`) has tempo changes and
 time-signature changes, and converts between frames, beats and bars. The metronome clicks on
 every beat of the time signature, with a louder click on the first beat of each bar. Jumps,
-loop wraps and stops crossfade over 5 ms.
+loop wraps and stops crossfade over 5 ms. A play from stopped while something still sounds (a
+tail, a held note) fades the output out over 5 ms first and starts on the frame after the fade,
+240 frames after the call at 48 kHz. A play out of silence starts at once. Audio clips already
+under way at the start frame fade in over 5 ms.
 
 ### Expression events
 
@@ -95,8 +108,14 @@ once.
   state. Delay tails ring on, and nothing crossfades.
 - A slot with a new device under an old id crossfades from the old device to the new one over
   5 ms.
+- An insert that is new, or whose bypass went off, fades in from the dry signal over 5 ms. An
+  insert that is bypassed or removed fades out to the dry signal over 5 ms. The engine keeps a
+  removed insert for that fade (`NodeSpec::leaving`), then lets it go.
 - When a node's clips change, the old clips crossfade to the new clips. Held notes get note-off
   events, and the new notes are chased.
+- When a volume, pan, send, polarity or stereo separation lane is added, edited or removed, the
+  gain crossfades from the old one to the new one over 5 ms. A device parameter's edited lane
+  crossfades its values. A new send comes in from silence.
 - A removed node fades out over 5 ms.
 - If a newer graph arrives while one is waiting to switch in, the newer one replaces it.
 - The engine sends old graphs and devices back to the control thread to be freed there.
@@ -106,7 +125,10 @@ once.
   device. Delay compensation follows at the switch. `Shared::live_latency` is the playing
   graph's latency.
 - Faders, sends, master gain and device parameters can also change without a new graph.
-  Use `set_fader`, `set_send`, `set_master_gain` and `set_param`. Each change is smoothed.
+  Use `set_fader`, `set_send`, `set_master_gain` and `set_param`. Each change is smoothed. A
+  fader, pan, send level or master gain glides in a straight line to each new value over twice
+  the time since the value last changed, and never under 30 ms (`smooth::Glide`). Levels glide
+  in dB, down to -72 dB and then to the target. Mute ramps over 5 ms.
 
 ### Offline render
 
@@ -249,7 +271,8 @@ The song model (`editor/model`) turns the song into a `GraphSpec`:
   while the clip doesn't change. Pass the same `Arc<AudioData>` for an unchanged clip. Clips
   compare by pointer, so an unchanged `Arc` means no crossfade.
 - **Samples** must be at the engine's sample rate. Use `AudioData::read_wav` and then
-  `resample_to`.
+  `resample_to` (a Kaiser-windowed sinc, beta 12, 64 zero crossings each side: over 100 dB down
+  from the lower Nyquist, flat to 0.88 of it).
 - **Solo** maps to `mute` on the other tracks.
 - **Live edits.** Send fader, send, master gain and parameter moves with the `set_*` calls,
   not a new graph.
