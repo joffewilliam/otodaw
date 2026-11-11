@@ -10,6 +10,7 @@ pub mod expr;
 pub mod fft;
 pub mod drums;
 pub mod filter;
+pub mod generated;
 pub mod lfo;
 pub mod params;
 pub mod sample;
