@@ -98,6 +98,7 @@ An unknown key anywhere is an error that names the key.
 | `[envelope]` | no | See "Envelope". | |
 | `[[zones]]` | yes | One or more, see "Zones". | |
 | `[key_names]` | no | Kits only, see "Kits". | |
+| `[sound]` | no | What it sounds like, see "What it sounds like". | Measured by the app |
 
 MIDI keys are whole numbers from 0 to 127; 60 is C4, 21 is A0.
 
@@ -201,6 +202,9 @@ choke = 1
 - `[key_names]` names keys: `<MIDI key> = "<name>"`. Lists show them (`keys C2 Kick, D2 Snare`),
   so the song agent knows which key is which drum. Use the General MIDI drum keys (36 kick,
   38 snare, 42 closed hi-hat, 46 open hi-hat, 49 crash, 51 ride) so MIDI files play right.
+- `instruments <words>` finds a kit by the words of its key names too, and the row then says
+  which key: `instruments cowbell` gives `track set <track> instrument="Drum kit"   (Cowbell is
+  key G#3)`.
 - A hit's level follows its velocity a little less than a held note's: Velocity sensitivity
   starts at 0.8 for a kit and at 1 for a pitched instrument.
 
@@ -261,11 +265,62 @@ An instrument can hold more audio than fits in memory at once, so not all of it 
 
 ## What it sounds like
 
-`instruments <words>` shows each instrument with a measured description (`dark, sustains, attack
-1 ms, plays notes 21-108`). The app plays test notes on the instrument in its own process and
-keeps the result in `%LOCALAPPDATA%\music-editor\instrument-sounds.json` (the environment
-variable `MUSIC_INSTRUMENT_SOUNDS` names another file). A result is measured again when the
-definition or one of its audio files changes.
+`instruments <words>` shows each instrument with a measured description (`warm, sustains, attack
+72 ms, plays A#1-F4`), and compares describing words (`dark`, `plucked`, `slow attack`) with it.
+
+The description comes from the `[sound]` table of the definition when it has one. Nothing is
+played then, so the search is fast and every program shows the same, also one that can't play
+audio (`daw-rs` with the Python engine).
+
+```toml
+[sound]
+tone = "warm"
+attack_ms = 72
+sustains = true
+decay_ms = 0
+mean_hz = 744.9
+noise = 0.0
+low = 34
+high = 65
+pitch = "follows"
+off_semis = 0
+off_cents = 0.0
+```
+
+| Key | Needed | Value |
+| --- | --- | --- |
+| `tone` | yes | `"dark"`, `"warm"` or `"bright"`. |
+| `attack_ms` | yes | Milliseconds a note takes to reach its level, a whole number. |
+| `sustains` | yes | `true`: a held note keeps playing. `false`: it fades. |
+| `low`, `high` | yes | The lowest and highest MIDI key that sounded. The row shows them as note names. |
+| `decay_ms` | no | Milliseconds a held note takes to fall to a tenth of its peak; 0 when it holds. |
+| `mean_hz` | no | The mean frequency of the test note; higher is brighter. |
+| `noise` | no | 0 (a pure tone) to 1 (noise). |
+| `pitch` | no | `"follows"` (one pitch that moves with the key), `"fixed"`, `"many"` or `"none"`. |
+| `off_semis`, `off_cents` | no | For `"follows"`: how far the sound is from the key played. |
+
+The values are what the app's sound test measures: the tone, attack and fade of the middle key of
+a pitched instrument (the lowest key of a kit), and the pitch over the whole range.
+`build_instruments.py` writes the table (see "Building the recorded instruments"). It is not
+measured again when the audio changes: run `python tools/music/build_instruments.py
+--measure-only`.
+
+For a definition without the table, a program that plays audio (`daw-rs-rust`, the editor) plays
+the test notes in its own process and keeps the result in
+`%LOCALAPPDATA%\music-editor\instrument-sounds.json` (the environment variable
+`MUSIC_INSTRUMENT_SOUNDS` names another file). That result is measured again when the definition
+or one of its audio files changes. `daw-rs` with the Python engine shows no description for it.
+
+## Notes without an octave
+
+`clip <track> <bars> notes "1 5"` and `pattern notes <name> <track> "1 5"` without `octave=` get
+the octave in the middle of a pitched instrument file's range: the octave from the key's first
+degree up whose middle is nearest the middle of `range` (of two equally near, the lower). A
+trombone that plays A#1-F4 gets octave 3 in C major and octave 2 in G major. It depends on the
+instrument and the key alone, so every clip of a track gets the same octave. A note written with
+`octave=`, or moved outside the range with `'` and `,`, is where it was put, and is silent when
+no zone holds its key. Kits, the synth, the drum sampler, the sampler and plugins keep octave 1.
+Code: `named::default_octave`.
 
 ## Names, and generated instruments
 
@@ -315,6 +370,7 @@ It needs:
 | `--force` | Builds again an instrument whose recipe hasn't changed. |
 | `--no-check` | Skips the checks. |
 | `--check-only` | Runs the checks on what is built. |
+| `--measure-only` | Plays the app's sound test on what is built and writes each `[sound]` table. Builds and changes no audio. With ids: only those. |
 | `--demos <folder>` | Renders `<id>_phrase.wav` for each instrument, and `demo_list.json` when every instrument is built. |
 | `--copy-to <folder>` | Copies the built instruments to another `instruments/` folder. |
 | `--jobs <n>` | Instruments built at once. |
@@ -338,6 +394,10 @@ What the converter does to each recording:
    their difference.
 6. Writes FLAC: mono when the two channels are the same within -35 dB, 16-bit with dither unless
    the recording's range from peak to noise floor is above 90 dB.
+
+After a build, the tool plays the app's sound test on each new instrument and writes what it
+measured into the definition's `[sound]` table ("What it sounds like"). `--no-check` skips this
+too, since it needs `cargo`.
 
 A loop comes only from the source: `loop_start` and `loop_end` of its SFZ file, or the loop in the
 WAV file. The instrument's `gain_db` puts the loudest 400 ms of a middle note at velocity 80 at
@@ -408,10 +468,10 @@ the built instruments in `instruments/` and passes with a printed line when ther
 | Command | Covers |
 | --- | --- |
 | `cargo test -p music-model --lib -- instfile named` | The definition's checks, which zone a note plays, names. |
-| `cargo test -p music-model --test named_instruments` | Loading by name, the errors, the values, save and reload, a kit's keys, a missing instrument, the search rows, `sample`. |
+| `cargo test -p music-model --test named_instruments` | Loading by name, the errors and their usage line, the values, save and reload, a kit's keys, a missing instrument, the search rows (order, a kit found by a key's name, the sound from `[sound]`), the octave of notes without one, `sample`. |
 | `cargo test -p music-library --lib -- find_leaves` | `find` leaves the catalogue's instruments out. |
 | `cargo test -p music-instruments --test instrument` | The player: late zones, one-shots, choke groups, round robin, the parameters. |
 | `cargo test -p music-instruments --features rt-check --test rt_alloc` | No allocation on the audio thread. |
 | `cargo test -p music-songrender --test instrument_files` | Offline render: pitch, level, layers, loops, the same output twice, kits, a missing file, the measured description. |
 | `cargo test -p music-editor-core --test live_instrument_file` | Live play before and after the zones are read, against the offline render. |
-| `cargo test -p music-songrender --test recorded_instruments` | Every built instrument: it loads, every key in its range sounds, each key is within 10 cents, nothing clips at full velocity, a louder layer is louder and brighter, every kit key has a name. `RECORDED_INSTRUMENTS` names another folder, `RECORDED_INSTRUMENTS_ONLY` a list of ids. `build_instruments.py` runs it and writes `reports/instruments/table.md`. |
+| `cargo test -p music-songrender --test recorded_instruments` | Every built instrument: it loads, every key in its range sounds, each key is within 10 cents, nothing clips at full velocity, a louder layer is louder and brighter, every kit key has a name, the definition has a `[sound]` table. `RECORDED_INSTRUMENTS` names another folder, `RECORDED_INSTRUMENTS_ONLY` a list of ids. `build_instruments.py` runs it and writes `reports/instruments/table.md`. |
