@@ -7,7 +7,9 @@
 //! - no note at full velocity clips;
 //! - where an instrument has dynamics, the loud layer is louder on every key and, averaged over
 //!   the keys, brighter than the soft one (a kit's brightness is reported, not required);
-//! - a kit names every key it plays, and the drum kit has the General MIDI keys 35 to 81.
+//! - a kit names every key it plays, and the drum kit has the General MIDI keys 35 to 81;
+//! - the definition says what the instrument sounds like (`[sound]`), so a search shows it
+//!   without playing anything.
 //!
 //! The audio is not in the repository: with no built instrument the tests say so and pass.
 //!
@@ -20,6 +22,9 @@
 //! - `RECORDED_INSTRUMENTS_PHRASES` and `RECORDED_INSTRUMENTS_DEMOS`: a JSON file of phrases
 //!   (`[{id, file, notes: [[start s, length s, key, velocity 1-127]]}]`) and the folder their
 //!   renders go to, 48 kHz 16-bit stereo WAV.
+//! - `RECORDED_INSTRUMENTS_SOUNDS`: a JSON file. With it, `sounds_are_measured` plays the sound
+//!   test's notes on each instrument and writes what it measured (`{<id>: {tone, attack_ms, ...}}`,
+//!   the keys of `[sound]`); build_instruments.py writes them into the definitions.
 
 use engine::{Device, Event, ProcessCtx, Transport};
 use music_model::instfile::{key_name, Def, Kind, Library};
@@ -428,7 +433,56 @@ fn check(def: &Arc<Def>) -> Row {
             }
         }
     }
+    if def.sound.is_none() {
+        problems.push("the definition has no [sound] table (python tools/music/build_instruments.py --measure-only writes it)".into());
+    }
     Row { id: def.id.clone(), loads, keys_text, pitch_text, peak_text, dynamics_text, problems }
+}
+
+/// What `[sound]` holds for `def`, measured now. None when no test note sounded.
+fn measured(def: &Arc<Def>) -> Option<serde_json::Value> {
+    let f = songrender::instfile::measure(def).unwrap_or_else(|e| panic!("{}: {e}", def.id));
+    if !f.sounds {
+        return None;
+    }
+    let round = |x: f64, to: f64| (x * to).round() / to;
+    let mut v = serde_json::json!({ "tone": f.tone, "attack_ms": f.attack_ms, "sustains": f.sustains, "decay_ms": f.decay_ms, "mean_hz": round(f.mean_hz, 10.0), "noise": round(f.noise, 1000.0), "low": f.low, "high": f.high });
+    if !f.pitch.is_empty() {
+        v["pitch"] = f.pitch.clone().into();
+        v["off_semis"] = f.off_semis.into();
+        v["off_cents"] = round(f.off_cents, 10.0).into();
+    }
+    Some(v)
+}
+
+#[test]
+fn sounds_are_measured() {
+    let Some(file) = std::env::var_os("RECORDED_INSTRUMENTS_SOUNDS") else { return };
+    let Some(lib) = built() else { return };
+    let only = only();
+    let defs: Vec<&Arc<Def>> = lib.defs.iter().filter(|d| only.as_ref().is_none_or(|o| o.contains(&d.id))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(serde_json::Map::new());
+    let silent = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(2).clamp(1, 8);
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(def) = defs.get(i) else { break };
+                match measured(def) {
+                    Some(v) => {
+                        println!("{}: {v}", def.id);
+                        done.lock().unwrap().insert(def.id.clone(), v);
+                    }
+                    None => silent.lock().unwrap().push(def.id.clone()),
+                }
+            });
+        }
+    });
+    std::fs::write(file, serde_json::to_string_pretty(&serde_json::Value::Object(done.into_inner().unwrap())).unwrap()).unwrap();
+    let silent = silent.into_inner().unwrap();
+    assert!(silent.is_empty(), "no test note sounded on: {}", silent.join(", "));
 }
 
 #[test]

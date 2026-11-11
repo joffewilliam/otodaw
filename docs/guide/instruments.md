@@ -41,9 +41,15 @@ loads it. Replace `<track>` with the track's name:
 - Otherwise use a plugin or sampled instrument when one fits.
 - Use the synth, drum sampler or sampler (the **Built-in** list) only when nothing else fits, and
   say why in `done`.
-- An **Instruments** row says what it plays (`plays notes 21-108`); a drum kit's row names its
-  keys (`keys C2 Kick, D2 Snare`). Write notes on those keys: a note outside them is silent, and
-  the render says which.
+- An **Instruments** row says how it sounds and what it plays (`warm, sustains, attack 72 ms,
+  plays A#1-F4`); a drum kit's row names its keys (`keys C2 Kick, D2 Snare`). Write notes on
+  those keys: a note outside them is silent, and the render says which.
+- For one drum or percussion sound, search for it by name (`instruments cowbell`). The row says
+  which key of which kit plays it: `track set <track> instrument="Drum kit"   (Cowbell is key
+  G#3)`.
+- Notes written without `octave=` on an **Instruments** instrument start in the middle octave of
+  its range, the same one for every clip of the track; the reply says which (`octave 3`). `'`
+  and `,` move from there. With `octave=`, the notes are where you put them.
 - For a new lead or signature sound, compare a few suitable candidates with different attacks,
   sustain or textures. Refine the query or inspect a plugin's presets if the results miss the
   intended sound; a generic pad match for an organ request is not enough. Choose a strong default

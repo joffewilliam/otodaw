@@ -389,8 +389,12 @@ fn read_sounds() -> serde_json::Map<String, serde_json::Value> {
     std::fs::read_to_string(sounds_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// The kept measurement of `def`, if its files are as they were when it was made.
+/// What `def` is known to sound like without playing it: the measurement in its file
+/// (`[sound]`), else the kept one, if its files are as they were when it was made.
 pub fn kept_sound(def: &Def) -> Option<SoundFacts> {
+    if def.sound.is_some() {
+        return def.sound.clone();
+    }
     let all = read_sounds();
     let v = all.get(&def.id)?;
     if v["test"].as_u64() != Some(TEST) || v["key"].as_str() != Some(sound_key(def).as_str()) {
@@ -494,7 +498,8 @@ pub fn forget_sound(id: &str) -> bool {
     std::fs::write(sounds_file(), serde_json::to_string_pretty(&serde_json::Value::Object(all)).unwrap_or_default()).is_ok()
 }
 
-/// What `def` sounds like: the kept measurement, or a new one that is then kept.
+/// What `def` sounds like: the measurement in its file, the kept one, or a new one that is then
+/// kept.
 pub fn sound(def: &Arc<Def>) -> Result<SoundFacts, String> {
     if let Some(f) = kept_sound(def) {
         return Ok(f);

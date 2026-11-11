@@ -1177,6 +1177,45 @@ def cargo_test(env_extra, only):
     return subprocess.run(cmd, cwd=REPO / "editor", env=env).returncode
 
 
+SOUND_KEYS = ("tone", "attack_ms", "sustains", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents")
+SOUND_TABLE = re.compile(r"\n\[sound\]\n(?:[^\[\n][^\n]*\n)*")
+
+
+def sound_table(m):
+    """The [sound] table of a definition: what the app's sound test measured."""
+    def value(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        return toml_text(v) if isinstance(v, str) else repr(v)
+    return "[sound]\n" + "".join(f"{k} = {value(m[k])}\n" for k in SOUND_KEYS if k in m)
+
+
+def with_sound(text, m):
+    """A definition's text with this [sound] table before its zones, in place of the one it has."""
+    text = SOUND_TABLE.sub("\n", text, count=1)
+    at = text.index("\n[[zones]]")
+    return text[:at].rstrip("\n") + "\n\n" + sound_table(m) + text[at:]
+
+
+def measure_sounds(out, ids):
+    """Play the app's sound test on the built instruments `ids` (all when empty) and write what
+    it measured into each instrument.toml. No audio is built or changed."""
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    report = REPORTS / "sounds.json"
+    if report.exists():
+        report.unlink()
+    env = {"RECORDED_INSTRUMENTS": str(out), "RECORDED_INSTRUMENTS_SOUNDS": str(report)}
+    if ids:
+        env["RECORDED_INSTRUMENTS_ONLY"] = ",".join(ids)
+    code = cargo_test(env, "sounds_are_measured")
+    sounds = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+    for iid, m in sorted(sounds.items()):
+        f = out / iid / "instrument.toml"
+        f.write_text(with_sound(f.read_text(encoding="utf-8"), m), encoding="utf-8", newline="\n")
+        print(f"{iid}: {m['tone']}, {'sustains' if m['sustains'] else 'fades'}, attack {m['attack_ms']} ms, plays {key_name(m['low'])}-{key_name(m['high'])}", flush=True)
+    return code
+
+
 def run_checks(out, ids):
     REPORTS.mkdir(parents=True, exist_ok=True)
     report = REPORTS / "check.json"
@@ -1207,6 +1246,7 @@ def main():
     ap.add_argument("--force", action="store_true", help="build again even when the recipe is unchanged")
     ap.add_argument("--no-check", action="store_true")
     ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--measure-only", action="store_true", help="measure what the built instruments sound like and write it into their definitions; builds and checks nothing")
     ap.add_argument("--demos", type=Path, help="render <id>_phrase.wav of every built instrument and demo_list.json into this folder")
     ap.add_argument("--copy-to", type=Path, help="copy the built instrument folders into this folder")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) // 2))
@@ -1218,6 +1258,8 @@ def main():
             raise SystemExit(f"no recipe for {', '.join(miss)} in {RECIPES}")
         recipes = [r for r in recipes if r.stem in a.ids]
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.measure_only:
+        sys.exit(measure_sounds(a.out, a.ids))
     built = []
     if not a.check_only:
         tools = tools_folder()
@@ -1253,6 +1295,10 @@ def main():
     code = 1 if failed or total > BUDGET_BYTES else 0
     checks = []
     if not a.no_check:
+        # what each new instrument sounds like goes into its definition; the checks ask for it
+        unmeasured = [b["id"] for b in built if b.get("ok") and "\n[sound]\n" not in (a.out / b["id"] / "instrument.toml").read_text(encoding="utf-8")]
+        if unmeasured and not a.check_only:
+            code = measure_sounds(a.out, unmeasured) or code
         ccode, checks = run_checks(a.out, a.ids)
         code = code or ccode
     text = table(built, checks) + f"\n\nTotal: {total / 1e6:.1f} MB\n"

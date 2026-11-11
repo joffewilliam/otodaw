@@ -150,6 +150,33 @@ impl List {
     }
 }
 
+/// Lowest and highest base octave of a note clip.
+const OCTAVES: (i64, i64) = (-1, 8);
+
+/// The base octave of notes written without one on an instrument that plays the keys `range`,
+/// in `key`: the octave (the key's first degree and the eleven semitones above it) whose middle
+/// is nearest the middle of the range; of two equally near, the lower. It depends on the
+/// instrument and the key alone, so degree 1 is the same pitch in every clip of a track.
+pub fn octave_in_range(range: (u8, u8), key: &str) -> Option<i64> {
+    let key = crate::roll::Key::parse(key).ok()?;
+    let first = crate::roll::Pitch { degree: 1, alter: 0, octave: 0, explicit: false };
+    // twice the distance between the two middles, to stay in whole numbers
+    (OCTAVES.0..=OCTAVES.1).min_by_key(|o| (2 * key.midi(&first, *o) + 11 - range.0 as i64 - range.1 as i64).abs())
+}
+
+/// The base octave a new note clip or pattern part gets on a track that plays plugin `plugin_id`
+/// when the command gives none. A pitched instrument file: `octave_in_range` of its range. None
+/// for everything else (the synth, the drums, the sampler, a kit, a plugin, an instrument that
+/// isn't installed): those keep octave 1.
+pub fn default_octave(settings: &Settings, plugin_id: &str, key: &str) -> Option<i64> {
+    let lib = instfile::library_in(settings);
+    let def = lib.of_plugin(plugin_id)?;
+    if def.kind != Kind::Pitched {
+        return None;
+    }
+    octave_in_range(def.range, key)
+}
+
 /// The named instruments a session with these settings has.
 pub fn list_in(settings: &Settings) -> List {
     List::new(&instfile::library_in(settings).defs, generated())
@@ -191,6 +218,22 @@ mod tests {
         assert_eq!(l.find("grand pino").unwrap_err(), "no instrument 'grand pino'; close: \"Electric piano\", \"Grand organ\", \"Grand piano\"");
         assert_eq!(l.find("zither").unwrap_err(), "no instrument 'zither'; instruments <words> lists the ones that fit");
         assert!(l.find("").is_err());
+    }
+
+    #[test]
+    fn notes_without_an_octave_get_the_octave_in_the_middle_of_the_range() {
+        // the trombone, A#1-F4: C3 to B3 is its middle octave in C, G2 to F#3 in G
+        assert_eq!(octave_in_range((34, 65), "C major"), Some(3));
+        assert_eq!(octave_in_range((34, 65), "G major"), Some(2));
+        assert_eq!(octave_in_range((34, 65), "A minor"), Some(2));
+        // a grand piano, a piccolo, a tuba, one key
+        assert_eq!(octave_in_range((21, 108), "C major"), Some(4));
+        assert_eq!(octave_in_range((74, 105), "C major"), Some(6));
+        assert_eq!(octave_in_range((26, 58), "C major"), Some(2));
+        assert_eq!(octave_in_range((60, 60), "C major"), Some(4));
+        // equally near two octaves: the lower
+        assert_eq!(octave_in_range((50, 69), "C major"), Some(3));
+        assert_eq!(octave_in_range((34, 65), "no key"), None);
     }
 
     #[test]
