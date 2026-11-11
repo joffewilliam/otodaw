@@ -158,6 +158,40 @@ fn sampler_never_allocates() {
     }
 }
 
+/// The player of an instrument file: velocity layers, round robin, one-shots, a choke group, and
+/// zones whose audio arrives while it plays. Notes on zones without audio, and the same notes
+/// once the audio is there, stay off the heap.
+#[test]
+fn instrument_file_player_never_allocates() {
+    let _turn = serial();
+    let laters: Vec<std::sync::Arc<instruments::Later>> = (0..8).map(|_| std::sync::Arc::new(instruments::Later::new())).collect();
+    let mut zones = vec![];
+    for (i, l) in laters.iter().enumerate() {
+        let lo = 36 + (i as u8 / 2) * 12;
+        let mut z = instruments::Zone::later(l.clone(), lo as f32 + 6.0).keys(lo, lo + 11).rr(i as u32 % 2 + 1);
+        z.one_shot = i >= 6;
+        z.choke = if i >= 6 { 1 } else { 0 };
+        if i < 2 {
+            z.loop_frames = Some((4800, 24000));
+        }
+        zones.push(z);
+    }
+    let mut s = instruments::Sampler::instrument();
+    s.set_zones(zones);
+    // half the zones have their audio; notes on the others are silent and ask for it
+    for l in laters.iter().step_by(2) {
+        l.set(saw_sample(48000.0, 110.0, 1.0));
+    }
+    let n = drive(&mut s, 96000.0, &[3, 0]);
+    assert!(n <= SLACK, "instrument file player touched the heap {n} times with zones still loading");
+    assert!(laters.iter().skip(1).step_by(2).all(|l| l.wanted()), "the notes asked for the missing zones");
+    for l in laters.iter().skip(1).step_by(2) {
+        l.set(saw_sample(44100.0, 220.0, 0.5));
+    }
+    let n = drive(&mut s, 96000.0, &[3, 0]);
+    assert!(n <= SLACK, "instrument file player touched the heap {n} times");
+}
+
 #[test]
 fn the_counter_sees_an_allocation_in_audio_code() {
     let _turn = serial();
