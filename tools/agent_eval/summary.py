@@ -97,6 +97,39 @@ def verb(line: str) -> str:
 
 
 FAIL = re.compile(r"line (\d+) failed: (.*)\n\s*error: (.*)")
+# the reply of a run batch that changed the sound ends with the check of the bars it changed
+AUTO_CHECK = re.compile(r"^measured bars ", re.M)
+
+
+def guide_topics(calls: list, commands: list) -> list:
+    """The guide topics read, in order: guide tool calls and `guide <topic>` lines run in batches."""
+    out = []
+    lines = collections.defaultdict(list)
+    for c in commands:
+        if c["ran"] and verb(c["line"]) == "guide":
+            lines[c["call"]].append(c["line"])
+    for c in calls:
+        if c["tool"] == PREFIX + "guide":
+            out.append(c["input"].get("topic") or "index")
+        for l in lines.get(c["n"], []):
+            words = l.split()
+            out.append(words[1] if len(words) > 1 else "index")
+    return out
+
+
+def uses(calls: list, commands: list, name: str) -> dict:
+    """How often `name` was used: as lines in run batches and as its own tool."""
+    in_run = len([c for c in commands if c["ran"] and verb(c["line"]) == name])
+    tool = len([c for c in calls if c["tool"] == PREFIX + name])
+    return {"total": in_run + tool, "in_run": in_run, "tool": tool}
+
+
+def auto_checks(calls: list) -> dict:
+    """The run replies that end with the automatic check of the changed bars, and how many of
+    those found problems."""
+    replies = [c for c in calls if c["tool"] == RUN_TOOL and AUTO_CHECK.search(c["result"] or "")]
+    with_problems = [c for c in replies if re.search(r"^measured bars .*: \d+ problems?", c["result"] or "", re.M)]
+    return {"replies": len(replies), "with_problems": len(with_problems)}
 
 
 def run_calls(calls: list) -> dict:
@@ -330,8 +363,7 @@ def summarize(out) -> dict:
     calls = tr["calls"]
     rc = run_calls(calls)
     tools = collections.Counter(c["tool"].replace(PREFIX, "") for c in calls)
-    guide_calls = [c for c in calls if c["tool"] == PREFIX + "guide"]
-    guide_topics = [(c["input"].get("topic") or "index") for c in guide_calls]
+    topics = guide_topics(calls, rc["commands"])
     other = [{"call": c["n"], "tool": c["tool"], "input": json.dumps(c["input"])[:300], "failed": c["failed"]}
              for c in calls if not c["tool"].startswith(PREFIX)]
     levels_calls = [{"call": c["n"], "input": c["input"], "failed": c["failed"]} for c in calls if c["tool"] == PREFIX + "levels"]
@@ -368,7 +400,7 @@ def summarize(out) -> dict:
         "model_usage": res.get("modelUsage"),
         "tool_calls": dict(tools.most_common()),
         "tool_result_chars": dict(chars.most_common()),
-        "guide_topics_read": guide_topics,
+        "guide_topics_read": topics,
         "other_tool_calls": other,
         "levels_calls": levels_calls,
         "run_calls": rc["run_calls"],
@@ -382,6 +414,9 @@ def summarize(out) -> dict:
         "searches": rc["searches"],
         "instrument_choices": instrument_choices(calls),
         "measure_commands": len([c for c in rc["commands"] if c["ran"] and c["line"].startswith("measure")]),
+        "measure_uses": uses(calls, rc["commands"], "measure"),
+        "levels_uses": uses(calls, rc["commands"], "levels"),
+        "auto_measure_replies": auto_checks(calls),
         "render_commands": len([c for c in rc["commands"] if c["ran"] and c["line"].startswith("render")]),
         "repeats_commands": len([c for c in rc["commands"] if c["ran"] and c["line"].startswith("repeats")]),
         "done_commands": [c["line"][:500] for c in done],
@@ -403,7 +438,9 @@ def row(s: dict) -> str:
     k = s.get("instrument_kinds", {})
     kinds = " ".join(f"{v} {n}" for n, v in k.items())
     return (f"{s['run']}: {s.get('wall_s')} s, ${s.get('cost_usd')}, {s.get('run_calls')} run calls ({s.get('failed_calls')} failed), "
-            f"{s.get('commands')} commands, guide {s.get('guide_topics_read')}, {s.get('bars')} bars at {s.get('bpm')} BPM ({s.get('seconds')} s), "
+            f"{s.get('commands')} commands, guide {s.get('guide_topics_read')}, measure {s.get('measure_uses', {}).get('total')}, "
+            f"levels {s.get('levels_uses', {}).get('total')}, auto checks {s.get('auto_measure_replies', {}).get('replies')}, "
+            f"{s.get('bars')} bars at {s.get('bpm')} BPM ({s.get('seconds')} s), "
             f"{len(s.get('sections', []))} sections, {s.get('tracks')} tracks [{kinds}], {s.get('effect_count')} effects, "
             f"{s.get('automation_lane_count')} lanes, repeat share {s.get('bars_exact_repeat_share')}, done {s.get('done_passed')}, "
             f"master {s.get('levels', {}).get('lufs')} LUFS")
