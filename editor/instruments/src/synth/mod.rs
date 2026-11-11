@@ -440,7 +440,8 @@ impl VoiceSlot for Voice {
 }
 
 /// Where a moving phase crosses `x` (or `x` +- 1) between e0 and e1 = e0 + d: frames before the
-/// current frame, or None.
+/// current frame (0..=1), or None. A crossing a hair after the previous frame rounds to 1, which
+/// the ring takes as a jump at the previous frame, after that frame's plain value (see blep.rs).
 #[inline]
 fn cross(e0: f64, e1: f64, d: f64, x: f64) -> Option<f32> {
     if d > 0.0 {
@@ -462,6 +463,9 @@ fn cross(e0: f64, e1: f64, d: f64, x: f64) -> Option<f32> {
 /// Plain value of a classic shape at phase q (0..1); square without its DC.
 #[inline]
 fn classic(shape: u8, pw: f32, q: f64) -> f32 {
+    // the pulse compares the phase as it is, the way `cross` finds its edges: a phase a hair
+    // under the width must not round up onto it
+    let high = q < pw as f64;
     let q = q as f32;
     match shape {
         0 => (q * std::f32::consts::TAU).sin(),
@@ -473,7 +477,7 @@ fn classic(shape: u8, pw: f32, q: f64) -> f32 {
             }
         }
         2 => 2.0 * q - 1.0,
-        _ => (if q < pw { 1.0 } else { -1.0 }) - (2.0 * pw - 1.0),
+        _ => (if high { 1.0 } else { -1.0 }) - (2.0 * pw - 1.0),
     }
 }
 

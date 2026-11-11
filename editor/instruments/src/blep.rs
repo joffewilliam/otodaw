@@ -6,24 +6,38 @@
 //! "BLEP" residual), placed at the jump's exact sub-sample time; corners get the integral of
 //! that (a "BLAMP" residual).
 //!
-//! The band-limited step comes from a Kaiser-windowed sinc, cutoff at Nyquist, 16 zero crossings
-//! each side. That is linear phase, so the residual starts before the jump: the oscillators write
-//! into a short ring and read it `DELAY` frames late. The synth reports that as its latency, so
-//! the engine's delay compensation lines it up.
+//! The band-limited step comes from a Kaiser-windowed sinc, 48 zero crossings each side, with
+//! its cutoff a little under Nyquist (`CUT`), so that it is more than 80 dB down from Nyquist on:
+//! harmonics above Nyquist are removed instead of folding back. It is flat to 0.44 of the sample
+//! rate (-0.7 dB at 20 kHz for 44.1 kHz, flat at 20 kHz for 48 kHz). That is linear phase, so the
+//! residual starts before the jump: the oscillators write into a short ring and read it `DELAY`
+//! frames late. The synth reports that as its latency, so the engine's delay compensation lines
+//! it up.
+//!
+//! The tables are stored as rows: row p holds the residual of a jump p / OVS frames before the
+//! current frame, one value per ring frame it touches. Whether the hard step has happened at a
+//! ring frame depends only on which frame it is, never on a rounded time, so a jump that lands
+//! on a frame (or a hair before one) gets the right value on every frame.
 
 use std::sync::OnceLock;
 
 /// Half width of the residual in frames, and the oscillator delay.
-pub const DELAY: usize = 16;
+pub const DELAY: usize = 48;
 /// Ring length (a power of two above 2 * DELAY + 1).
-pub const RING: usize = 64;
-const OVS: usize = 128;
-const BETA: f64 = 9.5;
+pub const RING: usize = 128;
+/// Frames one residual touches.
+const WIDTH: usize = 2 * DELAY;
+/// Rows per frame of jump time.
+const OVS: usize = 256;
+/// Cutoff of the band-limited step, in cycles per frame.
+const CUT: f64 = 0.468;
+const BETA: f64 = 10.0;
 
 pub struct Tables {
-    /// the band-limited step at tau = -DELAY + i / OVS, i in 0..=2 * DELAY * OVS
+    /// row p (0..=OVS), tap j (0..WIDTH): band-limited step minus hard step at
+    /// tau = j - DELAY + p / OVS frames after the jump
     pub step: Vec<f32>,
-    /// ramp residual
+    /// ramp residual, same layout
     pub ramp: Vec<f32>,
 }
 
@@ -51,7 +65,8 @@ pub fn tables() -> &'static Tables {
         let m = n * sub;
         let i0b = bessel_i0(BETA);
         let h = |tau: f64| -> f64 {
-            let s = if tau.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * tau).sin() / (std::f64::consts::PI * tau) };
+            let x = 2.0 * CUT * std::f64::consts::PI * tau;
+            let s = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
             let t = tau / d;
             if t.abs() >= 1.0 {
                 return 0.0;
@@ -83,24 +98,23 @@ pub fn tables() -> &'static Tables {
             let tau = -d + i as f64 / OVS as f64;
             ramp[i] = a - tau.max(0.0);
         }
-        let step = bl;
-        Tables { step: step.iter().map(|&v| v as f32).collect(), ramp: ramp.iter().map(|&v| v as f32).collect() }
+        // rows: tap j of row p is the fine-grid point j * OVS + p
+        let rows = |f: &dyn Fn(usize, usize) -> f64| -> Vec<f32> {
+            let mut out = Vec::with_capacity((OVS + 1) * WIDTH);
+            for p in 0..=OVS {
+                for j in 0..WIDTH {
+                    out.push(f(j, j * OVS + p) as f32);
+                }
+            }
+            out
+        };
+        // the hard step has happened from tap DELAY on, in every row: in the last row (a jump
+        // one frame ago) tap DELAY - 1 is the frame of the jump itself, whose plain value is
+        // still the one before the jump
+        let step = rows(&|j, i| bl[i] - if j >= DELAY { 1.0 } else { 0.0 });
+        let ramp = rows(&|_, i| ramp[i]);
+        Tables { step, ramp }
     })
-}
-
-/// Look up a residual table at tau (frames from the jump), linear between points.
-#[inline]
-fn look(t: &[f32], tau: f32) -> f32 {
-    let x = (tau + DELAY as f32) * OVS as f32;
-    if x <= 0.0 {
-        return 0.0;
-    }
-    let i = x as usize;
-    if i + 1 >= t.len() {
-        return *t.last().unwrap();
-    }
-    let f = x - i as f32;
-    t[i] + (t[i + 1] - t[i]) * f
 }
 
 /// A stereo ring the oscillators of one voice write into, read `DELAY` frames late.
@@ -126,37 +140,42 @@ impl Ring {
         self.r[self.w] += r;
     }
 
-    /// A jump of `height` that happened `ago` frames before the current frame (0 <= ago < 1),
+    /// A jump of `height` that happened `ago` frames before the current frame (0 <= ago <= 1),
     /// with stereo gains.
     #[inline]
     pub fn step(&mut self, ago: f32, height: f32, gl: f32, gr: f32) {
         let t = &tables().step;
-        self.residual(t, ago, height, gl, gr, true);
+        self.residual(t, ago, height, gl, gr);
     }
 
     /// A slope change of `dslope` (per frame) `ago` frames before the current frame.
     #[inline]
     pub fn ramp(&mut self, ago: f32, dslope: f32, gl: f32, gr: f32) {
         let t = &tables().ramp;
-        self.residual(t, ago, dslope, gl, gr, false);
+        self.residual(t, ago, dslope, gl, gr);
     }
 
     #[inline]
-    fn residual(&mut self, t: &[f32], ago: f32, h: f32, gl: f32, gr: f32, is_step: bool) {
-        // frames m = n - DELAY ..= n + DELAY - 1, tau = m - (n - ago) = (m - n) + ago
+    fn residual(&mut self, t: &[f32], ago: f32, h: f32, gl: f32, gr: f32) {
+        // ring frames n - DELAY ..= n + DELAY - 1 (n the current frame) get taps 0..WIDTH
         let (hl, hr) = (h * gl, h * gr);
-        for j in 0..2 * DELAY {
-            let off = j as isize - DELAY as isize;
-            let tau = off as f32 + ago;
-            let v = if is_step {
-                // band-limited step minus the hard step (1 from the jump on)
-                look(t, tau) - if tau >= 0.0 { 1.0 } else { 0.0 }
-            } else {
-                look(t, tau)
-            };
-            let idx = (self.w as isize + off).rem_euclid(RING as isize) as usize;
-            self.l[idx] += v * hl;
-            self.r[idx] += v * hr;
+        let x = ago.clamp(0.0, 1.0) * OVS as f32;
+        let p = (x as usize).min(OVS - 1);
+        let f = x - p as f32;
+        let r0: &[f32; WIDTH] = t[p * WIDTH..(p + 1) * WIDTH].try_into().unwrap();
+        let r1: &[f32; WIDTH] = t[(p + 1) * WIDTH..(p + 2) * WIDTH].try_into().unwrap();
+        let start = (self.w + RING - DELAY) % RING;
+        // two runs without a wrap inside
+        let first = WIDTH.min(RING - start);
+        for j in 0..first {
+            let v = r0[j] + (r1[j] - r0[j]) * f;
+            self.l[start + j] += v * hl;
+            self.r[start + j] += v * hr;
+        }
+        for j in first..WIDTH {
+            let v = r0[j] + (r1[j] - r0[j]) * f;
+            self.l[j - first] += v * hl;
+            self.r[j - first] += v * hr;
         }
     }
 
@@ -208,10 +227,30 @@ mod tests {
     #[test]
     fn residuals_vanish_at_the_ends() {
         let t = tables();
-        assert!(t.step[0].abs() < 1e-6 && (t.step.last().unwrap() - 1.0).abs() < 1e-6);
-        assert!(t.ramp[0].abs() < 1e-6 && t.ramp.last().unwrap().abs() < 1e-4, "{}", t.ramp.last().unwrap());
-        // the band-limited step crosses half way at the jump
-        let mid = t.step.len() / 2;
-        assert!((t.step[mid] - 0.5).abs() < 1e-3);
+        // first and last tap of every row
+        for p in 0..=OVS {
+            let row = &t.step[p * WIDTH..(p + 1) * WIDTH];
+            assert!(row[0].abs() < 1e-5 && row[WIDTH - 1].abs() < 1e-5, "step row {p}");
+            let row = &t.ramp[p * WIDTH..(p + 1) * WIDTH];
+            assert!(row[0].abs() < 1e-5 && row[WIDTH - 1].abs() < 1e-4, "ramp row {p}");
+        }
+        // the band-limited step crosses half way at the jump: -0.5 once the hard step is off
+        assert!((t.step[DELAY] + 0.5).abs() < 1e-3);
+    }
+
+    /// A jump exactly one frame ago is a jump at the previous frame whose plain value was still
+    /// the one before the jump; a jump at the current frame (ago 0) has its plain value after
+    /// the jump. So the two residuals are the same but for the hard step at that one frame.
+    #[test]
+    fn a_jump_on_a_frame_is_right_from_either_side() {
+        let mut a = Ring::default();
+        a.next();
+        a.step(1.0, 1.0, 1.0, 1.0);
+        let mut b = Ring::default();
+        b.step(0.0, 1.0, 1.0, 1.0);
+        for i in 0..RING {
+            let want = if i == 0 { 1.0 } else { 0.0 };
+            assert!((a.l[i] - b.l[i] - want).abs() < 1e-6, "frame {i}: {} against {}", a.l[i], b.l[i]);
+        }
     }
 }
