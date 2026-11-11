@@ -1,6 +1,7 @@
-//! `fx <track> show <n|effect|instrument> [<words>]`: the controls of a track's instrument or of
-//! an effect in its chain (docs/guide/synth.md, docs/guide/effects.md), with each control's
-//! exact name, its value, its range or choices and the value it started from when that differs.
+//! `fx <track> show <n|effect|instrument> [changed] [<words>]`: the controls of a track's
+//! instrument or of an effect in its chain (docs/guide/synth.md, docs/guide/effects.md), with each
+//! control's exact name, its value, its range or choices and the value it started from when that
+//! differs. `changed` keeps only the controls that differ from the preset or the defaults.
 //! Also what the other commands share with the list: a choice control's names, a switch's on and
 //! off, and the names closest to a wrong one.
 
@@ -143,6 +144,9 @@ struct Row {
     base: String,
     /// A choice list long enough to be written once in a list.
     long_choices: bool,
+    /// The value differs from the one it started from (a hosted plugin with a state: it is set in
+    /// the song).
+    changed: bool,
 }
 
 impl Row {
@@ -198,6 +202,7 @@ fn param_rows(p: &PluginInst, ps: &[PluginParamDesc], builtin: bool) -> Vec<Row>
                 long_choices: cs.is_some() && range.len() > 40,
                 range,
                 base,
+                changed: differs || (start.is_none() && set.is_some()),
             }
         })
         .collect()
@@ -241,6 +246,7 @@ fn effect_rows(eff: &fx::Effect) -> Vec<Row> {
                 long_choices: q.unit == "choice" && range.len() > 40,
                 range,
                 base: if now != start { format!("default {}", if start.is_empty() { "none" } else { &start }) } else { String::new() },
+                changed: now != start,
             }
         })
         .collect()
@@ -342,14 +348,18 @@ fn lines_of(rows: &[Row], fold: bool) -> Vec<String> {
 
 /// `fx <track> show <n|effect|instrument> [<words>]`.
 pub(super) fn fx_show(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<String>> {
-    const USAGE: &str = "fx <track> show <n|effect|instrument> [<words>]";
+    const USAGE: &str = "fx <track> show <n|effect|instrument> [changed] [<words>]";
     if rest.is_empty() {
         return bad(USAGE);
     }
     let song = s.need()?;
     let t = song.track(track)?.clone();
     let which = rest[0].as_str();
-    let words = &rest[1..];
+    let changed_only = rest[1..].iter().any(|w| py::lower(w) == "changed");
+    let words: Vec<String> = rest[1..].iter().filter(|w| py::lower(w) != "changed").cloned().collect();
+    let words = &words[..];
+    // what `changed` compares with
+    let mut from = "the defaults";
     // (what the header calls it, how `set` names it, its rows, lines after the header, whether to fold)
     let (title, target, rows, mut notes, big): (String, String, Vec<Row>, Vec<String>, bool);
     let mut builtin_effect = false;
@@ -383,6 +393,13 @@ pub(super) fn fx_show(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<S
                 _ => {}
             }
             title = format!("{head}: {}", super::plugins::desc_text(&p));
+            from = if !p.preset.is_empty() && builtin {
+                "the preset"
+            } else if !builtin && !p.state.is_empty() {
+                "the plugin's state"
+            } else {
+                "the defaults"
+            };
             target = which.to_string();
             big = ps.len() > 40;
             rows = param_rows(&p, &ps, builtin);
@@ -405,7 +422,21 @@ pub(super) fn fx_show(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<S
             sections.push(r.section.clone());
         }
     }
-    let rows = filter_rows(rows, words);
+    let mut rows = filter_rows(rows, words);
+    if changed_only {
+        rows.retain(|r| r.changed);
+        let has = if words.is_empty() { String::new() } else { format!(" with {}", words.join(" ")) };
+        if rows.is_empty() {
+            return Ok(vec![format!("{title}: no control{has} differs from {from}")]);
+        }
+        let mut out = vec![format!("{title}: {} of {total} controls{has} differ from {from}", rows.len())];
+        if words.is_empty() {
+            out.append(&mut notes);
+        }
+        out.extend(lines_of(&rows, false));
+        out.push(if builtin_effect { format!("set one with: fx {track} set {target} <name>=<value>") } else { format!("set one with: fx {track} set {target} \"<name>\"=<value>") });
+        return Ok(out);
+    }
     if rows.is_empty() {
         return bad(format!(
             "{title}: no control has {}{}",
