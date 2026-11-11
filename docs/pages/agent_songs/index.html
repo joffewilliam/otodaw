@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent songs</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 24px 32px 80px; background: #15171a; color: #e6e6e6; font: 15px/1.4 system-ui, Segoe UI, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 16px; font-weight: 600; }
+  .brief { background: #1e2126; border: 1px solid #2c3037; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .text { font-size: 17px; font-weight: 600; margin-bottom: 10px; }
+  .songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+  .label { font-size: 13px; color: #b9c1cb; margin-bottom: 4px; }
+  audio { width: 100%; height: 36px; }
+  input { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 6px 8px; border-radius: 6px; border: 1px solid #3a3f47; background: #15171a; color: #e6e6e6; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Agent songs</h1>
+<div id="list"></div>
+<script>
+const PICKS = 'agent_songs';
+let picks = {};
+function save() { fetch('/picks/' + PICKS, { method: 'POST', body: JSON.stringify(picks) }); }
+async function load() {
+  try { picks = await (await fetch('/picks/' + PICKS)).json(); } catch (e) { picks = {}; }
+  const data = await (await fetch('audio/songs.json', { cache: 'no-store' })).json();
+  const list = document.getElementById('list');
+  for (const [id, text] of Object.entries(data.briefs)) {
+    const box = document.createElement('div'); box.className = 'brief';
+    const t = document.createElement('div'); t.className = 'text'; t.textContent = text; box.appendChild(t);
+    const songs = document.createElement('div'); songs.className = 'songs';
+    for (const round of data.rounds) for (const [brief, model, file] of round.songs) {
+      if (brief !== id) continue;
+      const key = round.id + '/' + file;
+      const s = document.createElement('div');
+      const l = document.createElement('div'); l.className = 'label'; l.textContent = round.title + ', ' + model;
+      const a = document.createElement('audio'); a.controls = true; a.preload = 'metadata'; a.src = 'audio/' + round.id + '/' + file;
+      a.addEventListener('play', () => document.querySelectorAll('audio').forEach(o => { if (o !== a) o.pause(); }));
+      const n = document.createElement('input'); n.placeholder = 'Note'; n.value = (picks[key] || {}).note || '';
+      n.onchange = () => { picks[key] = { note: n.value }; save(); };
+      s.append(l, a, n); songs.appendChild(s);
+    }
+    box.appendChild(songs); list.appendChild(box);
+  }
+}
+load();
+</script>
+</body>
+</html>

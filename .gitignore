@@ -70,3 +70,4 @@ editor/src-tauri/gen/
 
 # agent eval harness: build output of its headless server
 tools/agent_eval/server/target/
+/docs/pages/agent_songs/audio/
