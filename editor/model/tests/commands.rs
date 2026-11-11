@@ -1629,6 +1629,39 @@ fn pattern() {
     e.fails("pattern kick 1-8 nosuch \"x x x x\"", "no sample");
 }
 
+#[test]
+fn a_one_line_pattern_takes_the_marks_of_a_named_row() {
+    let mut e = T::new("one_line_marks").basic(8);
+    e.run("pattern kick 1 hit \"x@80 xp-40 x@64t7f800q4 x\" gain=-3");
+    let k = e.clips("kick");
+    let got: Vec<_> = k.iter().map(|c| (c.gain_db.v, c.pan.v, c.pitch.v, c.filter_hz.v, c.filter_q.v)).collect();
+    let q = k[0].filter_q.v; // the default resonance, as a clip with no filter writes it
+    let g80 = music_model::pattern::gain_of(80);
+    let g64 = music_model::pattern::gain_of(64);
+    assert_eq!(
+        got,
+        [
+            (((-3.0 + g80) * 100.0).round() / 100.0, 0.0, 0.0, k[0].filter_hz.v, q),
+            (-3.0, -0.4, 0.0, k[0].filter_hz.v, q),
+            (((-3.0 + g64) * 100.0).round() / 100.0, 0.0, 7.0, 800.0, 4.0),
+            (-3.0, 0.0, 0.0, k[0].filter_hz.v, q)
+        ]
+    );
+    // the same marks as a named row's step at the same velocity: the same clip gain
+    e.run("pattern new beat");
+    e.run("pattern row beat kick sample=hit \"x@80 - - - - - - - - - - - - - - -\"");
+    e.run("pattern place beat 5");
+    let placed = e.clips("kick").into_iter().find(|c| c.bars[0] == 5).unwrap();
+    assert_eq!(placed.gain_db.v, g80);
+    // slices and other samples take them after an @
+    e.run("pattern bass_a 1 bass \"0@100 1@50p30 - -\"");
+    let b = e.clips("bass_a");
+    let b1: Vec<_> = b.iter().filter(|c| c.bars[0] == 1).map(|c| (c.sample.as_str(), c.gain_db.v, c.pan.v)).collect();
+    assert_eq!(b1, [("bass.0", music_model::pattern::gain_of(100), 0.0), ("bass.1", music_model::pattern::gain_of(50), 0.3)]);
+    e.fails("pattern kick 1 hit \"x@200 - - -\"", "bad step 'x@200'");
+    e.fails("pattern kick 1 hit \"xp-140 - - -\"", "pan is -100 to 100");
+}
+
 // ---------------------------------------------------------------- named patterns (the channel rack)
 fn rack(name: &str) -> T {
     let mut e = T::new(name).basic(8);

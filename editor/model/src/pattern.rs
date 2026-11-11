@@ -175,6 +175,13 @@ fn parse_step(tk: &str) -> R<Step> {
     }
     let bad = || format!("bad step '{tk}': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4");
     let rest = tk.strip_prefix('x').ok_or_else(bad)?;
+    hit_marks(rest, tk)
+}
+
+/// The velocity and marks after a hit's word (`@80p-40t7f800q4`, `p-40`, nothing), for a step
+/// token `tk`. No `@` is full velocity.
+pub fn hit_marks(rest: &str, tk: &str) -> R<Step> {
+    let bad = || format!("bad step '{tk}': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4");
     let (vel, marks) = match rest.strip_prefix('@') {
         Some(r) => {
             let n = r.bytes().take_while(|c| c.is_ascii_digit()).count();
