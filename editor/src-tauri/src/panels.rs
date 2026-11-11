@@ -39,14 +39,14 @@ fn title(panel: &str) -> &'static str {
 }
 
 /// MUSIC_EDITOR_WINDOW is set: a test run, which must not take the focus.
-fn test_run() -> Option<(i32, i32)> {
+pub(crate) fn test_run() -> Option<(i32, i32)> {
     let v = std::env::var("MUSIC_EDITOR_WINDOW").ok()?;
     let n: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
     (n.len() >= 2).then(|| (n[0], n[1]))
 }
 
 /// Whether a window at `p` would show on some monitor (a monitor may be gone since it was saved).
-fn on_screen(app: &AppHandle, p: &Place) -> bool {
+pub(crate) fn on_screen(app: &AppHandle, p: &Place) -> bool {
     let monitors = app.available_monitors().unwrap_or_default();
     if monitors.is_empty() {
         return true;

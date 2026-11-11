@@ -39,8 +39,9 @@ function visible(): Layout {
 
 function apply() {
   if (POP) {
-    // a panel's own window: that panel alone, as big as the window
-    g = { leftW: ws.clientWidth, mainH: ws.clientHeight, bottomH: 0, rightW: 0, bottomSizes: [], rightSizes: [], rects: { [POP]: { x: 0, y: 0, w: ws.clientWidth, h: ws.clientHeight } }, dividers: [] };
+    // a panel's own window: that panel alone, as big as the window (a synth window shows no panel)
+    const rects = POP === "synth" ? {} : { [POP]: { x: 0, y: 0, w: ws.clientWidth, h: ws.clientHeight } };
+    g = { leftW: ws.clientWidth, mainH: ws.clientHeight, bottomH: 0, rightW: 0, bottomSizes: [], rightSizes: [], rects, dividers: [] };
   } else {
     g = geometry(visible(), ws.clientWidth, ws.clientHeight);
   }

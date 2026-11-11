@@ -88,6 +88,14 @@ pub fn presets(kind: &str) -> Vec<&'static str> {
     }
 }
 
+/// The synth's factory wavetables for drawing, in the order of the oscillators' table choices:
+/// (name, at most `frames` cycles evenly spaced over the table, each `samples` values in -1..1).
+/// See `instruments::wavetable::Wavetable::drawing`.
+pub fn synth_tables(frames: usize, samples: usize) -> Vec<(&'static str, Vec<Vec<f32>>)> {
+    let tables = instruments::wavetable::factory();
+    instruments::wavetable::FACTORY.iter().zip(tables).map(|(name, t)| (*name, t.drawing(frames, samples))).collect()
+}
+
 /// The preset by name (any case) -> its proper name.
 pub fn preset_name(kind: &str, name: &str) -> Option<&'static str> {
     presets(kind).into_iter().find(|p| p.eq_ignore_ascii_case(name))

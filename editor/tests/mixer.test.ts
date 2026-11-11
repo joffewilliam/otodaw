@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, feeds, freeReturns, freeTargets, insert, keys, effectKeys, posToStereo, stereoText, stereoToPos,
   lufsText, meterPos, moveTarget, panText, parseListen, posToDb, routes, strips, word, type SongFile, type SongTrack,
+  OSC_A, instSlot, oscA, slotAction, slotSpace, wavePath,
 } from "../src/mixer/model.ts";
+import type { Info } from "../src/rack/instrument_model.ts";
 
 const t = (name: string, more: Partial<SongTrack> = {}): SongTrack => ({
   name, kind: "track", group: "", volume_db: 0, pan: 0, mute: false, ...more,
@@ -412,4 +414,100 @@ test("the stored listening level is read back, and anything else is 0 dB", () =>
   assert.equal(parseListen("loud"), 0);
   assert.equal(parseListen("40"), FADER_MAX_DB, "no louder than the top of the fader");
   assert.equal(parseListen("-200"), -120, "silent");
+});
+
+// ------------------------------------------------------------------ the instrument slot
+
+const instSong: SongFile = {
+  plugins: {
+    s1: { name: "Synth", id: "builtin:synth", format: "builtin", preset: "Glass pad", params: [{ id: 2, name: "A table", value: 3 }] },
+    s2: { name: "Synth", id: "builtin:synth", format: "builtin" },
+    d1: { name: "Drum sampler", id: "builtin:drums", format: "builtin", samples: ["kick"] },
+    m1: { name: "Sampler", id: "builtin:sampler", format: "builtin", samples: ["choir"] },
+    m2: { name: "Sampler", id: "builtin:sampler", format: "builtin" },
+    v1: { name: "Surge XT", id: "vst3:ABC", format: "vst3" },
+    v2: { format: "clap" },
+  },
+  tracks: [
+    t("pad", { instrument: "s1" }), t("bass", { instrument: "s2" }), t("beat", { instrument: "d1" }), t("vox", { instrument: "m1" }),
+    t("chop", { instrument: "m2" }), t("keys", { instrument: "v1" }), t("odd", { instrument: "v2" }), t("loop"),
+    t("stack", { layer: [{ track: "pad" }] }), t("bus", { kind: "group" }), t("verb", { kind: "return" }),
+  ],
+};
+
+test("the instrument slot shows the instrument and its preset or sample", () => {
+  assert.deepEqual(instSlot(instSong, "pad"), { kind: "synth", name: "Synth", detail: "Glass pad" });
+  assert.deepEqual(instSlot(instSong, "bass"), { kind: "synth", name: "Synth", detail: "Default" }, "no preset");
+  assert.deepEqual(instSlot(instSong, "beat"), { kind: "drums", name: "Drums", detail: "" });
+  assert.deepEqual(instSlot(instSong, "vox"), { kind: "sampler", name: "Sampler", detail: "choir" });
+  assert.deepEqual(instSlot(instSong, "chop"), { kind: "sampler", name: "Sampler", detail: "" }, "no sample yet");
+  assert.deepEqual(instSlot(instSong, "keys"), { kind: "plugin", name: "Surge XT", detail: "" });
+  assert.deepEqual(instSlot(instSong, "odd"), { kind: "plugin", name: "v2", detail: "" }, "a plugin with no name shows its key");
+});
+
+test("a track that plays samples, a layer track, a group and a return have no slot", () => {
+  assert.equal(instSlot(instSong, "loop"), null);
+  assert.equal(instSlot(instSong, "stack"), null);
+  assert.equal(instSlot(instSong, "nope"), null);
+  assert.equal(instSlot(null, "pad"), null);
+  const list = strips(instSong);
+  const of = (n: string) => list.find((s) => s.name === n)!;
+  assert.equal(of("pad").inst?.detail, "Glass pad");
+  for (const n of ["loop", "stack", "bus", "verb", "Master"]) assert.equal(of(n).inst, null, n);
+});
+
+test("a click on the slot opens the synth window, the plugin window or the instrument panel", () => {
+  const act = (n: string) => slotAction(instSlot(instSong, n)!);
+  assert.equal(act("pad"), "synth window");
+  assert.equal(act("keys"), "plugin window");
+  assert.equal(act("beat"), "instrument panel");
+  assert.equal(act("vox"), "instrument panel");
+});
+
+test("every strip keeps the same room for the slot, so the parts under it line up", () => {
+  assert.equal(slotSpace(strips(instSong)), "wave", "a synth's picture sets the height");
+  assert.equal(slotSpace(strips({ ...instSong, tracks: [t("beat", { instrument: "d1" }), t("loop")] })), "row");
+  assert.equal(slotSpace(strips({ tracks: [t("loop"), t("bus", { kind: "group" })] })), "none", "no strip has an instrument");
+  assert.equal(slotSpace([]), "none");
+});
+
+test("the slot follows the song: a new preset, a new instrument, undo", () => {
+  const withPreset = (preset: string | undefined, instrument = "s1"): SongFile => ({
+    ...instSong, plugins: { ...instSong.plugins, s1: { ...instSong.plugins!.s1, preset } }, tracks: [t("pad", { instrument })],
+  });
+  assert.equal(strips(withPreset("Glass pad"))[0].inst?.detail, "Glass pad");
+  assert.equal(strips(withPreset("Warm bass"))[0].inst?.detail, "Warm bass");
+  assert.equal(strips(withPreset(undefined))[0].inst?.detail, "Default");
+  assert.equal(strips(withPreset("Glass pad", "d1"))[0].inst?.name, "Drums");
+  assert.equal(strips(withPreset("Glass pad", ""))[0].inst, null);
+});
+
+const synthInfo = (presetShape: number): Info => {
+  const names = Object.values(OSC_A);
+  const params = names.map((name, id) => ({ id, name, unit: "", min: 0, max: 1, default: 0.5, steps: 0, group: "Osc A" }));
+  // the preset sets the shape (id 1) and leaves the rest at their defaults
+  const values = params.map((p) => p.default);
+  values[1] = presetShape;
+  return { params, presets: [], values };
+};
+
+test("oscillator A's values: set on the track, else the preset's, else the default", () => {
+  // the song sets id 2 (A table, here) to 3; the preset's shape is 1
+  const o = oscA(instSong, "pad", synthInfo(1));
+  assert.deepEqual(o, { mode: 0.5, shape: 1, table: 3, pos: 0.5, pw: 0.5 });
+  assert.equal(oscA(instSong, "beat", synthInfo(1)), null, "not a synth");
+  assert.equal(oscA(instSong, "pad", { params: [], presets: [], values: [] }), null, "no such parameters");
+});
+
+test("the wave picture draws the cycle twice across the box, +1 at the top", () => {
+  const d = wavePath([0, 1, 0, -1], 120, 30);
+  const pts = d.slice(1).split("L").map((p) => p.split(" ").map(Number));
+  assert.equal(pts.length, 9);
+  assert.deepEqual(pts[0], [0, 15]);
+  assert.deepEqual(pts[1], [15, 3]);
+  assert.deepEqual(pts[3], [45, 27]);
+  assert.deepEqual(pts[8], [120, 15]);
+  assert.equal(wavePath([], 120, 30), "");
+  assert.ok(!wavePath([5, -5], 120, 30).includes("NaN"));
+  assert.deepEqual(wavePath([5, -5], 120, 30, 1).slice(1).split("L").map((p) => Number(p.split(" ")[1])), [3, 27, 3], "values past -1..1 stay in the box");
 });

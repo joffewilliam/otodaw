@@ -24,6 +24,7 @@ mod plugwin;
 mod projects;
 mod recovery;
 mod sound_prep;
+mod synthwin;
 mod undo;
 mod updates;
 mod versions;
@@ -353,7 +354,10 @@ fn main() {
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
         .manage(free_instruments::FreeInstruments::default())
-        .on_window_event(panels::window_event)
+        .on_window_event(|w, e| {
+            panels::window_event(w, e);
+            synthwin::window_event(w, e);
+        })
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
             browser::browser_preview_state, browser::browser_plugins, browser::plugin_block,
@@ -383,6 +387,8 @@ fn main() {
             mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::listen_volume, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             panels::panel_pop, panels::panel_back,
+            synthwin::synth_window, synthwin::synth_window_track, synthwin::synth_window_retrack, synthwin::synth_window_close, synthwin::synth_windows, synthwin::synth_windows_show, synthwin::synth_windows_shown,
+            synthwin::instrument_preview, synthwin::audition_control, synthwin::synth_tables,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key, audition::audio_muted,
             backups::backups_list, backups::backups_open,

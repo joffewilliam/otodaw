@@ -7,6 +7,8 @@ import { showOnTop } from "../popup";
 import { touch, type Touch } from "../mixer/autorec";
 import { learnControl } from "../recording/midi";
 import { fillKnobs, onWindowDone } from "../mixer/knobs";
+import { openSynthWindow } from "../mixer/synthwins";
+import { showError } from "../shell";
 import { sliceEditor } from "./slices";
 import type { SliceSetting } from "./slices_model";
 import {
@@ -247,6 +249,13 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     const head = el("div", "in-head");
     if (cur.kind === "synth") {
       head.append(el("span", "in-label", "Preset"), select(i.presets, cur.preset, "Default", (v) => void run([presetLine(track, v)])));
+      // the synth's own window has every value; the sliders below stay as the short view
+      const full = el("button", "in-kind in-open", "Open synth");
+      full.addEventListener("click", () => {
+        close();
+        openSynthWindow(track).catch((err) => showError(String(err)));
+      });
+      head.append(full);
     } else if (cur.kind === "sampler") {
       head.append(el("span", "in-label", "Sample"), select(names, cur.samples[0] ?? "", "None", (v) => void run([sampleLine(track, v)])));
     }

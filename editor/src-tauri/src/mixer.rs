@@ -2,17 +2,60 @@
 // levels, solo, and the list of effects an insert slot can take.
 use crate::App;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::State;
 
-/// Peaks since the last call, the master's peak after the limiter, and its momentary loudness in
-/// LUFS (null while silent). With the live engine (playback = "rust") every track, group and
+/// What one window hasn't read yet: the highest peaks since its last call.
+struct Unread {
+    levels: Value,
+    asked: Instant,
+}
+
+/// A window that hasn't asked for this long no longer has levels kept for it.
+const UNREAD_KEEP: Duration = Duration::from_secs(2);
+
+static UNREAD: Mutex<Option<HashMap<String, Unread>>> = Mutex::new(None);
+
+/// Add newly read levels to what a window hasn't read yet: the higher peak of each output and of
+/// the master, and the newest set and loudness.
+pub fn merge_levels(kept: &mut Value, new: &Value) {
+    if kept.is_null() {
+        *kept = new.clone();
+        return;
+    }
+    let peak = |a: &Value, b: &Value| json!(a.as_f64().unwrap_or(0.0).max(b.as_f64().unwrap_or(0.0)));
+    // another playing set: its outputs replace the old ones
+    let same = kept["set"] == new["set"];
+    let mut outs = if same { kept["outputs"].as_object().cloned().unwrap_or_default() } else { Default::default() };
+    for (k, v) in new["outputs"].as_object().into_iter().flatten() {
+        let p = outs.get(k).map_or_else(|| v.clone(), |o| peak(o, v));
+        outs.insert(k.clone(), p);
+    }
+    *kept = json!({ "set": new["set"], "outputs": outs, "master": peak(&kept["master"], &new["master"]), "lufs": new["lufs"] });
+}
+
+/// Peaks since this window's last call, the master's peak after the limiter, and its momentary
+/// loudness in LUFS (null while silent). Each window gets every peak: the mixer and a synth window
+/// can both show levels. With the live engine (playback = "rust") every track, group and
 /// return has a peak; with playback = "python" only the outputs the file mixer plays do (a group,
 /// a return, a track outside a group).
 #[tauri::command]
-pub fn levels(app: State<App>) -> Value {
-    match &app.engine {
-        Some(e) => e.levels(),
-        None => json!({ "set": 0, "outputs": {}, "master": 0.0, "lufs": null }),
+pub fn levels(app: State<App>, window: tauri::Window) -> Value {
+    let Some(e) = &app.engine else { return json!({ "set": 0, "outputs": {}, "master": 0.0, "lufs": null }) };
+    let mut all = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
+    let all = all.get_or_insert_with(HashMap::new);
+    let new = e.levels();
+    let now = Instant::now();
+    all.retain(|_, u| now.duration_since(u.asked) < UNREAD_KEEP);
+    for u in all.values_mut() {
+        merge_levels(&mut u.levels, &new);
+    }
+    let mine = all.insert(window.label().to_string(), Unread { levels: Value::Null, asked: now });
+    match mine {
+        Some(mut u) if !u.levels.is_null() => u.levels.take(),
+        _ => new,
     }
 }
 
@@ -205,4 +248,24 @@ pub fn knob_values(song: &music_model::song::Song, track: &str, fx: &str, plugin
         })
         .collect();
     Ok(json!({ "kind": "plugin", "key": key, "name": p.name, "open": crate::plugwin::plugin_windows().contains(&key), "params": ps }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unread_levels_keep_the_highest_peak_of_each_output() {
+        let mut kept = Value::Null;
+        merge_levels(&mut kept, &json!({ "set": 3, "outputs": { "Bass": 0.2, "Lead": 0.9 }, "master": 0.5, "lufs": -20.0 }));
+        merge_levels(&mut kept, &json!({ "set": 3, "outputs": { "Bass": 0.7, "Lead": 0.1, "Pad": 0.3 }, "master": 0.4, "lufs": null }));
+        assert_eq!(kept, json!({ "set": 3, "outputs": { "Bass": 0.7, "Lead": 0.9, "Pad": 0.3 }, "master": 0.5, "lufs": null }));
+    }
+
+    #[test]
+    fn another_playing_set_replaces_the_outputs() {
+        let mut kept = json!({ "set": 3, "outputs": { "Bass": 0.9 }, "master": 0.1, "lufs": null });
+        merge_levels(&mut kept, &json!({ "set": 4, "outputs": { "Lead": 0.2 }, "master": 0.3, "lufs": -14.0 }));
+        assert_eq!(kept, json!({ "set": 4, "outputs": { "Lead": 0.2 }, "master": 0.3, "lufs": -14.0 }));
+    }
 }

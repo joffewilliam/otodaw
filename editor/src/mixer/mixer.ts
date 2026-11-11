@@ -9,11 +9,16 @@ import { showError } from "../shell";
 import { showOnTop } from "../popup";
 import { learnControl } from "../recording/midi";
 import { touch, type Touch } from "./autorec";
-import { onWindowDone, openKnobs } from "./knobs";
+import { onWindowDone, openKnobs, openWindow } from "./knobs";
+import { onSynthWindows, openSynthWindow, synthWindows } from "./synthwins";
+import { openInstrument } from "../rack/instrument";
+import { current, type Info, type InstSong } from "../rack/instrument_model";
+import { loadTables, oscPoints, type Tables } from "../synth/wave";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
   DUCK_VALUES, LISTEN_KEY, Meter, cmd, commitDb, parseListen, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, effectKeys, stereoText, stereoToPos, posToStereo, keys,
-  lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
+  lufsText, meterPos, moveTarget, oscA, panText, posToDb, posToDuck, routes, slotAction, slotSpace, strips, wavePath, type InstSlot, type Sidechain, type SongFile,
+  type Strip,
 } from "./model";
 import "./mixer.css";
 import { C } from "../theme";
@@ -30,6 +35,8 @@ root.append(scroller, masterSlot);
 mountPanel("mixer", root);
 // the playlist's track names solo too: keep the S buttons in step
 onSolo(() => root.querySelectorAll<HTMLElement>("[data-solo]").forEach((b) => b.classList.toggle("on", soloed(b.dataset.solo!))));
+// a synth window opened or closed (here, from the rack or by its own close button): light its slot
+onSynthWindows(() => root.querySelectorAll<HTMLElement>("[data-synth]").forEach((b) => b.classList.toggle("on", synthWindows().includes(b.dataset.synth!))));
 
 let song: SongFile | null = null;
 let songVersion = -1;
@@ -205,8 +212,9 @@ function render() {
   masterText = null;
   scroller.replaceChildren();
   masterSlot.replaceChildren();
+  const space = slotSpace(list);
   for (const s of list) {
-    const el = s.kind === "master" ? masterStrip(s) : strip(s);
+    const el = s.kind === "master" ? masterStrip(s) : strip(s, space);
     (s.kind === "master" ? masterSlot : scroller).append(el);
   }
   keepSolo((n) => list.some((s) => s.name === n && metered(s)));
@@ -215,13 +223,15 @@ function render() {
 /// Whether a strip has a meter and solo: every strip with the live engine, else outputs only.
 const metered = (s: Strip) => !!s.output || everyTrack();
 
-function strip(s: Strip): HTMLElement {
+function strip(s: Strip, space: ReturnType<typeof slotSpace>): HTMLElement {
   const el = div(`mx-strip ${s.kind}${s.depth ? " nested" : ""}${s.mute || s.frozen ? " muted" : ""}`);
   const bar = div("mx-bar");
   bar.style.background = s.color;
   const name = div("mx-name", s.name);
   name.title = s.name;
   el.append(bar, name);
+  // every strip keeps the same room for it, so the parts below line up
+  if (space !== "none") el.append(instPart(s, space));
   const slots = div("mx-slots");
   slots.append(inserts(s), sends(s));
   el.append(slots);
@@ -230,6 +240,101 @@ function strip(s: Strip): HTMLElement {
   if (keyed) el.append(keyed);
   el.append(panner(s), stereo(s), faderRow(s), buttons(s));
   return el;
+}
+
+// ------------------------------------------------------------------ the instrument slot
+
+const SVG = "http://www.w3.org/2000/svg";
+/** The wave picture's drawing box; the picture stretches to the slot. */
+const WAVE_W = 120;
+const WAVE_H = 30;
+/** Values of one cycle of oscillator A in the picture. */
+const WAVE_POINTS = 96;
+
+/** The synth's parameters and preset values, by preset ("" = the defaults). */
+const synthInfo = new Map<string, Info>();
+let tables: Tables | null = null;
+let tablesLoad: Promise<Tables> | null = null;
+
+/** The instrument the track plays: a picture of oscillator A's wave and the preset for the synth,
+ *  a row with the name for the others. Empty room for a strip with no instrument. */
+function instPart(s: Strip, space: "wave" | "row"): HTMLElement {
+  const box = div(`mx-inst-box ${space}`);
+  const inst = s.inst;
+  if (!inst) return box;
+  const slot = div("mx-inst");
+  if (inst.kind === "synth") {
+    slot.dataset.synth = s.name;
+    slot.classList.toggle("on", synthWindows().includes(s.name));
+    slot.append(wavePicture(s));
+  }
+  const row = div("mx-inst-row");
+  const mark = div("mx-inst-mark");
+  mark.style.background = s.color;
+  row.append(mark, div("mx-inst-name", inst.name));
+  if (inst.detail) row.append(div("mx-inst-detail", inst.detail));
+  slot.append(row);
+  slot.title = inst.detail ? `${inst.name}: ${inst.detail}` : inst.name;
+  slot.addEventListener("click", () => void openSlot(slot, s.name, inst));
+  box.append(slot);
+  return box;
+}
+
+async function openSlot(anchor: HTMLElement, track: string, inst: InstSlot) {
+  const a = slotAction(inst);
+  if (a === "synth window") {
+    try {
+      await openSynthWindow(track);
+    } catch (err) {
+      showError(String(err));
+    }
+  } else if (a === "plugin window") {
+    await openWindow(track, "instrument");
+  } else {
+    await openInstrument(anchor, track, edit);
+  }
+}
+
+/** Oscillator A's wave in the track's colour, with the values the track plays now. */
+function wavePicture(s: Strip): HTMLElement {
+  const pic = div("mx-inst-pic");
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${WAVE_W} ${WAVE_H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  const grid = document.createElementNS(SVG, "path");
+  grid.setAttribute("class", "mx-inst-grid");
+  grid.setAttribute("d", `M0 ${WAVE_H / 2}H${WAVE_W}M${WAVE_W / 4} 0V${WAVE_H}M${WAVE_W / 2} 0V${WAVE_H}M${(WAVE_W * 3) / 4} 0V${WAVE_H}`);
+  const wave = document.createElementNS(SVG, "path");
+  wave.setAttribute("class", "mx-inst-wave");
+  wave.style.stroke = s.color;
+  svg.append(grid, wave);
+  pic.append(svg);
+  const at = song;
+  const cur = current(at as InstSong | null, s.name);
+  const preset = "preset" in cur ? cur.preset : "";
+  const draw = () => {
+    const info = synthInfo.get(preset);
+    if (!info || !tables) return;
+    const o = oscA(at, s.name, info);
+    if (o) wave.setAttribute("d", wavePath(oscPoints(o.mode, o.shape, o.table, o.pos, o.pw, tables, WAVE_POINTS), WAVE_W, WAVE_H));
+  };
+  // the values and the wavetables are read once; after that the picture draws with the strip
+  if (synthInfo.has(preset) && tables) draw();
+  else void loadWaveData(preset).then(() => wave.isConnected && draw()).catch(() => {});
+  return pic;
+}
+
+async function loadWaveData(preset: string) {
+  if (!tables) {
+    tablesLoad ??= loadTables();
+    try {
+      tables = await tablesLoad;
+    } catch (err) {
+      tablesLoad = null;
+      throw err;
+    }
+  }
+  if (!synthInfo.has(preset)) synthInfo.set(preset, await invoke<Info>("builtin_instrument", { kind: "synth", preset }));
 }
 
 function inserts(s: Strip): HTMLElement {

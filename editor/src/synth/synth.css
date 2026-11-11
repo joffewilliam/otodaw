@@ -1,0 +1,168 @@
+/* The synth window (src/synth/synth.ts, docs/editor.md "Synth window"). The face is drawn at
+   1180 px wide and scaled to fit the window. Its colours are the instrument's own, from
+   src/synth/skin.ts (--sy-*); the track's colour is --sy-track. */
+
+/* a synth window shows the synth alone (src/popmode.ts) */
+body.synth #workspace { display: none; }
+#synth { position: fixed; inset: 0; z-index: 1; overflow: hidden; background: var(--deep); }
+#synth[hidden] { display: none; }
+
+.sy { position: absolute; left: 0; top: 0; width: 1180px; transform-origin: 0 0; box-sizing: border-box; display: flex; flex-direction: column;
+  padding: 0 38px 14px; border: 1px solid var(--sy-black); border-radius: 8px; overflow: hidden; user-select: none;
+  font: 11px/1.2 "Segoe UI", system-ui, sans-serif; color: var(--sy-ink);
+  background: var(--sy-panel-grain), var(--sy-panel); }
+.sy * { box-sizing: border-box; }
+.sy button { all: unset; box-sizing: border-box; cursor: pointer; }
+
+/* the wooden end cheeks and their brass screws */
+.sy::before, .sy::after { content: ""; position: absolute; top: 0; bottom: 0; width: 38px; z-index: 2;
+  background: var(--sy-wood-grain), var(--sy-wood-rings), var(--sy-wood);
+  box-shadow: inset -2px 0 3px color-mix(in srgb, var(--sy-black) 67%, transparent), inset 2px 0 2px color-mix(in srgb, var(--sy-white) 13%, transparent); }
+.sy::before { left: 0; }
+.sy::after { right: 0; }
+.sy-screw { position: absolute; z-index: 3; width: 14px; height: 14px; border-radius: 50%; background: var(--sy-brass);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--sy-black) 80%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--sy-black) 40%, transparent); }
+.sy-screw::after { content: ""; position: absolute; left: 2px; right: 2px; top: 6px; height: 2px; border-radius: 1px; background: var(--sy-slot);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--sy-white) 40%, transparent); }
+.sy-screw.s0 { left: 12px; top: 12px; transform: rotate(25deg); }
+.sy-screw.s1 { right: 12px; top: 12px; transform: rotate(-40deg); }
+.sy-screw.s2 { left: 12px; bottom: 12px; transform: rotate(70deg); }
+.sy-screw.s3 { right: 12px; bottom: 12px; transform: rotate(10deg); }
+
+/* the head: brand, label tape, preset, the value readout, the level */
+.sy-head { height: 52px; flex: none; display: flex; align-items: center; gap: 12px; margin: 0 6px; padding: 0 8px;
+  border-bottom: 1.5px solid var(--sy-ink-line); }
+.sy-id { display: flex; align-items: center; gap: 8px; }
+.sy-brand { font: italic 700 18px Georgia, "Times New Roman", serif; color: var(--sy-ink); }
+.sy-model { color: var(--sy-ink); font-size: 11px; letter-spacing: 0.34em; text-transform: uppercase; }
+.sy-tape { display: flex; align-items: center; gap: 7px; height: 21px; max-width: 220px; padding-right: 10px; margin-left: 12px;
+  background: var(--sy-tape); color: var(--sy-tape-ink); font: 600 12px "Segoe UI", system-ui, sans-serif; transform: rotate(-1.2deg);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--sy-black) 67%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sy-tape i { flex: none; width: 7px; height: 21px; background: var(--sy-track); }
+.sy-pre { display: flex; align-items: center; height: 32px; margin-left: 14px; border-radius: 6px; background: var(--sy-glass);
+  border: 3px solid var(--sy-bezel); box-shadow: inset 0 4px 14px var(--sy-black), inset 0 0 26px -8px var(--sy-track), 0 1px 0 color-mix(in srgb, var(--sy-white) 11%, transparent); }
+.sy-pre button { height: 100%; display: flex; align-items: center; justify-content: center; }
+.sy-pre .sy-arrow { width: 26px; color: var(--sy-ink-dim); font-size: 10px; }
+.sy-pre .sy-arrow:hover { color: var(--sy-white); }
+.sy-pre .sy-name { width: 210px; color: var(--sy-track); text-shadow: 0 0 8px var(--sy-track); font: 400 14px Consolas, monospace;
+  letter-spacing: 0.1em; text-transform: uppercase; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sy-read { width: 230px; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 9px; border-radius: 5px;
+  background: var(--sy-glass); border: 3px solid var(--sy-bezel); box-shadow: inset 0 4px 14px var(--sy-black);
+  font: 400 12px Consolas, monospace; color: var(--sy-track); text-shadow: 0 0 6px var(--sy-track); white-space: nowrap; overflow: hidden; }
+.sy-read span { overflow: hidden; text-overflow: ellipsis; }
+.sy-read b { font-weight: 400; color: var(--sy-white); }
+.sy-grow { flex: 1; }
+.sy-meter { width: 110px; height: 8px; border-radius: 2px; background: var(--sy-glass); border: 1px solid var(--sy-window-edge); position: relative; overflow: hidden; }
+.sy-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, var(--sy-track), var(--sy-track) 80%, var(--sy-hot)); }
+.sy-meter b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--sy-ink); display: none; }
+.sy-meter.has b { display: block; }
+
+/* rows and sections: printed outlines with the title on the line */
+.sy-row { display: flex; flex: none; }
+.sy-b { display: flex; flex-direction: column; min-width: 0; gap: 7px; margin: 14px 5px 6px; padding: 0 10px 8px;
+  border: 1.5px solid var(--sy-ink-line); border-radius: 8px; }
+.sy-b > header { display: flex; align-items: center; gap: 8px; height: 20px; flex: none; margin-top: -11px; }
+.sy-b h4 { margin: 0 auto 0 0; padding: 0 7px; background: var(--sy-panel); color: var(--sy-ink); white-space: nowrap;
+  font: 600 10.5px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; }
+.sy-b > header > * { background: var(--sy-panel); }
+.sy-b > header .sy-sw { padding: 0 5px; }
+.sy-b.off .sy-d { opacity: 0.35; }
+
+/* a row of controls in a section */
+.sy-r { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: end; justify-items: center; flex: none; column-gap: 2px; }
+.sy-r.flow { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 7px; padding-top: 4px; }
+/* a choice among knobs keeps room for its longest word */
+.sy-r .sy-ch { min-width: 64px; }
+.idle { opacity: 0.45; }
+
+/* tube screens: scan lines and a glass reflection over the trace */
+.sy-d { position: relative; flex: none; background: var(--sy-glass); border: 3px solid var(--sy-bezel); border-radius: 10px; overflow: hidden;
+  box-shadow: inset 0 4px 14px var(--sy-black), inset 0 0 26px -8px var(--sy-track), 0 1px 0 color-mix(in srgb, var(--sy-white) 11%, transparent); }
+.sy-d::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 2px, color-mix(in srgb, var(--sy-black) 25%, transparent) 2px 3px); }
+.sy-d::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sy-white) 11%, transparent), transparent 36%); }
+.sy-d svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sy-tr { fill: none; stroke: var(--sy-track); stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round;
+  filter: drop-shadow(0 0 3px var(--sy-track)); }
+.sy-tr.dim { stroke-width: 1; opacity: 0.3; filter: none; }
+.sy-fill { fill: var(--sy-track); opacity: 0.16; stroke: none; }
+.sy-gr { stroke: var(--sy-grid); stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
+.sy-cut { stroke: var(--sy-track); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.35; }
+.sy-mask { fill: var(--sy-glass); stroke: none; }
+.sy-bar { fill: var(--sy-track); }
+.sy-bar.off { opacity: 0.14; }
+.sy-lvl { fill: var(--sy-track); }
+.sy-hold { stroke: var(--sy-ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.sy-tick { stroke: var(--sy-ink-dim); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.5; }
+/* the envelope's handles and the LFO's dot sit over the stretched screen, round at any size */
+.sy-hd { position: absolute; z-index: 2; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--sy-glass);
+  border: 1.6px solid var(--sy-track); cursor: grab; touch-action: none; }
+.sy-hd:hover, .sy-hd.on { background: var(--sy-track); }
+.sy-dot { position: absolute; z-index: 2; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--sy-white);
+  border: 2px solid var(--sy-track); pointer-events: none; }
+
+/* knobs: bakelite with a silver cap, a printed scale, the pointer in the track's colour */
+.sy-k { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: ns-resize; touch-action: none; min-width: 0; }
+.sy-kw { position: relative; flex: none; }
+.sy-kw svg { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; }
+.sy-tk { stroke: var(--sy-ink); stroke-width: 1.3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sy-body, .sy-ptr { position: absolute; inset: 0; border-radius: 50%; }
+.sy-body { background: var(--sy-knob); box-shadow: 0 0 0 2px var(--sy-knob-ring), 0 0 0 3px var(--sy-black),
+  0 6px 8px color-mix(in srgb, var(--sy-black) 87%, transparent), inset 0 1px 0 color-mix(in srgb, var(--sy-white) 15%, transparent); }
+.sy-body::after { content: ""; position: absolute; inset: 27%; border-radius: 50%; background: var(--sy-cap); box-shadow: 0 1px 2px var(--sy-black); }
+.sy-ptr b { position: absolute; left: 50%; top: 4%; width: 2.5px; height: 22%; margin-left: -1.25px; border-radius: 1px; background: var(--sy-track);
+  box-shadow: 0 0 3px var(--sy-track); }
+.sy-lab { max-width: 100%; text-align: center; color: var(--sy-ink-dim); font-size: 8px; line-height: 1.1; letter-spacing: 0.05em; text-transform: uppercase; }
+.sy-k:hover .sy-lab, .sy-k.on .sy-lab { color: var(--sy-white); }
+
+/* toggle switches: a silver nut with a lever, up is on */
+.sy-sw { display: flex; align-items: center; gap: 6px; color: var(--sy-ink-dim); font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase;
+  white-space: nowrap; cursor: pointer; }
+.sy-sw i { position: relative; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--sy-toggle-nut); box-shadow: 0 1px 2px var(--sy-black); }
+.sy-sw i::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 13px; border-radius: 3px; background: var(--sy-toggle-lever);
+  box-shadow: 0 2px 3px color-mix(in srgb, var(--sy-black) 80%, transparent); }
+.sy-sw.on { color: var(--sy-white); }
+.sy-sw.on i::after { top: -5px; box-shadow: 0 -1px 3px color-mix(in srgb, var(--sy-black) 80%, transparent); }
+.sy-sw:hover { color: var(--sy-white); }
+
+/* readout windows for choices; a click opens the list */
+.sy-ch { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; width: 100%; }
+.sy .sy-win { display: flex; align-items: center; justify-content: space-between; gap: 2px; width: 100%; height: 19px; padding: 0 4px; border-radius: 2px;
+  background: var(--sy-window); border: 1px solid var(--sy-window-edge); box-shadow: inset 0 1px 3px var(--sy-black);
+  color: var(--sy-track); font: 10px Consolas, monospace; white-space: nowrap; overflow: hidden; }
+.sy .sy-win span { overflow: hidden; text-overflow: ellipsis; }
+.sy .sy-win em { flex: none; font-style: normal; font-size: 8px; color: var(--sy-ink-dim); }
+.sy .sy-win:hover { border-color: var(--sy-track); }
+.sy-b > header .sy-win { width: auto; min-width: 74px; }
+
+/* the mod matrix: source, target, a two-sided amount bar */
+.sy-mm { display: grid; grid-template-columns: 12px 1fr 10px 1.35fr 74px; column-gap: 5px; row-gap: 3px; align-items: center; flex: 1; align-content: space-between; }
+.sy-mm .sy-win { height: 16px; font-size: 10px; }
+.sy-mm s { text-decoration: none; text-align: center; color: var(--sy-ink-dim); font-size: 8px; }
+.sy-mm u { text-decoration: none; color: var(--sy-ink-dim); font-size: 8px; letter-spacing: 0.07em; text-transform: uppercase; }
+.sy-mm .none { opacity: 0.4; }
+.sy-amt { height: 9px; border-radius: 4px; background: var(--sy-glass); border: 1px solid var(--sy-window-edge); position: relative; cursor: ew-resize; touch-action: none; }
+.sy-amt::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--sy-ink-dim); opacity: 0.6; }
+.sy-amt i { position: absolute; top: 0; bottom: 0; background: var(--sy-track); border-radius: 3px; }
+
+/* the bottom: pitch and mod wheels, the keyboard on its felt */
+.sy-bottom { display: flex; gap: 14px; height: 104px; padding: 12px 14px 0; flex: none; }
+.sy-wheels { display: flex; gap: 10px; width: 84px; flex: none; }
+.sy-wheel { flex: 1; border-radius: 5px; background: var(--sy-wheel-well); position: relative; overflow: hidden; cursor: ns-resize; touch-action: none;
+  box-shadow: inset 0 2px 6px var(--sy-black), 0 1px 0 color-mix(in srgb, var(--sy-white) 15%, transparent); }
+.sy-wheel i { position: absolute; left: 4px; right: 4px; top: 7px; bottom: 7px; border-radius: 3px; background: var(--sy-wheel); overflow: hidden; }
+.sy-wheel i::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; transform: translateY(var(--sy-roll, 0px));
+  background: repeating-linear-gradient(transparent 0 4px, color-mix(in srgb, var(--sy-black) 67%, transparent) 4px 5px); }
+.sy-wheel b { position: absolute; z-index: 1; left: 4px; right: 4px; height: 3px; margin-top: -1.5px; background: var(--sy-ink); opacity: 0.85; }
+.sy-keys { flex: 1; position: relative; display: flex; gap: 1px; background: var(--sy-keybed); border-top: 4px solid var(--sy-felt); border-radius: 0 0 3px 3px;
+  box-shadow: 0 0 0 2px var(--sy-keybed), 0 3px 6px color-mix(in srgb, var(--sy-black) 67%, transparent); overflow: hidden; touch-action: none; cursor: pointer; }
+.sy-keys i { flex: 1; background: var(--sy-key); border-radius: 0 0 3px 3px;
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--sy-black) 13%, transparent), inset 0 -3px 2px color-mix(in srgb, var(--sy-black) 19%, transparent); }
+.sy-keys u { position: absolute; top: 0; height: 60%; width: 1.9%; background: var(--sy-key-black); border-radius: 0 0 3px 3px;
+  box-shadow: 0 4px 4px color-mix(in srgb, var(--sy-black) 73%, transparent), inset 0 -5px 3px color-mix(in srgb, var(--sy-white) 8%, transparent); }
+.sy-keys i.on { background: linear-gradient(var(--sy-white), var(--sy-track) 90%); }
+.sy-keys u.on { background: linear-gradient(var(--sy-black), var(--sy-track)); }
+
+/* the list a readout window opens (src/popup.ts puts it on top) */
+.sy-list { max-height: 70vh; overflow-y: auto; min-width: 140px; }

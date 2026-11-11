@@ -162,6 +162,37 @@ impl Wavetable {
         let vb = b[0] + (b[1] - b[0]) * t;
         va + (vb - va) * ff
     }
+
+    /// The table for drawing: at most `frames` cycles at evenly spaced table positions (the
+    /// first and last frame included), each `samples` values of one cycle of the full-band copy.
+    /// Each value is the average of the cycle over its share of the phase, centred on
+    /// `i / samples`, so sharp edges don't alias into the drawing. Values are in -1..1: a table
+    /// that goes past 1 anywhere is scaled down by its peak, so its frames keep their levels
+    /// against each other.
+    pub fn drawing(&self, frames: usize, samples: usize) -> Vec<Vec<f32>> {
+        let n = frames.min(self.frames).max(1);
+        let samples = samples.max(1);
+        let peak = self.levels[0].data.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let scale = if peak > 1.0 { 1.0 / peak } else { 1.0 };
+        // points averaged per value
+        const SUB: usize = 32;
+        (0..n)
+            .map(|f| {
+                let pos = if n == 1 { 0.0 } else { f as f32 / (n - 1) as f32 };
+                (0..samples)
+                    .map(|i| {
+                        let sum: f64 = (0..SUB)
+                            .map(|k| {
+                                let ph = (i as f64 + (k as f64 + 0.5) / SUB as f64 - 0.5) / samples as f64;
+                                self.read(0, pos, ph.rem_euclid(1.0)) as f64
+                            })
+                            .sum();
+                        ((sum / SUB as f64) as f32 * scale).clamp(-1.0, 1.0)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
 }
 
 /// Two neighbouring frames of one copy (from `Wavetable::frames_at`).
@@ -389,6 +420,49 @@ mod tests {
                 assert!(t.read(0, 0.5, 0.3).is_finite() && ft.read(l, 0.7, 0.91).is_finite());
             }
         }
+    }
+
+    #[test]
+    fn drawings_have_the_asked_shape_and_stay_in_range() {
+        for t in factory() {
+            let d = t.drawing(16, 96);
+            assert_eq!(d.len(), 16.min(t.frames()), "{}", t.name);
+            for f in &d {
+                assert_eq!(f.len(), 96);
+                assert!(f.iter().all(|v| v.is_finite() && (-1.0..=1.0).contains(v)), "{}", t.name);
+            }
+            // something to draw in every table
+            assert!(d.iter().flatten().fold(0f32, |m, v| m.max(v.abs())) > 0.1, "{}", t.name);
+        }
+        // the first frame of Analog is a sine, the last a thin pulse
+        let a = factory()[0].drawing(16, 96);
+        // the table's pulses go past 1, so the whole table is scaled down by its peak
+        let peak = a.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.8 && peak <= 1.0, "the loudest frame comes near 1: {peak}");
+        let amp = a[0].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(amp > 0.2 && amp < 1.0, "the sine keeps its level against the pulses: {amp}");
+        for (i, v) in a[0].iter().enumerate() {
+            let want = (2.0 * std::f64::consts::PI * i as f64 / 96.0).sin() as f32;
+            // the average over 1/96 of a cycle is a little under the sine's value
+            assert!((v / amp - want).abs() < 0.01, "sample {i}: {} against {want}", v / amp);
+        }
+        assert_ne!(a[0], a[15]);
+        // a single-frame table gives one frame, however many are asked for
+        let one = Wavetable::from_cycles("one", &[(0..64).map(|i| if i < 32 { 0.5 } else { -0.5 }).collect()]);
+        assert_eq!(one.drawing(16, 8).len(), 1);
+    }
+
+    #[test]
+    fn the_synth_lists_the_tables_in_factory_order() {
+        use engine::Device;
+        let s = crate::Synth::new();
+        let tables: Vec<_> = s.params().into_iter().filter(|p| p.name.ends_with(" table")).collect();
+        assert!(!tables.is_empty());
+        for p in tables {
+            assert_eq!(p.unit, FACTORY.join(", "), "{}", p.name);
+            assert_eq!(p.steps, Some(FACTORY.len() as u32));
+        }
+        assert_eq!(factory().iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), FACTORY);
     }
 
     #[test]

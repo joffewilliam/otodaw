@@ -2,7 +2,7 @@
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { escapeLightsTitle, leavesMenu } from "../src/shell_model.ts";
+import { escapeLightsTitle, leavesMenu, synthWindowsItem } from "../src/shell_model.ts";
 
 const key = (k: string, ctrlKey = false, metaKey = false) => ({ key: k, ctrlKey, metaKey });
 
@@ -23,4 +23,11 @@ test("pressing Ctrl alone does not close the menu", () => {
 test("Escape closes a menu opened by mouse and goes back to the bar for a keyboard one", () => {
   assert.equal(escapeLightsTitle(false), false);
   assert.equal(escapeLightsTitle(true), true);
+});
+
+test("View > Synth windows: off with no synth window, checked while they are shown", () => {
+  assert.deepEqual(synthWindowsItem(0, true), { can: false, on: false });
+  assert.deepEqual(synthWindowsItem(0, false), { can: false, on: false });
+  assert.deepEqual(synthWindowsItem(2, true), { can: true, on: true });
+  assert.deepEqual(synthWindowsItem(1, false), { can: true, on: false }, "hidden: no check mark, still clickable");
 });

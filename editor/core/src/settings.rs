@@ -72,6 +72,9 @@ pub struct Place {
 
 /// The panels that can have a window of their own, as `[windows.<panel>]` names them.
 pub const POP_PANELS: [&str; 3] = ["mixer", "rack", "piano"];
+/// The windows whose place `[windows.<name>]` keeps: the panel windows, and `synth`, where the
+/// last synth window was moved or sized by hand (one place for every synth window).
+pub const WINDOW_PLACES: [&str; 4] = ["mixer", "rack", "piano", "synth"];
 pub const THEME_MODES: [&str; 2] = ["dark", "light"];
 pub const WINDOW_MIN: i64 = 200;
 pub const WINDOW_MAX: i64 = 20000;
@@ -525,7 +528,7 @@ fn theme_of(d: &toml::Table, name: &str) -> Result<Theme, String> {
 fn windows_of(d: &toml::Table, name: &str) -> Result<std::collections::BTreeMap<String, Place>, String> {
     let mut out = std::collections::BTreeMap::new();
     let Some(t) = table(d, "windows", name)? else { return Ok(out) };
-    only_keys(t, "windows", &POP_PANELS, name)?;
+    only_keys(t, "windows", &WINDOW_PLACES, name)?;
     for (panel, v) in t {
         let w = v.as_table().ok_or_else(|| format!("{name}: windows.{panel} must be a table, like [windows.{panel}]"))?;
         only_keys(w, &format!("windows.{panel}"), &["x", "y", "w", "h"], name)?;
@@ -864,7 +867,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "theme");
             }
             "windows" => {
-                let o = sub(k, v, &POP_PANELS)?;
+                let o = sub(k, v, &WINDOW_PLACES)?;
                 for (panel, place) in o {
                     match place {
                         J::Null => {
@@ -1408,7 +1411,9 @@ key = \"x\"
         assert!(s.windows.is_empty());
         write_patch(&f, code, &json!({ "shortcuts": { "playlist.tool.draw": "B", "edit.redo": "" }, "theme": { "mode": "light", "accent": "#AA33CC" } })).unwrap();
         write_patch(&f, code, &json!({ "windows": { "mixer": { "x": -3840, "y": 10, "w": 1200, "h": 700 } } })).unwrap();
+        write_patch(&f, code, &json!({ "windows": { "synth": { "x": -3700, "y": 50, "w": 1180, "h": 900 } } })).unwrap();
         let s = load(&f);
+        assert_eq!(s.windows["synth"], Place { x: -3700, y: 50, w: 1180, h: 900 });
         assert_eq!(s.shortcuts["playlist.tool.draw"], "B");
         // a key set to empty means no key, and stays in the file
         assert_eq!(s.shortcuts["edit.redo"], "");
@@ -1423,7 +1428,7 @@ key = \"x\"
         // one key back to its own, then all of them
         write_patch(&f, code, &json!({ "shortcuts": { "edit.redo": null } })).unwrap();
         assert_eq!(load(&f).shortcuts.len(), 1);
-        write_patch(&f, code, &json!({ "shortcuts": null, "theme": { "accent": null }, "windows": { "mixer": null } })).unwrap();
+        write_patch(&f, code, &json!({ "shortcuts": null, "theme": { "accent": null }, "windows": { "mixer": null, "synth": null } })).unwrap();
         let s = load(&f);
         assert!(s.shortcuts.is_empty() && s.windows.is_empty());
         assert_eq!(s.theme, Theme { mode: "light".into(), accent: None });

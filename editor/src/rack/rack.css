@@ -67,6 +67,7 @@
 .in-link { margin-bottom: 8px; }
 .in-link .in-name { flex: 1; min-width: 0; }
 .in-link .in-kind { flex: none; padding: 2px 8px; }
+.in-head .in-open { flex: none; margin-left: auto; padding: 2px 8px; }
 .in-arp { margin-bottom: 8px; }
 .in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-slider { width: 100%; }

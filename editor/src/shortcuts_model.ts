@@ -51,6 +51,7 @@ export const COMMANDS: Command[] = [
   app("View", "view.popmixer", "Mixer in its own window", ""),
   app("View", "view.poprack", "Channel rack in its own window", ""),
   app("View", "view.poppiano", "Piano roll in its own window", ""),
+  app("View", "view.synths", "Hide or show synth windows", "F12"),
   app("Play", "play.toggle", "Play or stop", "Space"),
   app("Play", "play.start", "Go to start", "Home"),
   app("Play", "play.record", "Record", "R"),
