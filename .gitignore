@@ -64,3 +64,6 @@ editor/src-tauri/gen/
 /docs/pages/trailer-tests/*.mp4
 /docs/pages/trailer-cut/*.mp4
 /docs/pages/generated_instruments/audio/
+
+# Recorded instruments: built by tools/music/build_instruments.py from instruments_src/, not committed
+/instruments/*/
