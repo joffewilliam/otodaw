@@ -1,11 +1,11 @@
 //! The master stage of `render.py` (engine.py's `_master_clipped` with `bus_clip` and `tp_limit`):
-//! a gain to the genre's loudness, a hard bus clipper 4x oversampled at 0.5 dB over the limiter
+//! a gain to the genre's loudness, a hard bus clipper 8x oversampled at 0.5 dB over the limiter
 //! ceiling, then a look-ahead true-peak limiter, in a loop that steps the gain until the loudness
 //! is within 0.2 LU of the target and the true peak is under -1 dBTP. The gain stays inside
 //! `engine::loudness::limit_master_gain`'s range: a song that can't reach its target inside it
 //! ends at the limit, quieter than the target.
 
-use crate::resample::{oversampled_peaks, par_map, true_peak_db, Poly};
+use crate::resample::{oversampled_peaks, par_map, true_peak_db, ClipFilter};
 use engine::loudness::limit_master_gain;
 
 pub const SR: f64 = 48000.0;
@@ -35,19 +35,26 @@ fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-/// engine.bus_clip, hard shape: clip at `threshold_db` at 4x the rate.
+/// The bus clipper: a hard clip at `threshold_db`, done at `ClipFilter::OS` times the rate so
+/// what the clip adds over 24 kHz is filtered out instead of folding back. The stream version is
+/// `editor_core::playback::master`; both use `ClipFilter` and give the same numbers.
 pub fn bus_clip(x: [&[f32]; 2], threshold_db: f64) -> [Vec<f32>; 2] {
     let thr = db2a(threshold_db);
+    let f = ClipFilter::new();
+    let (os, half) = (ClipFilter::OS, f.half);
     let n = x[0].len();
-    let up = Poly::new(4, 1, n);
-    let dn = Poly::new(1, 4, 4 * n);
     let mut out = [vec![], vec![]];
     for c in 0..2 {
-        let src = x[c];
-        let f = |i: usize| src[i] as f64;
-        let u = par_map(4 * n, |k| up.at(&f, n, k).clamp(-thr, thr));
-        let g = |i: usize| u[i];
-        out[c] = par_map(n, |k| dn.at(&g, 4 * n, k)).into_iter().map(|v| v as f32).collect();
+        // zeros before the first frame and after the last, at both rates
+        let mut xp = vec![0f64; n + 2 * half];
+        for (o, v) in xp[half..].iter_mut().zip(x[c]) {
+            *o = *v as f64;
+        }
+        let u = par_map(os * n, |m| f.up_at(m % os, &xp[m / os..m / os + 2 * half + 1]).clamp(-thr, thr));
+        let mut up = vec![0f64; os * (n + 2 * half)];
+        up[os * half..os * (half + n)].copy_from_slice(&u);
+        drop(u);
+        out[c] = par_map(n, |k| f.down_at(&up[os * k..os * (k + 2 * half) + 1])).into_iter().map(|v| v as f32).collect();
     }
     out
 }
@@ -119,10 +126,64 @@ fn mean_filter(g: &[f64], size: usize) -> Vec<f64> {
     out
 }
 
-/// engine.tp_limit: look-ahead limiter on 4x oversampled peaks. -> (audio, max reduction dB).
+/// Frames per step of the limiter's release follower.
+pub const FOLLOW_BLOCK: usize = 16;
+/// After a peak the limiter keeps its gain down this long before it lets go, so the gain does
+/// not follow the waveform of a bass note (its peaks are 10 ms apart at 50 Hz). Without it a
+/// 50 Hz tone 6 dB over the ceiling came out with -36 dB of distortion.
+pub const HOLD_MS: f64 = 20.0;
+/// `HOLD_MS` in steps of the follower.
+const HOLD_STEPS: usize = 60;
+/// The release after the hold.
+pub const RELEASE_MS: f64 = 60.0;
+
+/// The limiter's gain follower, one step per `FOLLOW_BLOCK` frames: the offline master and the
+/// live one step the same follower, so they give the same gain.
+#[derive(Clone, Debug)]
+pub struct Follower {
+    v: f64,
+    /// The gains asked for in the last `HOLD_STEPS` steps (a ring; `at` is the next to write).
+    past: [f64; HOLD_STEPS],
+    at: usize,
+    release: f64,
+}
+
+impl Follower {
+    pub fn new() -> Follower {
+        debug_assert_eq!(HOLD_STEPS, (HOLD_MS / 1000.0 * SR / FOLLOW_BLOCK as f64).round() as usize);
+        Follower { v: 1.0, past: [1.0; HOLD_STEPS], at: 0, release: 1.0 - (-(FOLLOW_BLOCK as f64) / (SR * RELEASE_MS / 1000.0)).exp() }
+    }
+
+    /// As `new` leaves it.
+    pub fn reset(&mut self) {
+        self.v = 1.0;
+        self.past = [1.0; HOLD_STEPS];
+        self.at = 0;
+    }
+
+    /// One step: `m` is the lowest gain any frame of the step asks for. -> the gain of the step,
+    /// never above `m`: the lowest gain asked for in the last `HOLD_MS`, or the gain of the step
+    /// before on its way back up, whichever is lower.
+    #[inline]
+    pub fn step(&mut self, m: f64) -> f64 {
+        self.past[self.at] = m;
+        self.at = (self.at + 1) % HOLD_STEPS;
+        let held = self.past.iter().fold(1.0f64, |a, b| a.min(*b));
+        self.v = held.min(self.v + (1.0 - self.v) * self.release);
+        self.v
+    }
+}
+
+impl Default for Follower {
+    fn default() -> Self {
+        Follower::new()
+    }
+}
+
+/// engine.tp_limit with a hold before the release (`Follower`): look-ahead limiter on 4x
+/// oversampled peaks. -> (audio, max reduction dB).
 pub fn tp_limit(x: [&[f32]; 2], ceiling_db: f64) -> ([Vec<f32>; 2], f64) {
     let lookahead_ms = 1.5;
-    let release_ms = 60.0;
     let c = db2a(ceiling_db);
     let n = x[0].len();
     let ov = oversampled_peaks(x, 4);
@@ -132,14 +193,13 @@ pub fn tp_limit(x: [&[f32]; 2], ceiling_db: f64) -> ([Vec<f32>; 2], f64) {
             (c / p.max(1e-12)).min(1.0)
         })
         .collect();
-    let blk = 16;
+    let blk = FOLLOW_BLOCK;
     let nb = n.div_ceil(blk);
-    let a = 1.0 - (-(blk as f64) / (SR * release_ms / 1000.0)).exp();
     let mut g = Vec::with_capacity(n);
-    let mut v = 1.0f64;
+    let mut follow = Follower::new();
     for b in 0..nb {
         let m = req[b * blk..((b + 1) * blk).min(n)].iter().fold(1.0f64, |m, r| m.min(*r));
-        v = if m < v { m } else { v + (1.0 - v) * a };
+        let v = follow.step(m);
         for _ in 0..blk {
             if g.len() < n {
                 g.push(v);
@@ -272,6 +332,141 @@ mod tests {
         let tp = true_peak_db([&y[0], &y[1]]);
         assert!(tp <= -2.95, "{tp}");
         assert!(gr < -1.5);
+    }
+
+    use crate::resample::tests::{amp_at, db};
+
+    fn sine(hz: f64, amp: f64, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (amp * (2.0 * std::f64::consts::PI * hz * i as f64 / SR).sin()) as f32).collect()
+    }
+
+    fn f64s(x: &[f32]) -> Vec<f64> {
+        x.iter().map(|v| *v as f64).collect()
+    }
+
+    #[test]
+    fn the_clipper_leaves_a_mix_that_does_not_clip_as_it_is() {
+        // every mix goes through the clipper's two filters: they were 0.5 dB down at 21 kHz
+        for hz in [50.0, 1000.0, 10000.0, 16000.0, 20000.0] {
+            let x = sine(hz, 0.5, 24000);
+            let y = bus_clip([&x, &x], 0.0);
+            let g = db(amp_at(&f64s(&y[0]), SR, hz) / 0.5);
+            assert!(g.abs() < 0.001, "{hz} Hz: {g:+.5} dB");
+            let worst = x[1000..23000].iter().zip(&y[0][1000..23000]).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+            // 1e-5 of 0.5 is 94 dB under the tone
+            assert!(worst < 1e-5, "{hz} Hz: the output is {worst} away from the input");
+        }
+    }
+
+    #[test]
+    fn the_clipper_aliases_stay_low() {
+        // a full-scale sine clipped 6 dB over: what the clip adds over 24 kHz folded back at
+        // -41 dBc (5.1 kHz) and -48 dBc (9.1 kHz) with the 4x clipper and its 81-tap filter.
+        // (fundamental, the alias's frequency, the level it must stay under in dBc)
+        for (hz, alias, limit) in [(997.0, 23075.0, -95.0), (5100.0, 22500.0, -100.0), (5100.0, 1500.0, -66.0), (9100.0, 900.0, -100.0), (9100.0, 7300.0, -62.0)] {
+            let x = sine(hz, 1.0, 24000);
+            let y = f64s(&bus_clip([&x, &x], -6.0)[0]);
+            let level = db(amp_at(&y, SR, alias) / amp_at(&y, SR, hz));
+            assert!(level < limit, "{hz} Hz clipped: {alias} Hz is at {level:.1} dBc");
+        }
+    }
+
+    #[test]
+    fn the_clipper_clips_at_its_threshold() {
+        // a low tone far over the threshold comes out as a square at the threshold; the filter
+        // rings a little at its edges (the limiter after it takes that)
+        let x = sine(100.0, 1.0, 24000);
+        let y = bus_clip([&x, &x], -12.0);
+        let thr = db2a(-12.0) as f32;
+        let flat = y[0][1000..23000].iter().filter(|v| (v.abs() - thr).abs() < 1e-4).count();
+        assert!(flat > 15000, "{flat} of 22000 frames sit at the threshold");
+        let over = y[0].iter().fold(0f32, |m, v| m.max(v.abs())) / thr;
+        assert!(over < 1.13, "overshoot {over}");
+    }
+
+    /// THD in dB of the last second of `y` (harmonics 2 up to 20 kHz against `hz`, which has a
+    /// whole number of periods in a second).
+    fn thd_db(y: &[f32], hz: f64) -> f64 {
+        let seg = &y[y.len() - 48000..];
+        let amp = |f: f64| {
+            let (mut a, mut b) = (0f64, 0f64);
+            for (i, v) in seg.iter().enumerate() {
+                let p = 2.0 * std::f64::consts::PI * f * i as f64 / SR;
+                a += *v as f64 * p.cos();
+                b += *v as f64 * p.sin();
+            }
+            2.0 * (a * a + b * b).sqrt() / seg.len() as f64
+        };
+        let mut s = 0.0;
+        let mut k = 2.0;
+        while k * hz <= 20000.0 {
+            s += amp(k * hz).powi(2);
+            k += 1.0;
+        }
+        db(s.sqrt() / amp(hz))
+    }
+
+    #[test]
+    fn the_limiter_does_not_distort_a_bass_tone() {
+        // the gain came back between the peaks: -36.6 dB of harmonics at 50 Hz and 6 dB of
+        // limiting, -43.2 dB at 3 dB. The hold keeps it level.
+        for (hz, over_db) in [(50.0, 6.0), (50.0, 3.0), (30.0, 6.0), (100.0, 6.0)] {
+            let x = sine(hz, db2a(-1.25 + over_db), 3 * 48000);
+            let (y, gr) = tp_limit([&x, &x], -1.25);
+            assert!((gr + over_db).abs() < 0.05, "{hz} Hz: reduction {gr} dB");
+            let thd = thd_db(&y[0], hz);
+            assert!(thd < -80.0, "{hz} Hz, {over_db} dB of limiting: THD {thd:.1} dB");
+            let tp = true_peak_db([&y[0], &y[1]]);
+            assert!(tp <= -1.25 + 1e-6 && tp > -1.3, "{hz} Hz: true peak {tp} dBTP");
+        }
+    }
+
+    #[test]
+    fn the_limiter_holds_its_gain_on_a_bass_note_with_harmonics() {
+        // the largest peaks of such a note are a whole period apart (18 ms at 55 Hz): the gain
+        // moved 1.4 dB with every period
+        let hz = 55.0;
+        let n = 3 * 48000;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                let p = 2.0 * std::f64::consts::PI * hz * i as f64 / SR;
+                (db2a(-1.25) * 2.0 / 1.5 * (p.sin() + 0.5 * (2.0 * p + 0.9).sin())) as f32
+            })
+            .collect();
+        let (y, _) = tp_limit([&x, &x], -1.25);
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for i in n - 48000..n {
+            if x[i].abs() > 0.05 {
+                let g = a2db((y[0][i] / x[i]).abs() as f64);
+                lo = lo.min(g);
+                hi = hi.max(g);
+            }
+        }
+        assert!(hi - lo < 0.01, "the gain moves {} dB", hi - lo);
+    }
+
+    #[test]
+    fn the_limiter_lets_go_after_the_hold() {
+        // one loud frame: the gain is still down 15 ms later and back within 0.5 dB 200 ms later
+        let mut x = vec![0.1f32; 48000];
+        x[1000] = 2.0;
+        let (y, _) = tp_limit([&x, &x], -1.25);
+        assert!(y[0][1000 + 720] / 0.1 < 0.5, "15 ms after: {}", y[0][1720] / 0.1);
+        assert!(y[0][1000 + 9600] / 0.1 > 0.944, "200 ms after: {}", y[0][10600] / 0.1);
+    }
+
+    #[test]
+    fn the_follower_never_goes_over_what_a_step_asks_for() {
+        let mut f = Follower::new();
+        let mut s = 99u32;
+        for _ in 0..20000 {
+            s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+            let m = if s >> 28 == 0 { 0.2 + (s >> 8 & 0xffff) as f64 / 82000.0 } else { 1.0 };
+            let v = f.step(m);
+            assert!(v <= m && v > 0.0);
+        }
+        f.reset();
+        assert_eq!(f.step(1.0), 1.0);
     }
 
     /// 10 s of 2 ms bursts of 1 kHz at `amp`, `each_s` apart.

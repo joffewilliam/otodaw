@@ -110,7 +110,10 @@ fn a_song_with_only_old_eq_strings_renders_to_the_same_bits() {
     assert_eq!(got, GOLDEN, "an old eq song renders differently");
 }
 
-const GOLDEN: [u64; 4] = [0x2bb3daf12f7ee742, 0xc083fc1cec94637f, 0x8064aa3c3e78ea96, 0xe884fd5d0e11d592];
+// The two mastered hashes (the second and the fourth) were taken again when the master changed on
+// purpose (the limiter holds its gain 20 ms before the release, the bus clipper runs at 8x); the
+// premaster ones are the first build's.
+const GOLDEN: [u64; 4] = [0x2bb3daf12f7ee742, 0x50b33b294bc03111, 0x8064aa3c3e78ea96, 0x05bca298a13bd696];
 
 /// Eight bands of every type, with two switched off.
 const EIGHT: &str = concat!(

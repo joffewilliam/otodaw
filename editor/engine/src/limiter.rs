@@ -1,6 +1,6 @@
 //! The live master's true-peak limiter: 8x oversampled peak detection, a look-ahead gain that
-//! always reaches the needed reduction before the peak, and a release. Streaming, one stereo frame
-//! at a time, no allocation after `new`.
+//! always reaches the needed reduction before the peak, a hold (`HOLD_MS`) and a release.
+//! Streaming, one stereo frame at a time, no allocation after `new`.
 //!
 //! The gain at frame m is the average, over a window around m, of the windowed minimum of the
 //! needed gain; m lies in every window, so the gain at m is never above what frame m needs. The
@@ -11,6 +11,10 @@ use std::collections::VecDeque;
 
 pub const TAPS: usize = 48; // taps of each interpolation phase: x[c-23] .. x[c+24]
 const OVERSAMPLE: usize = 8; // the detector looks at 8 points a sample: 4x can under-read by 0.7 dB
+/// After a peak the gain stays down this long before the release starts. Without it the 60 ms
+/// release let the gain come back between the peaks of a bass note (10 ms apart at 50 Hz), which
+/// distorted it: -36 dB of harmonics on a 50 Hz tone at 6 dB of limiting.
+pub const HOLD_MS: f64 = 20.0;
 
 pub(crate) fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
@@ -75,6 +79,10 @@ pub struct Limiter {
     v: f32,
     n: u64,
     mins: VecDeque<(u64, f32)>,
+    /// The hold in frames, and the needed gains of the last `hold` frames that can still be the
+    /// lowest (frame, gain), lowest first.
+    hold: u64,
+    held: VecDeque<(u64, f32)>,
     avg: VecDeque<f32>,
     sum: f64,
     since_resum: u32,
@@ -100,6 +108,7 @@ impl Limiter {
         let h: Vec<f32> = phases.iter().flatten().map(|&v| v as f32).collect();
         let w = 2 * l + 1;
         let lat = (taps - 1 - back) + 2 * l;
+        let hold = ((sr as f64 * HOLD_MS / 1000.0).round() as usize).max(1);
         let mut lim = Limiter {
             thr: db2a(ceiling_dbtp - 0.25),
             rel: (1.0 - (-1.0 / (sr as f64 * 0.060)).exp()) as f32,
@@ -115,6 +124,8 @@ impl Limiter {
             v: 1.0,
             n: 0,
             mins: VecDeque::with_capacity(w + 2),
+            hold: hold as u64,
+            held: VecDeque::with_capacity(hold + 2),
             avg: VecDeque::with_capacity(w + 2),
             sum: w as f64,
             since_resum: 0,
@@ -143,6 +154,7 @@ impl Limiter {
         self.v = 1.0;
         self.n = 0;
         self.mins.clear();
+        self.held.clear();
         self.avg.clear();
         for _ in 0..w {
             self.avg.push_back(1.0);
@@ -210,7 +222,24 @@ impl Limiter {
         let peak = xc.max(between).max(self.prev_between);
         self.prev_between = between;
         let req = if peak > self.thr { self.thr / peak } else { 1.0 };
-        let env = req.min(self.v + (1.0 - self.v) * self.rel);
+        // the hold: the lowest gain needed in the last `hold` frames, this one included
+        while let Some(&(_, b)) = self.held.back() {
+            if b >= req {
+                self.held.pop_back();
+            } else {
+                break;
+            }
+        }
+        self.held.push_back((i, req));
+        while let Some(&(j, _)) = self.held.front() {
+            if j + self.hold <= i {
+                self.held.pop_front();
+            } else {
+                break;
+            }
+        }
+        let held = self.held.front().map(|x| x.1).unwrap_or(1.0);
+        let env = held.min(self.v + (1.0 - self.v) * self.rel);
         self.v = env;
         // sliding minimum over 2l+1 frames
         let w = (2 * self.l + 1) as u64;
@@ -446,5 +475,55 @@ mod tests {
         assert!(late > 0.999, "gain after 0.8 s is {late}");
         let near = y[2 * 1100] / x[2 * 1100];
         assert!(near < 0.9, "gain just after the peak is {near}");
+    }
+
+    /// THD in dB (harmonics 2 up to 20 kHz against the fundamental) of the last second of the
+    /// left channel of `y`, for a tone with a whole number of periods in a second.
+    fn thd_db(y: &[f32], hz: f64) -> f64 {
+        let seg: Vec<f64> = y[y.len() - 2 * 48000..].iter().step_by(2).map(|v| *v as f64).collect();
+        let amp_at = |f: f64| {
+            let (mut a, mut b) = (0f64, 0f64);
+            for (i, v) in seg.iter().enumerate() {
+                let p = 2.0 * std::f64::consts::PI * f * i as f64 / 48000.0;
+                a += v * p.cos();
+                b += v * p.sin();
+            }
+            2.0 * (a * a + b * b).sqrt() / seg.len() as f64
+        };
+        let mut s = 0.0;
+        let mut k = 2.0;
+        while k * hz <= 20000.0 {
+            s += amp_at(k * hz).powi(2);
+            k += 1.0;
+        }
+        20.0 * (s.sqrt() / amp_at(hz)).log10()
+    }
+
+    #[test]
+    fn a_bass_tone_is_not_distorted_by_the_release() {
+        // the gain used to come back between the peaks: -36 dB of harmonics at 50 Hz and 6 dB
+        // of limiting. The hold keeps it level.
+        for (hz, over_db) in [(50.0f64, 6.0f32), (50.0, 3.0), (30.0, 6.0), (100.0, 6.0)] {
+            let amp = db2a(-1.25 + over_db);
+            let x: Vec<f32> = (0..3 * 48000).flat_map(|i| [(amp as f64 * (2.0 * std::f64::consts::PI * hz * i as f64 / 48000.0).sin()) as f32; 2]).collect();
+            let y = Limiter::run_offline(48000, -1.0, &x, 1.0);
+            let thd = thd_db(&y, hz);
+            assert!(thd < -80.0, "{hz} Hz, {over_db} dB of limiting: THD {thd:.1} dB");
+            let tp = true_peak(&y[y.len() - 2 * 48000..], 32, 128);
+            assert!(tp <= db2a(-1.0) && tp > db2a(-1.4), "{hz} Hz: true peak {:.3} dBTP", a2db(tp));
+        }
+    }
+
+    #[test]
+    fn the_hold_ends_and_the_gain_comes_back() {
+        // one peak: the gain is still down 15 ms later (inside the hold), and back within 0.5 dB
+        // 200 ms later (the hold, then the 60 ms release)
+        let mut x = vec![0.1f32; 2 * 48000];
+        x[2 * 1000] = 2.0;
+        x[2 * 1000 + 1] = 2.0;
+        let y = Limiter::run_offline(48000, -1.0, &x, 1.0);
+        let gain = |frame: usize| y[2 * frame] / x[2 * frame];
+        assert!(gain(1000 + 720) < 0.5, "15 ms after the peak the gain is {}", gain(1720));
+        assert!(gain(1000 + 9600) > 0.944, "200 ms after the peak the gain is {}", gain(10600));
     }
 }
