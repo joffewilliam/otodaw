@@ -236,6 +236,7 @@ fn env_for(dir: &Path) -> Rc<Env> {
         tools: dir.join("tools"),
         projects: dir.join("projects"),
         sample_folders: vec![],
+        instrument_folders: vec![],
         plugin_folders: vec![],
         song_folders: vec![dir.to_path_buf()],
         reports: dir.join("reports"),

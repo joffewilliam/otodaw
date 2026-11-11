@@ -8,7 +8,7 @@ use crate::song::toml_err;
 use std::path::{Path, PathBuf};
 
 /// The settings window also writes `playback`, `update_url` and the tables `[audio]`, `[agent]` and `[versions]` (docs/app_shell.md, part 8); only the editor reads them.
-pub const KEYS: [&str; 17] = ["tools", "projects", "sample_folders", "plugin_folders", "blocked_plugins", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows"];
+pub const KEYS: [&str; 18] = ["tools", "projects", "sample_folders", "instrument_folders", "plugin_folders", "blocked_plugins", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows"];
 pub const MCP_PORT: i64 = 7391;
 
 #[derive(Clone, Debug)]
@@ -17,6 +17,9 @@ pub struct Settings {
     /// The projects folder: one folder per project (docs/app_shell.md, part 2).
     pub projects: PathBuf,
     pub sample_folders: Vec<PathBuf>,
+    /// More folders of instrument files, beside the ones that come with the app
+    /// (`instrument_folders`; docs/instrument_files.md).
+    pub instrument_folders: Vec<PathBuf>,
     pub plugin_folders: Vec<PathBuf>,
     pub song_folders: Vec<PathBuf>,
     pub reports: PathBuf,
@@ -206,6 +209,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     let tools = if d.contains_key("tools") { one("tools")? } else { default_tools() };
     let projects = if d.contains_key("projects") { one("projects")? } else { default_projects() };
     let sample_folders = many("sample_folders")?;
+    let instrument_folders = many("instrument_folders")?;
     let plugin_folders = many("plugin_folders")?;
     let mut song_folders = many("song_folders")?;
     if song_folders.is_empty() {
@@ -216,6 +220,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
         tools,
         projects,
         sample_folders,
+        instrument_folders,
         plugin_folders,
         song_folders,
         reports,
@@ -237,6 +242,9 @@ impl Settings {
             format!("sample_folders = [{}]", self.sample_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")),
             format!("plugin_folders = [{}]", self.plugin_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")),
         ];
+        if !self.instrument_folders.is_empty() {
+            lines.push(format!("instrument_folders = [{}]", self.instrument_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")));
+        }
         if self.song_folders != vec![here.join("songs")] {
             lines.push(format!("song_folders = [{}]", self.song_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")));
         } else {

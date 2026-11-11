@@ -31,6 +31,10 @@ pub fn note(text: String) {
 pub fn take_notes() -> Vec<String> {
     #[cfg(windows)]
     imp::check_devices();
+    // files an instrument file's background loading could not read
+    for text in crate::instfile::take_problems() {
+        note(text);
+    }
     NOTES.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
 
@@ -91,6 +95,8 @@ fn user(e: impl std::fmt::Display) -> SeamError {
     SeamError::User(e.to_string())
 }
 
+use crate::builtins::Kept;
+
 impl Plugins for Catalog {
     fn list(&mut self) -> SeamR<Vec<PluginDesc>> {
         imp::list().map_err(user)
@@ -113,22 +119,39 @@ impl Plugins for Catalog {
     fn sampled(&mut self) -> SeamR<Vec<music_model::seams::SampledDesc>> {
         imp::sampled().map_err(user)
     }
+    // a built-in instrument that loads by name is measured in this process (`builtins::sound`);
+    // every other sound is a plugin's
     fn check_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        if let Some(r) = crate::builtins::sound(id, Kept::Use) {
+            return r.map_err(user);
+        }
         imp::check_sound(id, preset).map(Some).map_err(user)
     }
     fn check_sound_again(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        if let Some(r) = crate::builtins::sound(id, Kept::Use) {
+            return r.map_err(user);
+        }
         imp::check_sound_again(id, preset).map(Some).map_err(user)
     }
     fn test_sound(&mut self, id: &str, preset: Option<&str>) -> SeamR<Option<music_model::seams::SoundFacts>> {
+        if let Some(r) = crate::builtins::sound(id, Kept::Redo) {
+            return r.map_err(user);
+        }
         imp::test_sound(id, preset).map(Some).map_err(user)
     }
     fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
-        imp::kept_sound(id, preset).is_some()
+        self.kept_sound(id, preset).is_some()
     }
     fn kept_sound(&mut self, id: &str, preset: Option<&str>) -> Option<music_model::seams::SoundFacts> {
+        if let Some(r) = crate::builtins::sound(id, Kept::Only) {
+            return r.ok().flatten();
+        }
         imp::kept_sound(id, preset)
     }
     fn forget_sounds(&mut self, id: &str) -> SeamR<usize> {
+        if let Some(n) = crate::builtins::forget_sound(id) {
+            return Ok(n);
+        }
         let n = imp::forget_sounds(id).map_err(user)?;
         if let Some(f) = FORGOTTEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             f();
@@ -136,6 +159,9 @@ impl Plugins for Catalog {
         Ok(n)
     }
     fn kept_sounds(&mut self, sounds: &[(String, Option<String>)]) -> Vec<Option<music_model::seams::SoundFacts>> {
+        if sounds.iter().any(|s| music_model::builtin::kind_of(&s.0).is_some()) {
+            return sounds.iter().map(|s| self.kept_sound(&s.0, s.1.as_deref())).collect();
+        }
         imp::kept_sounds(sounds)
     }
     fn render_notes(&mut self) -> Vec<String> {

@@ -117,6 +117,10 @@ fn kind_word(d: &PluginDesc) -> &str {
 /// `name version (format)`; a built-in instrument: `Synth (built-in)`, with its preset.
 pub(super) fn desc_text(p: &PluginInst) -> String {
     if p.is_builtin() {
+        // an instrument loaded by name that this computer doesn't have
+        if crate::builtin::kind_of(&p.id) == Some(crate::builtin::INSTRUMENT) && crate::named::list().of_plugin(&p.id).is_none() {
+            return format!("{} (built-in, not installed: it plays silence)", p.name);
+        }
         return format!("{} (built-in{})", p.name, if p.preset.is_empty() { String::new() } else { format!(", preset {}", p.preset) });
     }
     let v = if p.version.is_empty() { String::new() } else { format!(" {}", p.version) };
@@ -132,6 +136,11 @@ pub(super) fn inst_line(p: &PluginInst) -> String {
             Some("drums") => {
                 let pads: Vec<String> = p.samples.iter().enumerate().filter(|(_, n)| !n.is_empty()).map(|(i, n)| format!("pad{}={n}", i + 1)).collect();
                 bits.push(if pads.is_empty() { "no pads".to_string() } else { pads.join(" ") });
+            }
+            Some(crate::builtin::INSTRUMENT) => {
+                if let Some(n) = crate::named::list().of_plugin(&p.id) {
+                    bits.push(format!("{} {}", if n.kit { "keys" } else { "plays" }, n.keys));
+                }
             }
             _ => {}
         }
@@ -441,6 +450,24 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         }
         return set_builtin(s, track, id, name, extra);
     }
+    // an instrument by its name: "Grand piano", or a start only one name has
+    if !v.starts_with("plugin:") && !["", "none", "samples"].contains(&v) {
+        if format.is_some() {
+            return bad("format= goes with instrument=plugin:\"<name>\"");
+        }
+        let list = crate::named::list_in(&s.env.settings);
+        return match list.find(v) {
+            Ok(n) => set_builtin(s, track, &n.plugin_id, &n.name, extra),
+            Err(e) => {
+                // an installed plugin's name without plugin: -> the way to write it
+                let plugs = s.plugins.borrow_mut().list().unwrap_or_default();
+                if let Some(d) = plugs.iter().find(|d| d.kind == "instrument" && lower(&d.name).starts_with(&lower(v))) {
+                    return bad(format!("instrument={v}: a plugin is loaded with instrument=plugin:\"{}\"", d.name));
+                }
+                bad(format!("instrument={v}: {e} (other kinds: instrument=synth, drums, sampler, plugin:\"<name or id>\", none)"))
+            }
+        };
+    }
     let preset = match extra {
         [one] if v.starts_with("plugin:") && lower(one).starts_with("preset=") => Some(py::strip(&one["preset=".len()..]).to_string()),
         _ => None,
@@ -467,9 +494,19 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         return Ok(vec![format!("{track}: note clips play their samples")]);
     }
     let Some(what) = v.strip_prefix("plugin:") else {
-        return bad(format!("instrument={v}: use instrument=plugin:\"<name or id>\", instrument=synth, drums or sampler, or instrument=none"));
+        return bad(format!("instrument={v}: use instrument=\"<instrument name>\", instrument=plugin:\"<name or id>\", instrument=synth, drums or sampler, or instrument=none"));
     };
-    let d = resolve(s, what, format)?;
+    let d = match resolve(s, what, format) {
+        Ok(d) => d,
+        Err(e) => {
+            // a built-in instrument's name after plugin: -> the command that loads it
+            let what = py::strip(what.trim_start_matches("instrument/"));
+            return match crate::named::list_in(&s.env.settings).find(what) {
+                Ok(n) => bad(format!("'{}' is a built-in instrument, not a plugin; load it with: {}", n.name, n.load_command(track))),
+                Err(_) => Err(e),
+            };
+        }
+    };
     if d.kind != "instrument" {
         return bad(format!("{} is an effect, not an instrument; add it with: fx {track} add plugin \"{}\"", d.name, d.name));
     }
@@ -928,9 +965,22 @@ fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], not
             }
             continue;
         }
+        // an instrument loaded by name: its six parameters, by any of their usual words
+        let k: &str = match (kind, lk.replace('_', " ").as_str()) {
+            (crate::builtin::INSTRUMENT, "gain" | "level") => "Volume",
+            (crate::builtin::INSTRUMENT, "filter cutoff" | "filter" | "brightness") => "Cutoff",
+            (crate::builtin::INSTRUMENT, "tuning" | "pitch") => "Tune",
+            (crate::builtin::INSTRUMENT, "velocity" | "vel" | "velocity sens") => "Velocity sensitivity",
+            _ => k,
+        };
+        let lk = k.to_lowercase();
         let lk = lk.as_str();
         if !ps.iter().any(|q| q.id.to_string() == lk || lower(&q.name).contains(lk)) {
-            return bad(format!("{} has no parameter '{k}'; the instrument panel lists them", p.name));
+            return bad(if kind == crate::builtin::INSTRUMENT {
+                format!("{} has no parameter '{k}'; it has {}", p.name, ps.iter().map(|q| lower(&q.name)).collect::<Vec<_>>().join(", "))
+            } else {
+                format!("{} has no parameter '{k}'; the instrument panel lists them", p.name)
+            });
         }
         let q = find_param(&ps, k, &p.name)?;
         if v == "default" {
@@ -941,7 +991,7 @@ fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], not
         p.set_param(q.id, &q.name, val);
     }
     // values equal to the preset's are left out, so the file says only what differs
-    let base = crate::builtin::preset_values(kind, &p.preset);
+    let base = crate::builtin::base_values(p);
     p.params.retain(|x| base.get(x.id as usize).map(|b| *b != x.value.v).unwrap_or(true));
     p.params.sort_by_key(|x| x.id);
     Ok(())
@@ -961,7 +1011,8 @@ fn pairs(vals: &[String]) -> CR<Vec<(String, String)>> {
 /// The key of a new built-in instrument: `<kind>_<track>` (`synth_keys`), with `_2`, `_3`, ...
 /// when that is taken. The same commands give the same file.
 fn builtin_key(song: &Song, id: &str, track: &str) -> String {
-    let base = format!("{}_{track}", crate::builtin::kind_of(id).unwrap_or("inst"));
+    // `synth_keys`; an instrument loaded by name: its own id, `grand_piano_keys`
+    let base = format!("{}_{track}", id.rsplit(':').next().filter(|w| !w.is_empty()).unwrap_or("inst"));
     let mut k = base.clone();
     let mut n = 2;
     while song.plugins.contains_key(&k) {
@@ -971,7 +1022,8 @@ fn builtin_key(song: &Song, id: &str, track: &str) -> String {
     k
 }
 
-/// `track set <t> instrument=synth|drums|sampler [preset=] [sample=] [pads=] [pad<n>=] [<param>=]`.
+/// `track set <t> instrument=synth|drums|sampler [preset=] [sample=] [pads=] [pad<n>=] [<param>=]`,
+/// and `instrument="<instrument name>" [<param>=]` (`named.rs`).
 /// The same kind again keeps its sound and applies the options on top.
 fn set_builtin(s: &mut Session, track: &str, id: &str, name: &str, extra: &[String]) -> CR<Vec<String>> {
     let sets = pairs(extra)?;

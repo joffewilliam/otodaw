@@ -154,22 +154,32 @@ impl Params {
 
     /// One control step at block frame `i`: advance smoothing, then apply automation lanes.
     pub fn control(&mut self, automation: &[ParamLane<'_>], i: usize) {
+        self.step();
+        for lane in automation {
+            if let Some(&v) = lane.values.get(i) {
+                self.lane(lane.id, v);
+            }
+        }
+    }
+
+    /// The smoothing part of `control`.
+    pub fn step(&mut self) {
         for k in 0..self.cur.len() {
             if self.left[k] > 0 {
                 self.left[k] -= 1;
                 self.cur[k] = if self.left[k] == 0 { self.value[k] as f32 } else { self.cur[k] + self.step[k] };
             }
         }
-        for lane in automation {
-            let k = lane.id as usize;
-            if k < self.cur.len() && !self.defs[k].hidden {
-                if let Some(&v) = lane.values.get(i) {
-                    let v = self.clamp(lane.id, v as f64);
-                    self.value[k] = v;
-                    self.cur[k] = v as f32;
-                    self.left[k] = 0;
-                }
-            }
+    }
+
+    /// An automation lane's value for parameter `id` at this control step.
+    pub fn lane(&mut self, id: u32, v: f32) {
+        let k = id as usize;
+        if k < self.cur.len() && !self.defs[k].hidden {
+            let v = self.clamp(id, v as f64);
+            self.value[k] = v;
+            self.cur[k] = v as f32;
+            self.left[k] = 0;
         }
     }
 

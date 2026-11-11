@@ -6,6 +6,7 @@
 //! - `render`, `master`: an offline render of a bar range and the master stage of render.py.
 //! - plugins: hosted VST3 and CLAP plugins in songs.
 //! - cache: the per-track render cache (a one-track change renders only what it feeds).
+//! - `instfile`: instrument files (docs/instrument_files.md) as devices: decoding, zone loading, measured sound.
 //! - `samples`: built samples as the mapping reads them.
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
@@ -20,6 +21,7 @@ pub mod cache;
 pub mod compare;
 pub mod edits;
 pub mod duck;
+pub mod instfile;
 pub mod mapping;
 pub mod measure;
 pub mod master;

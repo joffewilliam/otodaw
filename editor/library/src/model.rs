@@ -62,7 +62,8 @@ impl LibrarySeam for ModelLibrary {
         Ok(out)
     }
     fn search(&mut self, q: &IndexMap<String, PyVal>) -> SR<Found> {
-        let found=self.0.search(&query(q)).map_err(SeamError::User)?;
+        // the catalogue instruments are left out: `sample` can't load one (`instruments` finds instruments)
+        let found=self.0.search_in(&query(q), &crate::Scope { no_instruments: true, ..Default::default() }).map_err(SeamError::User)?;
         Ok(Found { rows: found.hits.iter().map(|h| row(&self.0, h)).collect(), total: found.total, unused: found.unused })
     }
     fn get(&mut self, id: &str) -> SR<Option<PyVal>> { Ok(self.0.get(id).map(record)) }

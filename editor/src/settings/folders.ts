@@ -1,5 +1,5 @@
-// Sample folders and plugin folders: Settings > Sounds, Settings > Plugins and the wizard's Sounds
-// step. The index of samples is built in Rust (`samples_rescan`, editor/core/src/samples_scan.rs); the
+// Sample folders, instrument folders and plugin folders: Settings > Sounds, Settings > Plugins and
+// the wizard's Sounds step. The index of samples is built in Rust (`samples_rescan`, editor/core/src/samples_scan.rs); the
 // plugins are found by the scanner in editor/plughost (`browser_plugins`).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -7,7 +7,7 @@ import { addFolder, hasSurge, pluginRows, pluginSummary, removeFolder, scanFailu
 import { pickFolder, saveSettings, settings } from "./store";
 import { errText, esc, folderListHtml, guarded, type Mounted } from "./ui";
 
-type Key = "sample_folders" | "plugin_folders";
+type Key = "sample_folders" | "instrument_folders" | "plugin_folders";
 
 /// A list of folders with **Add folder**. Returns the pieces so the caller can react to a change.
 function folderList(host: HTMLElement, key: Key, locked: string[], onChange: (list: string[]) => void): { err: HTMLElement; redraw(): void } {
@@ -87,6 +87,13 @@ export function mountSampleFolders(host: HTMLElement): Mounted {
   });
   loadCount();
   return { dispose() { un.then((f) => f()); host.innerHTML = ""; } };
+}
+
+/// More folders of instrument files (docs/instrument_files.md), beside the ones that come with the
+/// app. The instrument lists read the folders again on their own.
+export function mountInstrumentFolders(host: HTMLElement): Mounted {
+  folderList(host, "instrument_folders", [], () => {});
+  return { dispose() { host.innerHTML = ""; } };
 }
 
 /// The plugin folders (the standard ones shown first, which can't be removed), **Rescan**, and in

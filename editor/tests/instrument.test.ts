@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   arpLine, arpOf, arpOffLine, layerAddLine, layerChoices, layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links,
-  chooseLine, current, fromPos, groups, num, padLine, panelKey, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
+  chooseLine, current, familyLabel, fromPos, groups, infoKind, nameGroups, nameLine, num, padLine, panelKey, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
   word, type Info, type InstSong, type Param,
 } from "../src/rack/instrument_model.ts";
 
@@ -34,6 +34,31 @@ test("what a track plays", () => {
   assert.deepEqual(current(song, "kick"), { kind: "samples" });
   assert.deepEqual(current(null, "kick"), { kind: "samples" });
   assert.deepEqual(sampleNames(song), ["kick", "hat"]);
+});
+
+test("an instrument with a name", () => {
+  const s: InstSong = {
+    tracks: [{ name: "keys", instrument: "p1" }, { name: "pad", instrument: "a1" }],
+    plugins: {
+      p1: { name: "Grand piano", id: "builtin:inst:grand_piano", format: "builtin", params: [{ id: 3, name: "Cutoff", value: 4000 }] },
+      a1: { name: "Synth", id: "builtin:synth", format: "builtin" },
+    },
+  };
+  const k = current(s, "keys");
+  assert.ok(k.kind === "instrument" && k.id === "inst:grand_piano" && k.name === "Grand piano" && k.set.get(3) === 4000);
+  assert.equal(infoKind(k), "inst:grand_piano");
+  assert.equal(infoKind(current(s, "pad")), "synth");
+  assert.equal(nameLine("keys", "Grand piano"), 'track set keys instrument="Grand piano"');
+  assert.equal(nameLine("my track", "Flute"), 'track set "my track" instrument="Flute"');
+  // the list: families as they come, with the track's own instrument first when it isn't installed
+  const fams = [{ family: "piano", items: [{ name: "Grand piano", id: "inst:grand_piano" }] }, { family: "strings", items: [{ name: "Violin", id: "inst:violin" }] }, { family: "", items: [] }];
+  assert.deepEqual(nameGroups(fams, k).map((g) => g.label), ["Piano", "Strings"]);
+  assert.deepEqual(nameGroups([fams[1]], k), [{ label: "Not installed", items: [{ name: "Grand piano", id: "inst:grand_piano" }] }, { label: "Strings", items: fams[1].items }]);
+  assert.deepEqual(nameGroups([], current(s, "pad")), []);
+  assert.equal(familyLabel("drums"), "Drums");
+  // another instrument on the track builds the panel again
+  const other = { ...s, plugins: { ...s.plugins, p1: { ...s.plugins!.p1, id: "builtin:inst:violin", name: "Violin" } } };
+  assert.notEqual(panelKey(s, "keys"), panelKey(other, "keys"));
 });
 
 test("command lines", () => {

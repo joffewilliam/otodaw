@@ -67,6 +67,24 @@ tune, gain, round-robin group).
   (`detect_slices`). Each slice plays on its own key from `Slice key` up and has its own pitch,
   gain and reverse. Slices get short fades at both ends.
 
+### Instrument files
+
+`Sampler::instrument()` is the player of an instrument file (`docs/instrument_files.md`): the
+same sampler with the file's zones and six parameters (`INSTRUMENT_PARAMS`: Volume, Attack,
+Release, Cutoff, Tune, Velocity sensitivity). The filter is a 12 dB low pass that is left out
+while Cutoff is fully open.
+
+- **Late zones.** A zone can get its audio after it is made (`Zone::later`, `Later`). `Later::set`
+  runs off the audio thread, once; the audio code only looks (one atomic read). A note on a zone
+  with no audio yet is silent and marks the zone wanted (`Later::want`), or calls the `on_miss`
+  hook, which an offline render uses to read the file at once.
+- **One-shots.** A zone with `one_shot` plays to its end whatever the note's length.
+- **Choke groups.** A note on a zone of group n fades out every sounding voice of group n.
+- **Loops per zone.** A zone's `loop_frames` are its loop; a zone without them doesn't loop.
+- **Round robin.** Zones with the same ranges play in turn by `rr`, and the turn starts over on
+  `reset`, so the same notes pick the same samples in every render.
+- A velocity between two layers plays the nearer layer.
+
 ## Drum sampler
 
 `Drums` has 16 pads on keys 36 to 51 (the base key is a parameter). Each pad has one sample and
@@ -131,7 +149,7 @@ params = [
 
 | Key | Means |
 | --- | --- |
-| `id` | `builtin:synth`, `builtin:drums` or `builtin:sampler`. |
+| `id` | `builtin:synth`, `builtin:drums`, `builtin:sampler`, or `builtin:inst:<id>` for an instrument file (`docs/instrument_files.md`, "In a song"). |
 | `preset` | The synth's factory preset. Empty: the synth's defaults. |
 | `samples` | The sampler's sample (one song sample name, a slice like `loop.3` allowed), or the drum pads in order (up to 16, `""` = empty pad). |
 | `params` | The values that differ from the preset, by the instrument's parameter id. |
@@ -142,8 +160,12 @@ params = [
 - The sampler slices its sample at the sample's `chop` edit when it has one, else at its
   transients (`detect_slices`). Stored slice points are a `chop at <seconds> ...` edit, which
   the `slice` command and the slice editor write (`docs/guide/slices.md`); slice n plays on the key n above `First slice key`. A sample with no clear pitch plays at its own speed on key 60.
+- An instrument with a name (`track set <t> instrument="Grand piano"`) is an instrument file or
+  a generated instrument; `music_model::named` is the one list of both. A song that names an
+  instrument file this computer doesn't have opens, and that track is silent.
 - The offline render and the live player build the same device (`songrender::builtins`). It is
-  rebuilt only when its preset or samples change. A changed value goes to the playing device as
+  rebuilt only when its preset or samples change (for an instrument file: when its definition
+  changes). A changed value goes to the playing device as
   a set value, at once and smoothed, so held notes go on sounding (`Mapped::params`).
 - The piano roll's keys play on the track's instrument in the live engine (`audition_key`),
   stopped or playing, through the track's fader.
@@ -388,6 +410,7 @@ rounding helpers for every f32 up to 2^24:
 | --- | --- |
 | `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT, rounding helpers (`util.rs`) |
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
+| `tests/instrument.rs` | The instrument file player of `sampler.rs`: zone choice, round robin, one-shots, choke groups, late zones, loops, the parameters. Its audio is sines it makes. |
 | `tests/drums.rs` | `drums.rs` |
 | `tests/synth.rs` | `synth/` (including the AVX2 unison code and the SIMD filters of `filter.rs` against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
 | `tests/expression.rs` | `expr.rs`, and expression in `sampler.rs` and `synth/` |
