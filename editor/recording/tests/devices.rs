@@ -274,10 +274,29 @@ fn the_engine_param_message_switches_the_click_while_playing() {
 // Input monitor
 
 /// A pass-through effect that pushes `extra` frames into the monitor's ring on every block,
-/// after the monitor has read its share: a stand-in for an input clock that runs fast.
+/// after the monitor has read its share: a stand-in for an input clock that runs fast (or slow).
+/// With `sine` set, `extra` is refilled each block with the next frames of a 440 Hz sine at 0.5,
+/// from frame `sine`.
 struct Feeder {
     producer: FrameProducer,
     extra: Vec<f32>,
+    sine: Option<u64>,
+}
+
+/// Frames `from..from + n` of the 440 Hz sine at 0.5, interleaved stereo.
+fn sine_frames(from: u64, n: usize) -> Vec<f32> {
+    (from..from + n as u64).flat_map(|t| [sine_at(t), sine_at(t)]).collect()
+}
+
+fn sine_at(t: u64) -> f32 {
+    0.5 * (std::f64::consts::TAU * 440.0 * t as f64 / 48000.0).sin() as f32
+}
+
+/// The largest step from one frame to the next of the 440 Hz sine at 0.5.
+const SINE_STEP: f32 = 0.5 * std::f32::consts::TAU * 440.0 / 48000.0;
+
+fn largest_step(x: &[f32]) -> f32 {
+    x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max)
 }
 
 impl Device for Feeder {
@@ -292,6 +311,13 @@ impl Device for Feeder {
         let n = ctx.frames;
         ctx.output[0][..n].copy_from_slice(&ctx.input[0][..n]);
         ctx.output[1][..n].copy_from_slice(&ctx.input[1][..n]);
+        if let Some(t) = self.sine.as_mut() {
+            for (i, f) in self.extra.chunks_exact_mut(2).enumerate() {
+                f[0] = sine_at(*t + i as u64);
+                f[1] = f[0];
+            }
+            *t += (self.extra.len() / 2) as u64;
+        }
         self.producer.push(&self.extra);
     }
     fn reset(&mut self) {}
@@ -335,11 +361,15 @@ fn the_monitor_starts_with_the_prime_delay_and_passes_the_input_unchanged() {
     let out = render_monitor(mon, None, 256 * 6);
     // the first read leaves `prime` frames in the ring: it starts at frame 20000 - 512 - 256
     let first = 20000 - 512 - 256;
-    // after the 5 ms gain ramp the output is the input, sample for sample
-    for j in 300..768 {
+    // after the 5 ms gain ramp the output is the input, sample for sample, up to the 1 ms
+    // (48-frame) fade-out before the ring runs dry
+    for j in 300..720 {
         let want = (first + j) as f32 / 65536.0;
         assert_eq!(out[j], want, "output frame {j}");
     }
+    // the fade goes down to silence with no step
+    assert!(out[720..768].windows(2).all(|w| w[1] < w[0]));
+    assert!(out[767] < 0.3 / 48.0, "{}", out[767]);
     // the ring ran dry after that: one underrun, then silence
     assert_eq!(stats.underruns.load(Ordering::Relaxed), 1);
     assert!(out[768..].iter().all(|v| *v == 0.0));
@@ -355,13 +385,45 @@ fn the_monitor_skips_ahead_when_the_input_clock_runs_fast() {
     let stats = mon.stats();
     // the feeder adds 300 frames more than the monitor reads, each block
     let extra = ramp(700, 700 + 556);
-    let out = render_monitor(mon, Some(Feeder { producer: p, extra: extra.clone() }), 256 * 80);
+    let out = render_monitor(mon, Some(Feeder { producer: p, extra: extra.clone(), sine: None }), 256 * 80);
     assert!(stats.skipped.load(Ordering::Relaxed) > 0, "the monitor never skipped");
     // the delay stays within prime + window + a block
     assert!(stats.fill.load(Ordering::Relaxed) <= 512 + 1024 + 256, "fill {}", stats.fill.load(Ordering::Relaxed));
     // it keeps playing: no underrun after it first started
     assert_eq!(stats.underruns.load(Ordering::Relaxed), 0);
     assert!(out[256 * 20..].iter().any(|v| *v != 0.0));
+}
+
+#[test]
+fn a_skip_ahead_crossfades_with_no_click() {
+    let (mut p, c, _) = frame_ring(1 << 17);
+    p.push(&sine_frames(0, 700));
+    let mut mon = InputMonitor::new(c, 512, 1024);
+    mon.set_param(monitor::PARAM_MONITOR, 1.0);
+    let stats = mon.stats();
+    // 307 frames a block more than the monitor reads: it skips about every 4 blocks (by a
+    // number of frames that is not a whole number of the sine's periods)
+    let out = render_monitor(mon, Some(Feeder { producer: p, extra: vec![0.0; 2 * 563], sine: Some(700) }), 256 * 80);
+    assert!(stats.skipped.load(Ordering::Relaxed) > 5000, "skipped {}", stats.skipped.load(Ordering::Relaxed));
+    assert_eq!(stats.underruns.load(Ordering::Relaxed), 0);
+    // a jump to another place in the sine would step by up to 1.0
+    let step = largest_step(&out[256 * 4..]);
+    println!("skip ahead: largest step {step:.4} ({:.2}x the sine's own)", step / SINE_STEP);
+    assert!(step < 1.6 * SINE_STEP, "largest step {step} ({:.2}x the sine's own)", step / SINE_STEP);
+}
+
+#[test]
+fn running_dry_and_starting_again_fade_with_no_click() {
+    let (p, c, _) = frame_ring(1 << 17);
+    let mut mon = InputMonitor::new(c, 512, 1024);
+    mon.set_param(monitor::PARAM_MONITOR, 1.0);
+    let stats = mon.stats();
+    // 200 frames a block, the monitor reads 256: it runs dry, waits, starts again, many times
+    let out = render_monitor(mon, Some(Feeder { producer: p, extra: vec![0.0; 2 * 200], sine: Some(0) }), 256 * 200);
+    assert!(stats.underruns.load(Ordering::Relaxed) >= 5, "underruns {}", stats.underruns.load(Ordering::Relaxed));
+    let step = largest_step(&out);
+    println!("run dry and start again: largest step {step:.4} ({:.2}x the sine's own)", step / SINE_STEP);
+    assert!(step < 1.6 * SINE_STEP, "largest step {step} ({:.2}x the sine's own)", step / SINE_STEP);
 }
 
 fn sine(freq: f64, amp: f32) -> recording::sim::Performer {
