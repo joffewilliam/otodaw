@@ -1,0 +1,24 @@
+name = "Male voice"
+family = "choir"
+kind = "pitched"
+programs = []
+words = ["solo voice", "singer", "tenor", "vocal", "aah", "vowel"]
+licence = "CC0-1.0"
+credit = "Legato vocal tutorial; the voice of Karoryfer Hadzi-Fia, Karoryfer Samples"
+source = "libs/legato_vocal_tutorial"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 20
+release_ms = 200
+
+[options]
+step = 1
+max_seconds = 6
+
+[[parts]]
+folder = "Samples/vowel_sustain/a"
+match = '^vowel_a_(?P<note>[a-g]b?\d)$'
+loops = true
+skip = '_c3$'

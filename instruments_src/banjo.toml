@@ -1,0 +1,23 @@
+name = "Banjo"
+family = "guitar"
+kind = "pitched"
+programs = [105]
+words = ["six-string banjo", "guitar banjo", "bluegrass", "country", "folk", "plucked"]
+licence = "CC0-1.0"
+credit = "Ganjo; an SX six-string banjo recorded, edited and mapped by itsclipping"
+source = "libs/ganjo"
+licence_file = "ganjo-main/LICENSE.md"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 250
+
+[options]
+step = 1
+round_robins = 2
+max_seconds = 5
+fade_seconds = 1.5
+
+[[parts]]
+folder = "ganjo-main/Common"

@@ -1,0 +1,25 @@
+name = "Electric piano"
+family = "keys"
+kind = "pitched"
+programs = [4]
+words = ["rhodes", "fender rhodes", "tine piano", "epiano", "soul", "jazz", "seventies"]
+licence = "CC0-1.0"
+credit = "jRhodes3c, General MIDI version; a 1977 Rhodes Mark I recorded by Jeff Learman"
+source = "libs/discordgm_rhodes"
+licence_file = "005-Electric Piano 1.sfz"
+range = [28, 96]
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 350
+
+[options]
+step = 1
+octave = 0
+max_seconds = 8
+fade_seconds = 2.5
+
+[[parts]]
+folder = "005-Electric Piano 1"
+match = '^A_(?P<index>\d{3})_'
