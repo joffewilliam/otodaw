@@ -19,6 +19,8 @@ music-engine = { path = "../engine" }
 [dev-dependencies]
 # WAV reading and writing in tests and the render example (Apache-2.0)
 hound = "3.5"
+# FLAC reading in the measuring example (reference recordings; Apache-2.0)
+claxon = "0.4"
 
 [[test]]
 name = "rt_alloc"
