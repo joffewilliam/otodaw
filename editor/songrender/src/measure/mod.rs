@@ -578,6 +578,16 @@ pub fn measure_report(song: &Song, first: i64, last: i64, res: &Rendered, sample
         }
     }
 
+    // ------------------------------------------------ the song as a whole
+    {
+        let secs: Vec<f64> = starts.iter().map(|x| *x as f64 / sr).collect();
+        let bars = engine::mix_check::Bars { first, starts: secs };
+        let stems: Vec<(&str, &[f32], &[f32])> = s.tracks.iter().filter(|t| t.kind == "track").filter_map(|t| res.stems.get(&t.name).map(|x| (t.name.as_str(), x[0].as_slice(), x[1].as_slice()))).collect();
+        let heard = engine::song_sound::listen_audio(&res.audio[0], &res.audio[1], SR as u32, &stems, Some(&bars), &music_model::render_check::stated_jobs(s));
+        let checks = music_model::quality::Checks::for_song(s, &cfg.genres, None);
+        flags.extend(music_model::quality::heard_findings(s, &checks, heard).into_iter().filter(|f| f.tier != engine::song_sound::Tier::Note).map(|f| f.line));
+    }
+
     // ------------------------------------------------ genre check
     if s.info.genre.is_empty() {
         body.push("genre check: skipped, the song has no genre (song genre=<id>)".into());

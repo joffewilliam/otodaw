@@ -25,8 +25,8 @@ You can't hear, so you check a render with numbers. After `render`, call `levels
 
 ## Problems in a render
 
-`levels` prints a line for each of these, and `done` says when the last render has any (these
-don't stop it). The line names the bars and, with stems, the worst track. Fix the track it names,
+`levels` prints a line for each of these, and `done` says when the last render has any. The last
+two rows stop `done` for a turn that built the song (topic `done`). The line names the bars and, with stems, the worst track. Fix the track it names,
 render the bars again with `levels render=<bars>`, and repeat until the line goes.
 
 | Line | What it means | What to do |
@@ -36,7 +36,9 @@ render the bars again with `levels render=<bars>`, and repeat until the line goe
 | `clipping` | Samples sit flat at the top of the wave. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
 | `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
 | `phase` | Left and right barely match in a loud part. | Narrow the track: `track set <t> stereo=-50`, or `fx <track> add midside side=-6dB`. |
-| `pushed loud` | Few tracks play, and the master raised this render to full loudness. It needs stems, so `levels render=<bars>` shows it. | Render the whole song with `render all` so the loudest part sets the level, or add tracks to the part. |
+| `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels render=all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
+| `silent`, `no change`, `build doesn't rise`, `drop not bigger`, `rumble` | What the render shows over its bars. | The line says the change. Topic `done` lists the limits. |
+| `too much low end`, `dull top end` and the other band lines, `mono` | Only on a render of the whole song: its spectrum and width against the genre's reference tracks. | The line names the tracks and the dB. |
 
 A `harsh` or `resonance` line in quiet bars still counts: the fix is the same cut.
 

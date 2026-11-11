@@ -471,7 +471,8 @@ impl Inner {
         }
         let settings = self.settings.clone();
         match tokio::task::spawn_blocking(move || levels::last_render_text(&song, &settings)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
-            Ok(t) => text(if first_render { format!("{}\n{t}", in_batch::FIRST_RENDER) } else { t }),
+            Ok(t) => text(if first_render { format!("{}
+{t}", in_batch::FIRST_RENDER) } else { t }),
             Err(e) => fail(e),
         }
     }

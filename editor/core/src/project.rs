@@ -50,6 +50,15 @@ pub fn cache_name(name: &str, folder: &Path) -> String {
     format!("{name}-{h:08x}")
 }
 
+/// Keeps `text` as the song's first message when the song has no clips yet: a turn that starts
+/// on an empty song is the one that says what the song is to be, and `done` holds the song
+/// against it (`music_model::quality::Brief`).
+pub fn keep_first_message(settings: &Settings, song: &Path, text: &str) {
+    if music_model::song::Song::load(song).is_ok_and(|s| s.clips.is_empty()) {
+        let _ = music_model::quality::Brief::store(&Layout::of(song, settings).logs, text);
+    }
+}
+
 /// Where a song's files go.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {

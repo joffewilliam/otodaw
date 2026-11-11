@@ -667,6 +667,10 @@ impl Chat {
             let open_opts = saved.as_ref().and_then(|x| i.session_opts.get(x).cloned());
             (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.effort(kind.id()), now.agent.daily_limit, own, open_opts)
         };
+        // what the user asks of a song that is still empty is what done holds it against
+        if let (Some(p), Some(s)) = (&song_path, self.0.lock().unwrap().settings.clone()) {
+            editor_core::project::keep_first_message(&s, p, &texts.join("\n\n"));
+        }
         // the spending limit: no turn starts once today's spend has reached it, and a raised
         // limit or a new day lets batches run again
         let auth = self.auth(kind);

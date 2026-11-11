@@ -14,6 +14,7 @@
 //! are named. They aren't a measure of a good mix.
 
 use crate::mix_check::{windows_of, Bars, Problem, Spectrum, Stem, FFT};
+use crate::song_sound::{vol_change, TrackFacts};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -53,7 +54,7 @@ pub const FIGHT_BAND_SHARE: f64 = 0.15;
 const FIGHT_BANDS: usize = 4;
 
 /// Frame size for the shape of a hit: about 20 ms.
-const FINE: usize = 1024;
+pub(crate) const FINE: usize = 1024;
 /// A stem is a hit when the strongest fifth of its frames stands this far over its median frame.
 pub const HIT_DB: f64 = 10.0;
 /// A low stem is a kick when its hits stand this far over its median frame, or it's named kick.
@@ -103,7 +104,7 @@ impl Job {
         }
     }
 
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Job::Kick => "kick",
             Job::Drum => "drum",
@@ -137,11 +138,13 @@ pub struct StemFrames {
     /// How far its hits stand over its in-between frames (dB), and its share of energy under 250 Hz.
     pub shape: (f64, f64, f64),
     /// Energy of each `FINE`-sized frame, for the shape of its hits.
-    fine: Vec<f64>,
+    pub(crate) fine: Vec<f64>,
     /// K-weighted energy of each FFT-sized frame.
-    k: Vec<f64>,
+    pub(crate) k: Vec<f64>,
     /// Energy per band of each frame.
-    bands: Vec<[f64; 7]>,
+    pub(crate) bands: Vec<[f64; 7]>,
+    /// Side level against mid plus side, in percent: 0 is mono.
+    pub(crate) width: f64,
 }
 
 /// How a stem's job reads from its sound: how far its hits stand over its in-between frames, as
@@ -214,15 +217,20 @@ fn assign_jobs(tracks: &mut [StemFrames], ws: &[Win], stated: &HashMap<String, S
 /// Reads a stem's frames.
 fn frames_of(mut stem: Stem, spec: &mut Spectrum, sr: u32) -> StemFrames {
     let (mut l, mut r) = (Vec::new(), Vec::new());
-    let name = stem.name.clone();
     let total = stem.frames;
+    stem.read(0, total, &mut l, &mut r);
+    frames_from(stem.name.clone(), &l, &r, spec, sr)
+}
+
+/// The frames of a stem that is in memory.
+fn frames_from(name: String, l: &[f32], r: &[f32], spec: &mut Spectrum, sr: u32) -> StemFrames {
+    let total = l.len().min(r.len());
     let bins = FFT / 2 + 1;
     let mut p = vec![0f64; bins];
     let (mut k, mut bands) = (Vec::with_capacity(total / FFT), Vec::with_capacity(total / FFT));
     let hz = sr as f64 / FFT as f64;
-    stem.read(0, total, &mut l, &mut r);
     let edge: Vec<usize> = (0..bins).map(|i| band_of(i as f64 * hz)).collect();
-    for chunk in 0..l.len() / FFT {
+    for chunk in 0..total / FFT {
         let a = chunk * FFT;
         p.iter_mut().for_each(|v| *v = 0.0);
         spec.add(l[a..a + FFT].iter().map(|v| *v as f64), &mut p);
@@ -240,7 +248,13 @@ fn frames_of(mut stem: Stem, spec: &mut Spectrum, sr: u32) -> StemFrames {
         bands.push(b.map(|v| v / w));
     }
     let fine = l.chunks(FINE).zip(r.chunks(FINE)).map(|(a, b)| a.iter().chain(b).map(|v| (*v as f64).powi(2)).sum::<f64>() / (2 * FINE) as f64).collect();
-    StemFrames { name, job: Job::Held, shape: (0.0, 0.0, 0.0), fine, k, bands }
+    let (mut mm, mut ss) = (0f64, 0f64);
+    for (a, b) in l.iter().zip(r) {
+        mm += ((a + b) as f64 / 2.0).powi(2);
+        ss += ((a - b) as f64 / 2.0).powi(2);
+    }
+    let width = if mm + ss > 0.0 { 100.0 * ss.sqrt() / (mm.sqrt() + ss.sqrt()) } else { 0.0 };
+    StemFrames { name, job: Job::Held, shape: (0.0, 0.0, 0.0), fine, k, bands, width }
 }
 
 fn band_of(f: f64) -> usize {
@@ -248,7 +262,7 @@ fn band_of(f: f64) -> usize {
 }
 
 /// A window of the render, in frames, with its bars.
-struct Win {
+pub(crate) struct Win {
     a: usize,
     b: usize,
     bars: (i64, i64),
@@ -327,11 +341,21 @@ fn longest(hit: &[bool]) -> Option<(usize, usize)> {
 
 /// Reads the stems of the tracks in `plain` (every stem when it's empty): group and return stems
 /// are other tracks added up and would count twice.
-fn read_tracks(stems: &Path, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Option<(Vec<StemFrames>, Vec<Win>)> {
+pub(crate) fn read_tracks(stems: &Path, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Option<(Vec<StemFrames>, Vec<Win>)> {
     let files: Vec<Stem> = crate::mix_check::stem_files(stems).iter().filter_map(|p| Stem::open(p)).filter(|s| plain.is_empty() || plain.contains(&s.name)).filter(|s| !not_music(&s.name)).collect();
     let sr = files.first()?.sr;
     let mut spec = Spectrum::new(sr);
     let mut tracks: Vec<StemFrames> = files.into_iter().map(|s| frames_of(s, &mut spec, sr)).collect();
+    let frames = tracks.iter().map(|t| t.k.len()).max()?;
+    let ws = wins_of(frames, sr, bars);
+    assign_jobs(&mut tracks, &ws, stated);
+    Some((tracks, ws))
+}
+
+/// `read_tracks` for stems that are in memory: name, left and right.
+pub(crate) fn tracks_from(stems: &[(&str, &[f32], &[f32])], sr: u32, bars: Option<&Bars>, stated: &HashMap<String, String>) -> Option<(Vec<StemFrames>, Vec<Win>)> {
+    let mut spec = Spectrum::new(sr);
+    let mut tracks: Vec<StemFrames> = stems.iter().filter(|s| !not_music(s.0)).map(|(n, l, r)| frames_from(n.to_string(), l, r, &mut spec, sr)).collect();
     let frames = tracks.iter().map(|t| t.k.len()).max()?;
     let ws = wins_of(frames, sr, bars);
     assign_jobs(&mut tracks, &ws, stated);
@@ -347,19 +371,31 @@ pub fn not_music(name: &str) -> bool {
 /// The balance problems of a render, from its stems: the worst ones, at most `MAX_FINDINGS`.
 /// `stated` maps a track to the job the agent gave it; `plain` is the tracks to read.
 pub fn check(stems: &Path, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Vec<Found> {
+    check_with(stems, bars, stated, plain, &[])
+}
+
+/// `check`, with the faders of the song's tracks, so a line that says how far to lower a track
+/// also says the value to set.
+pub fn check_with(stems: &Path, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>, faders: &[TrackFacts]) -> Vec<Found> {
     let Some((tracks, ws)) = read_tracks(stems, bars, stated, plain) else { return vec![] };
-    judge(&tracks, &ws)
+    judge(&tracks, &ws, faders)
+}
+
+/// `lower it about 4 dB: track set pad vol=-10 (it is -6 now)`.
+fn lower(faders: &[TrackFacts], name: &str, db: f64) -> String {
+    let n = db.ceil().max(1.0);
+    format!("lower it about {n:.0} dB: {}", vol_change(faders, name, -n))
 }
 
 /// The problems of tracks already read.
-fn judge(tracks: &[StemFrames], ws: &[Win]) -> Vec<Found> {
+fn judge(tracks: &[StemFrames], ws: &[Win], faders: &[TrackFacts]) -> Vec<Found> {
     let levels: Vec<Vec<f64>> = tracks.iter().map(|t| ws.iter().map(|w| level(&t.k, w)).collect()).collect();
     let hits: Vec<Vec<f64>> = tracks.iter().map(|t| ws.iter().map(|w| hit_level(&t.k, w)).collect()).collect();
     let loudest: Vec<f64> = (0..ws.len()).map(|w| levels.iter().map(|l| l[w]).fold(f64::NEG_INFINITY, f64::max)).collect();
     let plays = |t: usize, w: usize| levels[t][w] > loudest[w] - PLAYS_WITHIN_DB && loudest[w] > QUIET_DB;
 
     let mut found: Vec<Finding> = vec![];
-    too_loud(tracks, ws, &levels, &hits, &plays, &mut found);
+    too_loud(tracks, ws, &levels, &hits, &plays, faders, &mut found);
     fights(tracks, ws, &plays, &mut found);
 
     found.sort_by(|a, b| b.weight.total_cmp(&a.weight));
@@ -378,7 +414,7 @@ fn judge(tracks: &[StemFrames], ws: &[Win]) -> Vec<Found> {
     out
 }
 
-fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<f64>], plays: &dyn Fn(usize, usize) -> bool, out: &mut Vec<Finding>) {
+fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<f64>], plays: &dyn Fn(usize, usize) -> bool, faders: &[TrackFacts], out: &mut Vec<Finding>) {
     // a backing sound over the kick's hits
     for (t, tr) in tracks.iter().enumerate().filter(|(_, x)| x.job.backing()) {
         let over: Vec<f64> = (0..ws.len())
@@ -392,7 +428,7 @@ fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<
             let kick = tracks.iter().find(|x| x.job == Job::Kick).map(|x| x.name.as_str()).unwrap_or("the kick");
             out.push(Finding {
                 weight: (b + 1 - a) as f64 * db,
-                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("{db:.0} dB over the hits of {kick}; turn it down with track set {} vol=", tr.name)), tracks: vec![tr.name.clone()] },
+                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("{db:.0} dB over the hits of {kick}, and a held sound stays under {OVER_KICK_DB:.0} dB over them; {}", lower(faders, &tr.name, db - OVER_KICK_DB + 1.0))), tracks: vec![tr.name.clone()] },
             });
         }
     }
@@ -408,7 +444,7 @@ fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<
             let kick = tracks.iter().find(|x| x.job == Job::Kick).map(|x| x.name.as_str()).unwrap_or("the kick");
             out.push(Finding {
                 weight: (b + 1 - a) as f64 * (HAT_UNDER_KICK_DB - db + 1.0),
-                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("its hits are only {db:.0} dB under the hits of {kick}; turn it down with track set {} vol=", tr.name)), tracks: vec![tr.name.clone()] },
+                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("its hits are only {db:.0} dB under the hits of {kick}, and a hat sits {HAT_UNDER_KICK_DB:.0} dB or more under them; {}", lower(faders, &tr.name, HAT_UNDER_KICK_DB - db + 1.0))), tracks: vec![tr.name.clone()] },
             });
         }
     }
@@ -422,7 +458,7 @@ fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<
                 let db = over[a..=b].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
                 out.push(Finding {
                     weight: (b + 1 - a) as f64 * (db + 4.0),
-                    found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("{db:.0} dB over {}; turn it down with track set {} vol=", vocal.name, tr.name)), tracks: vec![tr.name.clone(), vocal.name.clone()] },
+                    found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("{db:.0} dB over {}, and the vocal stays on top; {}", vocal.name, lower(faders, &tr.name, db - OVER_VOCAL_DB + 1.0))), tracks: vec![tr.name.clone(), vocal.name.clone()] },
                 });
             }
         }
@@ -444,7 +480,14 @@ fn too_loud(tracks: &[StemFrames], ws: &[Win], levels: &[Vec<f64>], hits: &[Vec<
             let others = crowd[a..=b].iter().max().copied().unwrap_or(0);
             out.push(Finding {
                 weight: (b + 1 - a) as f64 * 10.0 * share,
-                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!("{:.0}% of the energy of all {} tracks that play; turn it down or thin it", share * 100.0, others + 1)), tracks: vec![tr.name.clone()] },
+                found: Found { problem: Problem::of_stems("too loud", place_of(ws, a, b), tr.name.clone(), format!(
+                        "{:.0}% of the energy of all {} tracks that play, and no track but the kick and bass holds {:.0}%; {}, or take out notes so it plays less",
+                        share * 100.0,
+                        others + 1,
+                        SHARE * 100.0,
+                        // down to two fifths of the energy
+                        lower(faders, &tr.name, 10.0 * ((share.min(0.99) / (1.0 - share.min(0.99))) / (0.4 / 0.6)).log10())
+                    )), tracks: vec![tr.name.clone()] },
             });
         }
     }
@@ -472,6 +515,13 @@ fn fights(tracks: &[StemFrames], ws: &[Win], plays: &dyn Fn(usize, usize) -> boo
             }
             if let Some((s, e, band, share, band_share)) = best {
                 let (name, lo, hi) = BANDS[band];
+                // the one that gives way: not the kick or the bass, else the second
+                let (keep, cut) = if matches!(x.job, Job::Kick | Job::Bass) || !matches!(y.job, Job::Kick | Job::Bass) { (x, y) } else { (y, x) };
+                let how = if band < 2 && !matches!(cut.job, Job::Kick | Job::Bass) {
+                    format!("eq {} add lowcut {hi:.0}Hz", cut.name)
+                } else {
+                    format!("eq {} add bell {:.0}Hz -4dB q=1", cut.name, (lo * hi).sqrt())
+                };
                 let weight = (e + 1 - s) as f64 * 20.0 * share * band_share.sqrt();
                 out.push(Finding {
                     weight,
@@ -480,7 +530,14 @@ fn fights(tracks: &[StemFrames], ws: &[Win], plays: &dyn Fn(usize, usize) -> boo
                             "same frequencies",
                             place_of(ws, s, e),
                             format!("{} and {}", x.name, y.name),
-                            format!("both fill the {name} band ({lo:.0}-{hi:.0} Hz) at the same moments, {:.0}% of it each; cut one there with eq or duck one with sidechain", share * 100.0),
+                            format!(
+                                "both fill the {name} band ({lo:.0}-{hi:.0} Hz) at the same moments, {:.0}% of it each; let {} have it: fx {} add eq, then {how} (a track that has an eq needs only the second), or duck it under the other: sidechain {} from {} depth=4dB",
+                                share * 100.0,
+                                keep.name,
+                                cut.name,
+                                cut.name,
+                                keep.name
+                            ),
                         ),
                         tracks: vec![x.name.clone(), y.name.clone()],
                     },
