@@ -1,7 +1,7 @@
 //! Marimba, xylophone and vibraphone: a struck bar as a few tuned decaying modes.
 //!
 //! Each bar has four bending modes. Their frequency ratios, their levels for a loud stroke and
-//! the way decay time falls with frequency are tables fitted to recordings (see `fit_report.md`).
+//! the way decay time falls with frequency are tables fitted to recordings (see `examples/measure_percussion_keys.rs`).
 //! The mallet sets how much each mode gets: a softer or slower mallet stays on the bar longer
 //! and leaves the high modes out; where it lands sets each mode by the bar's bending shape. The
 //! tube under the bar builds the fundamental up over a few periods and makes it louder and

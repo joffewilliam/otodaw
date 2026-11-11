@@ -11,7 +11,7 @@
 //! of low ones that gives it its beat, and short high ones for the clank.
 //!
 //! Mode frequencies, levels, decay times and noise balance are fitted to recordings (see
-//! `fit_report.md`). General MIDI keys: 35/36 kick, 38/40 snare, 42 closed hi-hat, 44 pedal
+//! `examples/measure_percussion_keys.rs`). General MIDI keys: 35/36 kick, 38/40 snare, 42 closed hi-hat, 44 pedal
 //! hi-hat, 46 open hi-hat, 45 tom, 49/57 crash, 56 cowbell.
 
 use super::common::{db, decay_per_frame, one_pole, Bank, Generated, Model, Svf};
@@ -675,7 +675,8 @@ impl Model for Kit {
 
     fn control(&mut self, p: &Params) {
         let sr = self.sr;
-        let master = db(p.cur(p::LEVEL));
+        // 3 dB of room for hits that land together
+        let master = 0.7 * db(p.cur(p::LEVEL));
         let width = p.cur(p::WIDTH).clamp(0.0, 1.0);
         // from the drummer's seat: hi-hat and crash to the left, tom and cowbell to the right
         let pans = [0.0, -0.1, -0.45, 0.4, -0.55, 0.3];

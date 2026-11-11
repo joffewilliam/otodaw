@@ -40,7 +40,7 @@ const OFFSETS: [i32; 9] = [-12, 7, 0, 12, 19, 24, 28, 31, 36];
 /// ratio times its number of teeth (2, 4, 8 ... 128, and 192 for the top seven wheels).
 const GEARS: [(f64, f64); 12] = [(85.0, 104.0), (71.0, 82.0), (67.0, 73.0), (105.0, 108.0), (103.0, 100.0), (84.0, 77.0), (74.0, 64.0), (98.0, 80.0), (96.0, 74.0), (88.0, 64.0), (67.0, 46.0), (108.0, 70.0)];
 /// Level of one drawbar pulled right out, for one key.
-const BAR_LEVEL: f32 = 0.05;
+const BAR_LEVEL: f32 = 0.035;
 
 /// Pitch of wheel `k` (0 the lowest, the C at 32.7 Hz).
 pub fn wheel_hz(k: usize) -> f64 {

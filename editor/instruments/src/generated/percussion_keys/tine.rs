@@ -10,7 +10,7 @@
 //! harmonics. A felt damper stops the tine when the key comes up, unless the pedal is down.
 //!
 //! Harmonic levels by key, the ping's pitch, level and length, and the decay times are fitted
-//! to recordings (see `fit_report.md`).
+//! to recordings (see `examples/measure_percussion_keys.rs`).
 
 use super::common::{db, decay_per_frame, lerp_table, Bank, Generated, Model, Svf};
 use crate::params::Params;

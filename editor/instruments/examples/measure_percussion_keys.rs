@@ -182,10 +182,62 @@ fn cpu() {
     }
 }
 
+/// The comparison as tables (Markdown): each number as recording / model.
+fn report() {
+    let mut last = "";
+    for c in cases().iter() {
+        let Ok((x, sr)) = load(&root().join(&c.recording)) else {
+            println!("| {} | recording missing |", c.label);
+            continue;
+        };
+        if c.instrument != last {
+            last = c.instrument;
+            println!("
+### {}
+", c.instrument);
+            println!("| Note | Attack (ms) | Centroid 0-30 ms (Hz) | Centroid 50-150 ms (Hz) | Noise share | Fall 20 dB (s) | Fall 40 dB (s) | Strongest modes of the recording: Hz, level (dB), decay (s) |");
+            println!("|---|---|---|---|---|---|---|---|");
+        }
+        let r = measure(&x, sr, c.max_modes, c.min_hz, c.apart);
+        let y = render_case(c, 48000.0);
+        let m = measure(&y, 48000.0, c.max_modes, c.min_hz, c.apart);
+        let wide = measure(&y, 48000.0, c.max_modes + 10, c.min_hz, c.apart);
+        let top_r = r.modes.iter().map(|x| x.db).fold(f64::NEG_INFINITY, f64::max);
+        let top_m = wide.modes.iter().map(|x| x.db).fold(f64::NEG_INFINITY, f64::max);
+        let modes: Vec<String> = r
+            .modes
+            .iter()
+            .take(4)
+            .map(|md| match wide.mode_near(md.hz, 60.0) {
+                Some(f) => format!("{:.0}: {:.1} / {:.1}, {:.2} / {:.2}", md.hz, md.db - top_r, f.db - top_m, md.t60, f.t60),
+                None => format!("{:.0}: {:.1} / none, {:.2} / none", md.hz, md.db - top_r, md.t60),
+            })
+            .collect();
+        println!(
+            "| {} | {:.2} / {:.2} | {:.0} / {:.0} | {:.0} / {:.0} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {} |",
+            c.label,
+            r.attack_ms,
+            m.attack_ms,
+            r.centroid[0],
+            m.centroid[0],
+            r.centroid[1],
+            m.centroid[1],
+            r.noise,
+            m.noise,
+            r.fall20,
+            m.fall20,
+            r.fall40,
+            m.fall40,
+            modes.join("; ")
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("cpu") => cpu(),
+        Some("report") => report(),
         Some("file") => {
             // file <modes> <lowest Hz> <ratio apart> <paths>
             let (n, min_hz, apart): (usize, f64, f64) = (args[1].parse().unwrap(), args[2].parse().unwrap(), args[3].parse().unwrap());

@@ -496,7 +496,7 @@ fn tolerance(s: &Stored) -> Tolerance {
 }
 
 /// Numbers the models are known to miss (instrument, note, which number), with the reason.
-/// They are printed with the rest but do not fail the test; `fit_report.md` lists them.
+/// They are printed with the rest but do not fail the test.
 const KNOWN_MISSES: &[(&str, &str, &str)] = &[
     // the recording of this quiet note sits close to its room noise, which the model has none of
     ("marimba", "high soft", "noise"),

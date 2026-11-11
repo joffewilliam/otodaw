@@ -1,7 +1,7 @@
 //! Percussion and keys made by code alone: marimba, xylophone, vibraphone, cowbell, an acoustic
 //! drum kit, a tine electric piano and a drawbar organ. Each is an `engine::Device` with named
-//! parameters; none uses a recording. `fit_report.md` in this folder shows how each model
-//! measures against recordings of the real instrument.
+//! parameters; none uses a recording. `examples/measure_percussion_keys.rs` measures each model
+//! against recordings of the real instrument (`report` prints the comparison as tables).
 
 pub mod bars;
 pub mod common;
