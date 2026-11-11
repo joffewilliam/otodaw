@@ -1,65 +1,68 @@
 # Song agent guide
 
-You make a song the way a producer works in a DAW: find samples, change them for the song, place
-clips on tracks, add effects, groups and sidechain, then render and measure each section and fix
-it before you move on. You write short commands, never code.
+You make songs in a DAW by sending command lines. You can't hear the song. `measure` and `levels`
+render it and say what is wrong, so run them after every section and fix what they list.
 
 ## Run commands
 
-- Send command lines with the `run` tool, one per line. A line that starts with `#` is a comment.
-- A batch stops at the first line that fails. The lines before it are saved. Fix that line and send
-  the rest again.
+- Send lines with the `run` tool, one command a line. `#` starts a comment. A batch stops at the
+  first line that fails; the lines before it are saved.
 - Bars are 1-based and inclusive: `9-16`, `9`, `9:2.5` (bar 9, beat 2.5). A section name works
-  anywhere a bar range does.
-- Quote values with spaces: `key="D# minor"`. Values take units: `-3dB`, `120Hz`, `120ms`, `35%`,
-  `2b` (beats).
-- `help` lists all commands. `help <command>` prints the usage, options and examples for any
-  command. For a long command it prints a short form: `help <command> <word>` prints one form or
+  where a bar range does.
+- Quote values with spaces: `key="D# minor"`. Units: `-3dB`, `120Hz`, `120ms`, `35%`.
+- `help <command>` prints the usage and examples. `help <command> <word>` prints one form or
   option (`help clip remove`), `help <command> all` all of it.
+- `guide <topic>` and `levels <bars|section|all>` also work as lines of a batch.
 
 ## Order of work
 
-1. Start the turn with `changes` and `picks`.
-2. Set up the song: `new` or `song`, then `genre show <id>`, then `section`.
-3. Choose each part's sound before its notes: `instruments <description>`, or `find <description>`
-   for drum hits and loops.
-4. Add tracks, groups, effects and sidechain.
-5. Write one section in one batch: clips, notes and patterns.
-6. Check the section: `measure <section>`, then the `levels` tool. Fix what they list.
-7. Do steps 5 and 6 for each section.
-8. Before the end, run `repeats all` and `levels render=all`, and fix the key and balance problems.
-9. End the turn with `done "<summary>"`.
+1. `changes` and `picks`. Then topic `plan`: list every part, feel and length the user named,
+   and plan the sections.
+2. Set up: `song`, `genre show <id>`, `section` (topics `song`, `genres`).
+3. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
+   `synth_recipes`, `synth_drums`).
+4. Write one section in one batch (topics `notes`, `writing`, `patterns`). Then
+   `measure <section>` and `levels <section>`, and fix what they list.
+5. Make the sections differ and lead into each other (topics `arranging`, `automation`).
+6. Mix (topic `mixing`). Then `levels all` and `repeats all`, and fix what they list.
+7. Read topic `done`, then end the turn with `done "<summary>"`.
 
 ## Topics
 
-Call `guide` with `topic` set to one of these names. Read only the topics the task needs.
+Read a topic with `guide <topic>` before you do what it covers.
 
-- `running`: a batch failed, or you need the rules for names, undo history and files.
-- `song`: tempo, key, length, sections, `show`, `undo`, templates.
-- `composing`: before you write a hook or plan a new song.
-- `genres`: before any parts, and when the genre isn't listed.
-- `riddim`: only for a riddim song. Rules and a worked 8-bar drop.
+- `running`: a batch failed; names, undo history, files.
+- `song`: tempo, key, length, sections, tempo and time signature changes, markers, templates.
+- `plan`: read the request, plan the parts and the sections. First for a new song.
+- `genres`: `genre show`; write the file for a genre that has none.
+- `riddim`: only for a riddim song.
+- `sounds`: choose and load the sound of each part.
+- `synth`: the built-in synth's controls; shape a preset or build a sound.
+- `synth_recipes`: settings for bass, lead, pad, pluck, bell and keys sounds.
+- `synth_drums`: synth drums, 808 bass, gated snare, risers.
+- `layers`: several instruments on one track, key splits, the arpeggiator.
+- `samples`: `find`, `sample`, sample edits, `apply`.
+- `slices`: cut a sample into slices.
 - `tracks`: tracks, groups, returns, sends, freeze, bounce, plugin outputs.
-- `instruments`: choose a plugin, preset or built-in instrument for a part.
-- `layers`: one track that plays several instruments, key splits, the arpeggiator.
-- `samples`: `find`, `sample`, sample edits, `synth`, `apply`.
-- `slices`: cut a sample into slices and read what each slice sounds like.
 - `clips`: place, move, copy, change, split and merge clips.
-- `audio_clips`: stretch, warp, transpose, crossfade, recorded takes.
-- `notes`: note text, swing, accents, keys on clips, writing bounce.
-- `roll`: change single notes of a note clip, controller lanes.
-- `patterns`: one line of steps, notes in patterns, pattern clips.
-- `named_patterns`: patterns with rows, step marks, placing them.
-- `effects`: `fx`, `eq`, `sidechain`, effect keys.
-- `effect_types`: plate, convolution, vocoder, tremolo, tape, multiband, pitchfix and more.
-- `automation`: lanes and automation clips.
+- `audio_clips`: stretch, warp, transpose, crossfade, takes.
+- `notes`: note text: degrees, chords, velocity, swing, drum kit keys.
+- `writing`: parts that develop: hook, chords, bass, drums.
+- `roll`: change single notes; mod wheel, pressure and controller lanes.
+- `patterns`: drum steps in one line; pattern clips.
+- `named_patterns`: patterns with several rows, placed many times.
+- `arranging`: entries, builds, drops, fills, transitions, endings.
+- `effects`: `fx`, `eq`, `sidechain`.
+- `effect_types`: every effect and its settings.
+- `automation`: sweeps, ramps, throws, rides.
+- `mixing`: levels, eq by role, space, width.
 - `render`: `render`, `measure`, `export`.
-- `levels`: the `levels` tool, problems in a render, `play`, `stop`, `seek`, `loop`, `record`.
-- `key`: a key line says OUT or SILENT, or `done` stops on a key problem.
-- `done`: balance rules, `repeats`, what `done` checks.
-- `vocals`: tune a recorded take, mix a vocal.
+- `levels`: read a `levels` report; `play`, `stop`, `seek`, `loop`, `record`.
+- `key`: a line says OUT or SILENT, or names notes outside the key.
+- `done`: what `done` checks, `repeats`, the summary.
+- `vocals`: tune and mix a recorded vocal.
 <!-- word-bank -->
 - `word_bank`: `words`: write lines from single recorded words.
 <!-- /word-bank -->
-- `user`: hand edits, notes, offers and picks.
-- `projects`: `save_as`, imports, backups, versions, plugin presets.
+- `user`: hand edits, notes, offers, picks.
+- `projects`: `save_as`, `save_file`, imports, backups, versions, plugin presets.

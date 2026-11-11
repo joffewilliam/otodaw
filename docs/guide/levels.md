@@ -1,33 +1,56 @@
-# The levels tool, problems in a render, and the transport tools
-
-These are tools like `run`, not commands. Call them as tools.
+# levels: read a render; the transport tools
 
 ## levels
 
-You can't hear, so you check a render with numbers. After `render`, call `levels`:
+You can't hear, so you check a render with numbers. `levels` renders bars with one stem a track
+and reports on them. It is a line of a batch or a tool call; both give the same report.
 
-- `levels` reads the last render: the master and each track (when the render had stems), with peak
-  (dBFS), true peak (dBTP), loudness (LUFS, whole file and loudest 3 s), RMS, the share of energy in
-  sub, bass, low mid, mid, upper mid, presence and air, the stereo width and the clipped places.
-  Width 0 is mono; 50 is two unrelated channels; correlation below 0 means the channels fight.
-- `levels render="9-16"` (or a section name, or `all`) renders those bars with stems first. Use it
-  after each section. It is the same render as the `render` command, as you.
-- `levels source=live seconds=3` listens to the meters while the song plays. It reports silence if
-  nothing plays.
-- After the figures, `levels` lists problems in the render, one line each: bars, the worst track
-  when the render has stems, and the cause. If there are none it prints `no problems found`. See
-  "Problems in a render" in this topic.
-- Then come the key lines of the render and, under `key problems`, each sound that is out of key
-  or out of tune. A render with no stems prints `key: not checked on this render`. See topic `key`.
-- Use it with `measure`, which says what to change. `levels` says how much: a track that peaks near
-  0 dBFS or clips needs `track set <t> vol=`; a bass with little energy in `sub` and `bass` has lost
-  its low end; a master with a low correlation may not hold in mono.
+| Line in a batch | Does |
+|---|---|
+| `levels verse`, `levels 9-16` | Renders that section or those bars and reports. Use it after each section. |
+| `levels all` | The whole song. `done` needs this one, newer than your last change. `levels render=all` is the same. |
+| `levels` | Reports on the last render again. |
+
+As a tool, `levels` takes `render` (bars, a section or `all`), or `source=live` with `seconds`
+to read the meters while the song plays.
+
+The report, in order:
+
+```text
+master: peak -1.3 dBFS, true peak -1.2 dBTP, -14.0 LUFS (loudest 3 s -7.6), rms -24.0 dB, width 26% (correlation 0.79), no clipping
+  energy by band, %: sub 12, bass 4, low mid 32, mid 46, upper mid 3, presence 2, air 2
+too bright: bars 1-64: 6-16 kHz holds 15% of the energy, 3.8 dB more than the reference tracks allow; riser holds 38% of it: lower riser about 4 dB
+fullness: 1 to 8 tracks play across the bars; the level moves 18 dB between them
+notes outside the key: none
+key of the stems: bass in key, lead in key, kick no clear pitch
+bass: peak -13.7 dBFS, true peak -13.7 dBTP, -21.7 LUFS (loudest 3 s -21.3), rms -35.5 dB, width 0% (correlation 1.00), no clipping
+  energy by band, %: sub 84, bass 16, low mid 0, mid 0, upper mid 0, presence 0, air 0
+```
+
+- **master**, then one line a track: peak and true peak, loudness (LUFS, whole render and loudest
+  3 s), RMS, stereo width, clipped places. Width 0 is mono; 50 is two unrelated channels; a
+  correlation below 0 means left and right cancel in mono.
+- **energy by band**: the share of energy in sub (under 60 Hz), bass (60 to 250), low mid (250 to
+  500), mid (500 Hz to 2 kHz), upper mid (2 to 4 kHz), presence (4 to 8 kHz) and air (above 8 kHz).
+  A bass belongs in sub and bass; a pad in low mid and mid; hats in presence and air. A track with
+  energy where its role has none needs an eq cut there (topic `mixing`).
+- **Problem lines**: one for each problem, with the bars, the track and what to do ("Problems in a
+  render" in this topic). `no problems found` when there are none.
+- **fullness**: how many tracks play and how far the level moves (topic `arranging`).
+- **Key lines** (topic `key`).
+
+What to read first: a track that peaks near 0 dBFS or clips (lower it); the master's bands against
+the problem lines; a bass with little in sub and bass (it has lost its low end); width near 0 on
+a full mix (topic `mixing`, "Width").
+
+`measure <section>` says what to change against the genre (topic `render`); `levels` says how
+much.
 
 ## Problems in a render
 
 `levels` prints a line for each of these, and `done` says when the last render has any. The last
-two rows stop `done` for a turn that built the song (topic `done`). The line names the bars and, with stems, the worst track. Fix the track it names,
-render the bars again with `levels render=<bars>`, and repeat until the line goes.
+two rows can stop `done` (topic `done`). The line names the bars and, with stems, the worst track. Fix the track it names,
+render the bars again with `levels <bars>`, and repeat until the line goes.
 
 | Line | What it means | What to do |
 |---|---|---|
@@ -36,7 +59,7 @@ render the bars again with `levels render=<bars>`, and repeat until the line goe
 | `clipping` | Samples sit flat at the top of the wave. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
 | `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
 | `phase` | Left and right barely match in a loud part. | Narrow the track: `track set <t> stereo=-50`, or `fx <track> add midside side=-6dB`. |
-| `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels render=all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
+| `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
 | `silent`, `no change`, `build doesn't rise`, `drop not bigger`, `rumble` | What the render shows over its bars. | The line says the change. Topic `done` lists the limits. |
 | `too much low end`, `dull top end` and the other band lines, `mono` | Only on a render of the whole song: its spectrum and width against the genre's reference tracks. | The line names the tracks and the dB. |
 

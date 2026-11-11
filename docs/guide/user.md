@@ -1,5 +1,7 @@
 # Working with the user in the editor
 
+<!-- test-skip: note answer 3 "took the hats down 3 dB" :: needs a note from the user -->
+
 | Command | Example | Does |
 |---|---|---|
 | `changes` | `changes` | What the user (or another agent) changed since your last `changes`. |
@@ -29,7 +31,7 @@ The user edits the same song in the editor while you work (docs/editor.md, part 
 **Notes.** The user writes notes in the editor (`<song>.notes.toml` beside the song). `notes` shows
 the new ones and marks them read:
 
-```
+```text
 1 new note:
   [3] (bars 33-40; hat) hats too loud in the drop
 ```
@@ -43,10 +45,10 @@ number for an option with several commands (the label can be left off on the rep
 means the song as it is now.
 
 ```
-offer bass "Bass for drop 1" drop1
-option 1 "Square formant" fx bass_a add ott depth=50%
-option 1 track set bass_a vol=-3
-option 2 "Growl" clip set bass_a 33 sample=growl.2
+offer bass "Bass for the drop" drop
+option 1 "Squashed" fx bass add ott depth=50%
+option 1 track set bass vol=-3
+option 2 "Octave up" clip set bass 9 octave=3
 option 3 "As it is" current
 offer end
 ```

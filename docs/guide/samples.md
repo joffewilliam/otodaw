@@ -1,5 +1,7 @@
 # Samples: find, add, edit and apply
 
+<!-- test-skip: apply kick kick_final :: the edit before it needs the audio engine -->
+
 | Command | Example | Does |
 |---|---|---|
 | `find <words> [key=] [bpm=] [length<] [attack<] [tail>] [bright=] [pack=] [loop] [n=] [page=]` | `find punchy kick` | Lists the library samples that fit, in the song key (`key=any` for all). Describe the sound; see "Choosing a sample" in this topic. `tune` is the semitones to the key. |
@@ -7,11 +9,11 @@
 | `tag add\|remove <library id> <word> ...` | `tag add <id from find> punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. |
 | `audition <sample or id>` | `audition bass.3` | Measures a song sample after its edits and writes a WAV to listen to; or shows a library sample's tags. |
 | `sample <name> <id or file> [edits]` | `sample 808 <id from find> tune D#1 fade out 20ms` | Adds or replaces a song sample. |
-| `sample <name> + <edits>` | `sample 808 + drive 6dB` | Adds edits to the end. `sample <name> edits ...` replaces them. |
+| `sample <name> + <edits>` | `sample kick + drive 6dB` | Adds edits to the end. `sample <name> edits ...` replaces them. |
 | `sample <new> <song sample> [edits]` | `sample bass_lo bass pitch -12` | Copies a song sample with more edits. |
 | `sample <name> resample track\|group <name> <bars>` | `sample bassbus resample group bass 25-26 chop beats 1` | Renders a track or group (after its effects, before its fader) to a new sample. |
-| `synth <name> <part> [recipe=] [note=] [seed=] [words]` | `synth growl1 growl seed=3 chop beats 1` | Builds a Surge sound from the genre recipes and keeps it as a sample. `synth` lists parts and recipes. The first build of a sound takes about 2 minutes; then it is cached. |
-| `apply <sample> [<new name>]` | `apply bass bass_final` | Writes a song sample's edits into a new 32-bit float WAV file (`samples/applied`, or `<song>.applied` beside a loose song) and adds a song sample that plays it, with no edits. The original sample and its source file are not changed, and a name that is taken is refused. A `chop` edit at the end stays on the new sample, so its slices still work. Playing the same sound twice shares the file. |
+| `synth <name> <part> [recipe=] [note=] [seed=] [words]` | `synth growl1 growl seed=3 chop beats 1` | Renders a sound of the Surge XT plugin from the genre's recipes (only riddim has them) and keeps it as a sample. Surge XT doesn't come with the app, so this works only where it is installed. For a part that plays notes, use the built-in synth instead (topic `synth`, which is not this command). |
+| `apply <sample> [<new name>]` | `apply kick kick_final` | Writes a song sample's edits into a new 32-bit float WAV file (`samples/applied`, or `<song>.applied` beside a loose song) and adds a song sample that plays it, with no edits. The original sample and its source file are not changed, and a name that is taken is refused. A `chop` edit at the end stays on the new sample, so its slices still work. Playing the same sound twice shares the file. |
 
 Slices of a sample are in topic `slices`.
 

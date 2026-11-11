@@ -1030,7 +1030,7 @@ async fn no_tool_runs_while_the_user_records() {
     let (g, err) = call(&c, "guide", json!({})).await;
     assert!(!err && g.starts_with("# Song agent guide"));
     let (g, err) = call(&c, "guide", json!({"topic": "levels"})).await;
-    assert!(!err && g.starts_with("# The levels tool"), "{g}");
+    assert!(!err && g.starts_with("# levels"), "{g}");
     // and everything works again once the user stops
     host.recording.store(false, AtomicOrdering::SeqCst);
     let (t, err) = call(&c, "run", json!({"commands": "show tracks"})).await;
@@ -1159,7 +1159,7 @@ async fn the_guide_is_an_index_and_one_file_per_topic() {
     let (index, err) = call(&c, "guide", json!({})).await;
     assert!(!err && index.starts_with("# Song agent guide"), "{}", &index[..80.min(index.len())]);
     assert!(index.chars().count() <= guide::INDEX_LIMIT, "the index has {} characters", index.chars().count());
-    assert!(index.contains("`help <command>` prints the usage, options and examples") && index.contains("## Order of work"));
+    assert!(index.contains("`help <command>` prints the usage and examples") && index.contains("## Order of work"));
     let names = guide::listed(&index);
     assert!(names.len() >= 26 && names.contains(&"clips".to_string()), "{names:?}");
     for name in &names {
@@ -1189,7 +1189,7 @@ async fn the_guide_covers_the_new_tools_and_commands() {
     let (srv, _) = start(&s);
     let (c, _g) = connect_as(&srv, "codex").await;
     for (topic, words) in [
-        ("levels", &["## Transport tools", "levels render=", "levels source=live", "`play`", "`seek`", "`loop`", "`record`"][..]),
+        ("levels", &["## Transport tools", "levels render=", "`source=live`", "`play`", "`seek`", "`loop`", "`record`"][..]),
         ("audio_clips", &["clip take", "clip warp"][..]),
         ("automation", &["automate clip"][..]),
         ("layers", &["track layer", "track arp"][..]),

@@ -2,6 +2,10 @@
 //! `guide` tool gives the index, or one topic by name. Each file is built into the program; the
 //! code folder's copy is read first, so the guide stays current while the tools change. The
 //! word bank parts are hidden where the word bank is off (`word_bank::visible_guide`).
+//!
+//! A topic file may hold marks for the test that runs the guide's examples
+//! (`model/tests/guide_examples.rs`): lines that start with `<!-- test-`. They are taken out
+//! before an agent reads the topic, and the size limits count what is left.
 
 use crate::settings::Settings;
 
@@ -22,23 +26,29 @@ macro_rules! topics {
 const TOPICS: &[(&str, &str)] = topics![
     "running",
     "song",
-    "composing",
+    "plan",
     "genres",
     "riddim",
-    "tracks",
-    "instruments",
+    "sounds",
+    "synth",
+    "synth_recipes",
+    "synth_drums",
     "layers",
     "samples",
     "slices",
+    "tracks",
     "clips",
     "audio_clips",
     "notes",
+    "writing",
     "roll",
     "patterns",
     "named_patterns",
+    "arranging",
     "effects",
     "effect_types",
     "automation",
+    "mixing",
     "render",
     "levels",
     "key",
@@ -62,8 +72,31 @@ fn is_name(name: &str) -> bool {
 /// there is no such file, or nothing of it is left to show.
 fn read(s: &Settings, name: &str, built: Option<&str>) -> Option<String> {
     let text = std::fs::read_to_string(folder(s).join(format!("{name}.md"))).ok().or_else(|| built.map(str::to_string))?;
-    let text = crate::word_bank::visible_guide(s, text);
+    let text = without_test_marks(&crate::word_bank::visible_guide(s, text));
     (!text.trim().is_empty()).then_some(text)
+}
+
+/// `text` without the lines that are marks for the examples test (`<!-- test-... -->`), and
+/// without the empty line a block of them leaves behind.
+pub fn without_test_marks(text: &str) -> String {
+    if !text.contains("<!-- test-") {
+        return text.to_string();
+    }
+    let mut out: Vec<&str> = vec![];
+    let mut cut = false;
+    for line in text.split('\n') {
+        if line.trim_start().starts_with("<!-- test-") {
+            cut = true;
+            continue;
+        }
+        // one empty line stays between what was above the marks and what is below them
+        if cut && line.trim().is_empty() && out.last().is_some_and(|l| l.trim().is_empty()) {
+            continue;
+        }
+        cut = false;
+        out.push(line);
+    }
+    out.join("\n")
 }
 
 fn built(name: &str) -> Option<&'static str> {
@@ -137,7 +170,7 @@ mod tests {
             let i = index(&s);
             assert!(i.starts_with("# Song agent guide"), "{}", &i[..40.min(i.len())]);
             assert!(i.chars().count() <= INDEX_LIMIT, "the index has {} characters", i.chars().count());
-            for part in ["## Run commands", "## Order of work", "## Topics", "`help <command>` prints the usage, options and examples", "`help` lists all commands"] {
+            for part in ["## Run commands", "## Order of work", "## Topics", "`help <command>` prints the usage and examples", "`guide <topic>` and `levels <bars|section|all>` also work as lines of a batch"] {
                 assert!(i.contains(part), "the index lacks {part}");
             }
             // the index lists exactly the topics there are, and each one has text
@@ -152,12 +185,44 @@ mod tests {
 
     #[test]
     fn every_topic_file_is_short() {
-        assert_eq!(TOPICS.len(), 27);
+        assert_eq!(TOPICS.len(), 33);
         for (name, text) in TOPICS {
-            let n = text.chars().count();
+            let n = without_test_marks(text).chars().count();
             assert!(n <= TOPIC_LIMIT, "{name} has {n} characters");
             assert!(n > 200, "{name} is nearly empty");
         }
+    }
+
+    /// The instructions are in every agent's context for the whole session.
+    #[test]
+    fn the_instructions_are_short_and_name_topics_that_exist() {
+        let ins = crate::mcp::tools::INSTRUCTIONS;
+        assert!(ins.chars().count() <= 3500, "the instructions have {} characters", ins.chars().count());
+        let mut named = 0;
+        for (i, _) in ins.match_indices("guide topic ") {
+            let name: String = ins[i + "guide topic ".len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            assert!(TOPICS.iter().any(|(n, _)| *n == name), "the instructions name the topic '{name}', which the guide lacks");
+            named += 1;
+        }
+        assert!(named >= 3);
+        assert!(!ins.contains("daw.py"));
+    }
+
+    #[test]
+    fn the_marks_of_the_examples_test_are_not_shown() {
+        let (s, d) = settings("marks", false);
+        let mut marked = 0;
+        for (name, text) in TOPICS {
+            marked += usize::from(text.contains("<!-- test-"));
+            if let Ok(t) = topic(&s, name) {
+                assert!(!t.contains("<!-- test-"), "{name} shows a test mark");
+                assert!(!t.contains("\n\n\n"), "{name} has two empty lines in a row");
+            }
+        }
+        assert!(marked > 5, "only {marked} topics have marks: the examples test reads them");
+        assert_eq!(without_test_marks("# T\n\n<!-- test-setup: track add a -->\n<!-- test-skip: x :: y -->\n\ntext\n"), "# T\n\ntext\n");
+        assert_eq!(without_test_marks("a\n<!-- test-setup: b -->\n```\nc\n```\n"), "a\n```\nc\n```\n");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

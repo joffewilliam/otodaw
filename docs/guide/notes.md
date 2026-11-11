@@ -1,4 +1,4 @@
-# Note text, swing, accents and keys on note clips
+# Note text: degrees, chords, velocity, swing, drum kit keys
 
 `clip <track> <bars> <sample> notes "<text>"` places a note clip (topic `clips`). To change single
 notes, use `roll` (topic `roll`).
@@ -49,15 +49,32 @@ to a millionth of a beat, so a third (`1.333333`) or a sixth (`1.166667`) of a b
 - `key="E major"` on a clip, or on a section (`section end 57-64 key="E major"`), sets the key the degrees read against. `key=none` clears it. A clip reads its own key, else the key of the section it starts in, else the song key. A clip plays its whole length in that one key.
 - The notes of a pattern (`pattern notes`) stay as the pattern writes them: a track's `swing=` and `accent=` are for its note clips, and a section's `key=` doesn't change them. They read the song key.
 
-## Writing bounce
+## Drum kit keys
 
-A part bounces when it leaves space and leans off the beat.
+A drum kit instrument (`Drum kit`, `Drum machine kit`, `Brush kit`) plays one drum on each key;
+`instruments <kit name>` and the line that loads it list them (`C2 Kick, D2 Snare, D#2 Hand clap,
+F#2 Closed hi-hat, A#2 Open hi-hat`). Note text is scale degrees, so give the clip
+`key="C major" octave=2`: then the degrees are fixed keys in any song key.
 
-- Use 16 cells to a bar for busy parts.
-- Leave space on the beat and put notes on off-beats: `- 1 - 5 - - 3 -`.
-- Use short notes rather than held ones: follow a note with `-`, not `.`.
-- Set `swing=` from 54 to 62 for a loose bounce, or 66.7 for triplet.
-- Set `accent=` for the pulse rather than typing a velocity on every note.
-- Use `sidechain <tracks...> from <key>` so the mix pumps with the kick, where the style has one: `sidechain bass pad from kick depth=6dB`.
+| Degree | Key | Usual drum |
+|---|---|---|
+| `1` | C2 | Kick |
+| `2` | D2 | Snare |
+| `b3` | D#2 | Hand clap |
+| `#4` | F#2 | Closed hi-hat |
+| `b7` | A#2 | Open hi-hat |
+| `#1'` | C#3 | Crash cymbal |
+| `b3'` | D#3 | Ride cymbal |
 
-An example with all of it: `clip marimba 9-24 notes "- 1 - 5 - - 3 - - 1 - 5 - 1' - 3" octave=4 swing=58 accent="1 .6 .8 .6"`.
+One voice for each drum, `;` between them:
+
+<!-- test-setup: track set kit instrument="Drum machine kit" -->
+```
+clip kit 9-10 notes "1 - - - 1 - - - 1 - - - 1 - - - ; - - - - 2 - - - - - - - 2 - - 2v40 ; #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 #4v70 #4v45 #4v100 #4v45 b7v80 -" key="C major" octave=2
+roll kit 9 add 2:4.5 D2 len=0.25 vel=60
+```
+
+`roll` takes a key by its name (`D2`), so single hits and fills are easy to add (topic `roll`). A
+kit differs from the table: read its own list. A note on a key with no drum is silent.
+
+How to write parts (hooks, chords, bass, drums, swing in use) is in topic `writing`.

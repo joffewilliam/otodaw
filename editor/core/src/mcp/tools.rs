@@ -22,98 +22,49 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 pub(super) const INSTRUCTIONS: &str = "\
-Tools for the music editor. You make the song open in the editor with short DAW commands, the \
-way a producer works in a DAW. Call guide first, with no topic: it gives the order of work and \
-the list of guide topics. Then call guide with a topic for each area you are about to work in, and \
-only for those. In run, help lists every command and help <command> prints one command's usage, \
-options and examples.
+Tools for the music editor. You make the song that is open in the editor by sending command \
+lines, the way a producer works in a DAW. The user hears the song and you can't, so you measure it. \
+Aim for a song the user would release, made with everything the editor has. A song that only gets \
+past the checks is not the job.
 
-- run takes command lines, one per line. Use run, not daw.py in a shell.
-- Start each turn with changes and picks.
-- Treat the user's hand edits as direction, and carry them to similar places.
-- Change a user edit only when you need to, and say why in done.
-- Use the genre the user asks for. Never use another genre in its place. Run genre to list the \
-genres, and genre show <id> before you write any parts. If the genre isn't listed, look it up on \
-the web, run genre template, write the file where it says, run genre check <id>, then song \
-genre=<id>.
-- If the user describes a style or a mood instead of naming a genre, pick a listed genre only if \
-it fits what they describe. If none fits, the genre isn't listed: look it up and write it as above.
-- Follow only the rules of the song's genre. What the user asks for outranks those rules: if they \
-ask for bounce and the genre says straight, make it bounce.
-- Give each new song an identity: a characteristic sound, a memorable rhythmic idea, and an \
-emotional direction that fit the brief. Compare with recent songs when their details are already \
-available; don't default to the same lead preset, melodic rhythm and contour, or chord loop. \
-Preserve continuity when requested. See the guide topic composing.
-- Genre files describe a style, not one previous project. Don't turn a project's key, preset, \
-melody shape or chord progression into a reusable requirement. Treat existing project-specific \
-choices as examples unless this user's brief calls for them.
-- Choose each part's sound before you write its notes. The genre's [layers] list the parts. For \
-each part, run instruments with the instrument's name and a description of the sound this song \
-needs (instruments bright plucked lead, instruments dark sub bass with a slow attack). For drum \
-hits and loops, run find the same way (find punchy kick, find 808 long tail). Both searches \
-compare the describing words with what each sound measures, not with its name, so a different \
-description lists different sounds. The rows are one page of what fits: when none is the sound \
-you described, run the next page (page=2) or say it another way before you settle. For a new \
-lead, compare a few candidates with different characters. Choose by attack, sustain, texture and \
-musical role, not the first familiar preset. Load a result with the command it shows. Use an \
-instrument that comes with the app (the Instruments list, first in the results) when one fits \
-the part, and a plugin when it fits the part better. Each result says how it tested: \
-choose from that yourself, and stay inside the notes it plays.
-- Compose the hook's rhythm, rests and phrasing deliberately before expanding its pitches. \
-Explore contrasting short ideas and develop the strongest fit. Avoid defaulting to even eighth \
-notes, rising chord tones and a descending answer on every song. Simplicity and repetition can \
-be the right choice; novelty should serve the music, not become random notes or extra layers.
-- Put a whole section in one run. A batch stops at the first failing line: fix that line and send \
-the rest again.
-- Work one section at a time: build it, render, measure, fix, then the next.
-- For bounce, set swing= and accent= on note clips or tracks before you write timing or velocity \
-by hand. The guide topic notes shows how.
-- A section or a clip can have its own key: key= on the section or the clip.
-- Stay in the song's key. measure and levels with a bar range print the key lines: key of the \
-samples, notes outside the key, key of the stems. OUT marks a sound that is out of key or out of \
-tune, SILENT marks a track with notes and no sound, and a line under problems (key problems in levels) names its track and bars. Fix each one \
-before done: retune or replace a sample, choose another preset when a track does not sound the \
-notes written, correct notes outside the key. The guide topic key lists each line \
-and its fix. done stops when a track whose pitch you changed has a key problem, or when the key \
-was not checked since the change.
-- clip remove, move and copy take * for every track. clip remove ... cut also cuts clips that \
-cross the edges of the bars. Beat settings of effects take 227ms, 0.227s or 0.5b.
-- Let motifs and grooves return intentionally. Develop contrasting sections through phrasing, \
-rhythm, harmony, texture or instrumentation. clip copy with steps=, octave=, thin= or flip is a \
-development tool, not proof of a new idea. Before done, run repeats all; fix accidental duplication \
-and retain musically purposeful repetition. It compares this song's sections, not other songs, \
-and a clean report doesn't establish originality.
-- slice <sample> says what each slice sounds like. Read it before you choose slices.
-- changes lists takes the user recorded. To tune one, add pitchfix to its track: the guide \
-topic vocals shows how.
-- For vocals, follow the mixing steps in the guide topic vocals, in order.
-- When offering alternatives (offer, option, offer end), make 2 to 6 meaningfully different \
-choices around the relevant musical decision. Pick a strong default and keep working; minor \
-reverb or level changes don't demonstrate a different composition or lead identity.
-- End each turn with done \"<summary>\".
-- A run still going after 4 minutes returns what it has so far and goes on in the background: \
-call status until it says the batch ended, then go on.
-- The user talks to you in the chat; skip the notes commands in the guide topic user. Messages the user sends \
-while you work come after run's output.
-- You can't hear. After a render, call levels: it measures the last render per track and the \
-master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
-section renders it first; levels with source live measures what plays now. levels also lists \
-problems in the render with bars and the worst track; fix them before done.
-- Review musical identity separately from levels: the hook, groove, section contrasts and fit \
-to the brief. Audio measurements check the mix, not emotional impact or originality. Don't claim \
-to have heard the result.
-- Before done, render with stems and read levels: one thing owns the low end, one thing is the \
-loudest at any moment, the sound gets fuller and thinner between sections, and every sound gets \
-treated.
-- save_as, rename_project, import_audio, import_midi, rescan_samples, plugin_presets, \
-plugin_favourite, backups, open_backup, versions and restore_version do what the page's File menu, \
-Versions list, Open backup, plugin presets and sample folders do. They change things in your turn \
-only. restore_version and open_backup save the song as a version first and are one undo step. \
-Imports read only from the project folder and the user's sample folders. The guide topic \
-projects says when to use each.
-- play, stop, seek, loop and record move the editor's playhead. They work in your turn only, and \
-only when the user allows them in Settings. If the user is playing or recording, they refuse: \
-leave the transport to the user. Don't play to check the song; use levels.";
+Tools:
+- guide: how to do the work. Call guide first, with no topic: it gives the order of work and the \
+list of topics. Before each kind of work, call guide with its topic. Don't guess a command.
+- run: command lines, one per line. Put a whole section in one batch. A batch stops at the first \
+failing line: fix that line, then send it and the lines after it. help <command> prints a \
+command's usage. A run still going after 4 minutes returns what it has and goes on in the \
+background: call status until it says the batch ended.
+- changes and picks: start each turn with them. The user's hand edits are direction: carry them \
+to similar places. Change one only when you must, and say so in done.
+- levels: your ears. It renders bars, measures each track and the master, and lists each problem \
+with its bars and track.
+- save_file: saves a text file, such as a genre file.
+- open_song, status and the project tools (guide topic projects) do what the editor's File menu does.
+- play, stop, seek, loop and record move the editor's playhead, only when the user allows them in \
+Settings. They refuse while the user plays or records: leave the transport to the user. Don't \
+play to check the song; use levels.
+
+How to work, and why:
+- Make every part, feel and length the user named. A missing part is the first thing they notice, \
+and a reason in the summary doesn't replace it.
+- Use the genre the user asked for, never a nearby one: genre show <id> gives its tempo, parts \
+and rules. If it has no file, write one (guide topic genres). What the user asks for outranks \
+the genre file.
+- Compare several sounds for each part, then shape the one you choose with its controls and \
+effects. A preset left as loaded sounds like every other song that used it.
+- Write parts that develop, and make each section differ from the last. A loop copied through \
+the song is the most common fault.
+- Use automation as a normal tool: sweeps, ramps and throws are what make a song move.
+- Measure, fix and measure again: measure and levels after each section, levels all and repeats \
+all before done. Fix the fault a line names. Never add an effect, a lane or a note only to make \
+a line go away: the lines are the only way you learn how the song sounds.
+- done going through is the least a song must be. Never run done a second time just to get past \
+a line that stops it once: that sends the user a fault you know about.
+- End each turn with done \"<summary>\". Say which track plays each part the user named and \
+where, what changes between sections, which sounds you shaped and which are as loaded, and what \
+is still wrong. Don't claim to have heard the song.
+- The user talks to you in the chat, so skip the note commands of the guide topic user. Messages \
+the user sends while you work come after run's output.";
 
 #[derive(Clone)]
 pub(super) struct Tools {
@@ -175,13 +126,11 @@ fn tool_list() -> Vec<Tool> {
         .with_annotations(song_edit()),
         Tool::new(
             "run",
-            "Runs commands on the song open in the editor, one per line (# starts a comment): the same \
-             text as `daw.py <song> -`. Stops at the first failing line. Returns the output. A batch still \
-             running after 4 minutes goes on in the background; status shows the rest. The other tools are \
-             not commands. Two of them also answer as a line of a batch: guide <topic>, and levels, levels \
-             <bars>, levels <section> or levels all (it renders those bars first). The rest (status, play, \
-             stop, seek, loop, record, levels with source live, open_song and the project tools) are tool \
-             calls only: such a line fails the batch and its error gives the call to make.",
+            "Runs command lines on the song open in the editor, one per line (# starts a comment), and returns \
+             their output. It stops at the first failing line; the lines before it are saved. A batch still \
+             running after 4 minutes goes on in the background; status shows the rest. Two tools also work as \
+             a line of a batch: guide <topic>, and levels <bars>, levels <section> or levels all. The other \
+             tools are tool calls only: as a line they fail the batch, and the error gives the call to make.",
             schema(json!({
                 "type": "object",
                 "properties": {"commands": {"type": "string", "description": "Command lines, one per line"}},
@@ -202,9 +151,9 @@ fn tool_list() -> Vec<Tool> {
         .with_annotations(read_only()),
         Tool::new(
             "guide",
-            "The command guide. With no topic: a short index with how commands are run, the order of work and the \
-             list of topics. Call it first. With a topic: that topic's commands, examples and rules. Read only the \
-             topics the task needs.",
+            "The guide to making a song. With no topic: how commands are run, the order of work and the list of \
+             topics. Call it first. With a topic: that topic's commands, examples and rules. Read a topic \
+             before you do what it covers.",
             schema(json!({
                 "type": "object",
                 "properties": {"topic": {"type": "string", "description": "A topic name from the index, like clips or effects. Leave it out for the index."}},
@@ -271,12 +220,12 @@ fn tool_list() -> Vec<Tool> {
         .with_annotations(song_edit()),
         Tool::new(
             "levels",
-            "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
-             (LUFS), energy by band, stereo width and clipping. By default it reads the last render; when the song \
-             has no render yet, it renders all bars first and says so. With render (a bar \
-             range, a section or all) it renders that first, with stems, and checks the key: the samples, the written \
-             notes and what each track sounds like, with a line for each one that is out of key or out of tune. With \
-             source live it measures what plays now for a few seconds (the song must be playing).",
+            "What the song measures, in place of hearing: for each track and the master, peak, true peak, loudness \
+             (LUFS), energy by band, stereo width and clipping, then a line for each problem with its bars and \
+             track. With render (bars, a section or all) it renders those bars first, with a stem for each \
+             track, and checks the key. With nothing it reads the last render; when the song has none, it \
+             renders all bars first and says so. With source live it measures what plays now for a few seconds \
+             (the song must be playing). The guide topic levels explains the report.",
             schema(json!({
                 "type": "object",
                 "properties": {

@@ -5,7 +5,7 @@
 | `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). |
 | `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
 | `pattern set <name> [bars=] [step=] [swing=] [sig=]` | `pattern set beat swing=62` | Changes the length, the step grid, the swing or the time signature. The placed clips follow. |
-| `pattern row <name> <track> ["<steps>"] [sample=] [swing=<50-80>\|none] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `swing=` gives the row its own swing in place of the pattern's, `swing=none` makes it follow the pattern again; the steps and the swing are kept when you set only the other. `remove` takes the row out. A repeat is written out: `(x - - -)*4`, `x*4` (topic `patterns`). |
+| `pattern row <name> <track> ["<steps>"] [sample=] [swing=<50-80>\|none] [remove]` | `pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `swing=` gives the row its own swing in place of the pattern's, `swing=none` makes it follow the pattern again; the steps and the swing are kept when you set only the other. `remove` takes the row out. A repeat is written out: `(x - - -)*4`, `x*4` (topic `patterns`). |
 | `pattern place <name> <bar> [times=1]`, `pattern unplace <name> <bar>` | `pattern place beat 1 times=8` | Puts the pattern on the playlist as clips, or takes one placement back. |
 | `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 
@@ -54,7 +54,7 @@ placements follow the pattern.
 - A placed clip the user moved or changed by hand no longer matches what the pattern makes, so
   it stays where it is as a plain clip.
 - A placement whose clips are all gone (deleted or moved) is dropped when the pattern changes.
-- `pattern set step=` or `bars=` keeps the hits. It fails when a hit would fall off the new grid.
+- `pattern set <name> step=` or `bars=` keeps the hits. It fails when a hit would fall off the new grid.
 - Time signatures: `sig=3/4` (or `sig=3/4,4/4`, one per bar) gives the pattern its own bar length,
   4/4 when left out. A bar has as many steps as fit its beats: at `1/16`, 16 in 4/4, 12 in 3/4 and
   6/8, 14 in 7/8; at `1/8`, 7 in 7/8. A grid that doesn't fit (`1/4` in 7/8) is refused. Every hit
