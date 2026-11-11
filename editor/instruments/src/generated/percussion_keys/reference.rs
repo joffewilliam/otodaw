@@ -115,6 +115,13 @@ pub fn reference_device(instrument: &str) -> Option<Box<dyn Device>> {
     set("Motor speed", 0.0);
     set("Tremolo depth", 0.0);
     set("Rotary speaker", 0.0);
+    if instrument == "drawbar organ" {
+        // the nearest drawbar setting to the one the reference recording was made with
+        set("Drive", 0.0);
+        for (name, v) in super::organ::DRAWBAR_NAMES.iter().zip([6.0, 8.0, 4.0, 3.0, 1.0, 0.0, 0.0, 0.0, 4.0]) {
+            set(name, v);
+        }
+    }
     Some(d)
 }
 
