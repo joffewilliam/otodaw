@@ -6,7 +6,7 @@
 //! - play from stopped fades in, and fades a ringing tail out before it resets the devices;
 //! - an effect bypassed, added, removed or replaced while playing crossfades;
 //! - an automation lane added, edited or removed while playing crossfades;
-//! - a clip with no fades and a looped clip's seam make no step.
+//! - a clip with no fades that cuts into its sample, and a looped clip's seam, make no step.
 //!
 //! The measures are the audit's (`examples/audit_zipper.rs`): a clip of constant 1.0 shows the
 //! gain itself, so its largest sample-to-sample step is the click; a 100 Hz tone shows the step
@@ -224,7 +224,8 @@ fn play_from_stopped_fades_in() {
 
 #[test]
 fn a_clip_that_starts_at_the_play_frame_keeps_its_attack() {
-    // play from the frame a clip starts at: the clip's own fade is the only one
+    // play from the frame a clip starts at: no fade in (the clip plays its sample from the first
+    // frame, so it has none of its own either)
     let mut s = GraphSpec::new(SR, BLOCK, TempoMap::constant(SR, 120.0));
     s.master.ceiling_dbtp = None;
     let mut n = NodeSpec::new(1, "t");
@@ -235,7 +236,7 @@ fn a_clip_that_starts_at_the_play_frame_keeps_its_attack() {
     eng.seek(9600);
     eng.play();
     let d = run(&mut eng, &mut audio, 4800, BLOCK, |_, _| {});
-    assert_eq!(d[24], 1.0, "full level after the clip's shortest fade (24 frames)");
+    assert_eq!(d[0], 1.0, "full level from the first frame");
 }
 
 #[test]

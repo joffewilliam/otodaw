@@ -127,9 +127,7 @@ fn switch_happens_at_the_next_bar_with_a_5_ms_crossfade() {
         }
     });
     let l = &out[0];
-    // the clip has no fade of its own: it comes in over the shortest fade, 24 frames
-    assert!(l[0] == 0.0 && l[23] < 0.1 && (l[24] - 0.1).abs() < 1e-6, "{} {} {}", l[0], l[23], l[24]);
-    let first = 24 + l[24..].iter().position(|v| (v - 0.1).abs() > 1e-6).unwrap();
+    let first = l.iter().position(|v| (v - 0.1).abs() > 1e-6).unwrap();
     assert_eq!(first, 2 * bar + 1, "the first changed frame (frame 0 of the fade is still the old level)");
     for k in 0..240 {
         let want = 0.1 + 0.1 * (k as f32 / 240.0);
@@ -384,8 +382,7 @@ fn master_gain_set_before_play_applies_from_the_first_frame() {
     eng.play();
     let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});
     let want = 0.5 * 10f32.powf(-2.0);
-    // (after the clip's own 24 frames of fade in)
-    assert!(out[0][24..].iter().all(|v| (v - want).abs() < 1e-6), "frame 24 {}", out[0][24]);
+    assert!(out[0].iter().all(|v| (v - want).abs() < 1e-6), "first frame {}", out[0][0]);
     // while playing, a change glides over 30 ms, a straight line in dB
     eng.set_master_gain(0.0);
     let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});

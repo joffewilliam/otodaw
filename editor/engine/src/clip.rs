@@ -271,8 +271,11 @@ pub(crate) struct Edges {
     pub seam: u64,
 }
 
-/// The shortest fade at a clip's start and end, in seconds: a clip with no fade (or a shorter
-/// one) gets this, so a clip that is cut in the middle of a sound starts and ends without a step.
+/// The shortest fade where a clip cuts into its sample, in seconds: a clip with no fade (or a
+/// shorter one) gets this at a start that is not the sample's own start and at an end that is not
+/// the sample's own end, so a sound cut in the middle starts and ends without a step. A clip that
+/// plays its sample from the first frame keeps the sample's attack, and one that plays it to the
+/// last frame keeps its end.
 pub const MIN_FADE_S: f64 = 0.0005;
 /// After a looped clip's seam, the step from the loop's last frame to its first is let in over
 /// this long.
@@ -435,8 +438,8 @@ pub(crate) struct Clips {
 }
 
 impl Clips {
-    /// The clips at `sample_rate`: every audio clip gets at least `MIN_FADE_S` of fade at each
-    /// end and `LOOP_SEAM_S` of smoothing at a loop's seam.
+    /// The clips at `sample_rate`: an audio clip gets at least `MIN_FADE_S` of fade where it cuts
+    /// into its sample, and `LOOP_SEAM_S` of smoothing at a loop's seam.
     pub fn new(set: ClipSet, sample_rate: f64) -> Result<Clips, String> {
         Clips::with_edges(set, (MIN_FADE_S * sample_rate).round() as u64, (LOOP_SEAM_S * sample_rate).round() as u64)
     }
@@ -464,7 +467,8 @@ impl Clips {
             }
         }
         // Two clips cut from one sound that meet (a split clip) play through the cut as before:
-        // no fade there. Every other edge gets the shortest fade, at most half the clip.
+        // no fade there. Every other edge that cuts into the sample gets the shortest fade, at
+        // most half the clip.
         let joins = |a: &AudioClip, b: &AudioClip| {
             a.end() == b.start
                 && Arc::ptr_eq(&a.data, &b.data)
@@ -485,7 +489,10 @@ impl Clips {
             .map(|c| {
                 let short = min_fade.min(c.length / 2);
                 let seam = c.looped.map(|(a, b)| seam.min((b - a) / 2)).unwrap_or(0);
-                Edges { fade_in: c.fade_in.max(short), fade_out: c.fade_out.max(short), seam }
+                // the sample's own first and last frame are not cuts
+                let cut_in = c.offset > 0;
+                let cut_out = c.looped.is_some() || c.offset + c.length < c.data.frames() as u64;
+                Edges { fade_in: if cut_in { c.fade_in.max(short) } else { c.fade_in }, fade_out: if cut_out { c.fade_out.max(short) } else { c.fade_out }, seam }
             })
             .collect();
         for (i, c) in set.audio.iter().enumerate() {
@@ -801,9 +808,20 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_with_no_fades_gets_the_shortest_fade_at_both_ends() {
+    fn a_clip_with_no_fades_gets_the_shortest_fade_where_it_cuts_into_the_sample() {
         // a clip of 1.0 cut out of a sound: without a fade its edges are full-scale steps
-        let c = AudioClip::new(100, Arc::new(AudioData::mono(vec![1.0; 1000])));
+        let whole = Arc::new(AudioData::mono(vec![1.0; 1200]));
+        let mut c = AudioClip::new(100, whole.clone());
+        c.offset = 100;
+        c.length = 1000;
+        // the sample's own start and end are not cuts: the clip plays them as they are
+        let all = Clips::new(ClipSet { audio: vec![AudioClip::new(100, whole.clone())], notes: vec![] }, 48000.0).unwrap();
+        let y = render(&all, 0, 1400);
+        assert_eq!((y[99], y[100], y[1299], y[1300]), (0.0, 1.0, 1.0, 0.0));
+        let mut from_start = AudioClip::new(100, whole.clone());
+        from_start.length = 1000;
+        let y = render(&Clips::new(ClipSet { audio: vec![from_start], notes: vec![] }, 48000.0).unwrap(), 0, 1400);
+        assert_eq!((y[100], y[1075], y[1099]), (1.0, 1.0, 0.0), "the start is the sample's, the end is a cut");
         let cs = Clips::new(ClipSet { audio: vec![c.clone()], notes: vec![] }, 48000.0).unwrap();
         let y = render(&cs, 0, 1200);
         assert_eq!(y[99], 0.0);
@@ -834,21 +852,22 @@ mod tests {
     #[test]
     fn a_split_clip_plays_through_the_cut() {
         // two clips cut from one sound that meet: no fade at the cut, the shortest fade outside
-        let d = ramp(1000);
+        let d = ramp(1200);
         let mut a = AudioClip::new(0, d.clone());
+        a.offset = 100;
         a.length = 400;
         let mut b = AudioClip::new(400, d.clone());
-        b.offset = 400;
+        b.offset = 500;
         b.length = 600;
         let cs = Clips::new(ClipSet { audio: vec![a.clone(), b.clone()], notes: vec![] }, 48000.0).unwrap();
         let y = render(&cs, 0, 1000);
         for t in 24..976 {
-            assert_eq!(y[t], t as f32, "frame {t}");
+            assert_eq!(y[t], (t + 100) as f32, "frame {t}");
         }
         assert_eq!(y[0], 0.0);
-        assert!(y[999] == 0.0 && y[990] < 990.0);
+        assert!(y[999] == 0.0 && y[990] < 1090.0);
         // clips that meet but don't go on in the sound: both fade
-        b.offset = 0;
+        b.offset = 50;
         let cs = Clips::new(ClipSet { audio: vec![a, b], notes: vec![] }, 48000.0).unwrap();
         let y = render(&cs, 0, 1000);
         assert_eq!(y[399], 0.0);
