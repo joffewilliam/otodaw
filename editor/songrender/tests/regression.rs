@@ -2,11 +2,14 @@
 //! short input, compared with a stored reference in `tests/refs` (raw little-endian f32, all of
 //! the left channel then all of the right, 48 kHz; inputs peak at -20 dBFS).
 //!
-//! - Master: the reference is the Python master (`render.master_stage`), written by
-//!   `editor/dsp/tools/regression_refs.py` for targets -14, -16 and -7 LUFS, and for -7 with the
-//!   mix 14 dB louder (the riddim level that clipped before the -14 cap: the mix at its own level
-//!   needs more than the master gain limit for -7, so it stops at the limit and stays quieter than
-//!   the target). The waveforms and the printed figures match.
+//! - Master: targets -14, -16 and -7 LUFS, and -7 with the mix 14 dB louder (the riddim level
+//!   that clipped before the -14 cap: the mix at its own level needs more than the master gain
+//!   limit for -7, so it stops at the limit and stays quieter than the target). The reference is
+//!   a stored Rust output (`master_<key>.rs.f32`, written when `MUSIC_WRITE_REFS=1` is set). The
+//!   master no longer gives the Python master's waveform: its limiter holds its gain for 20 ms
+//!   before the release, and its bus clipper runs at 8x through a longer filter. The Python
+//!   master's figures (`master.py.json`, from `editor/dsp/tools/regression_refs.py`) stay as a
+//!   check that gain, limiting and clipping are still close to it.
 //! - `pitch` and `tune`: Python uses Rubber Band (GPL), which Rust does not copy; its level change
 //!   is stored in `pitch_rubberband.json` for the record. The reference is a stored Rust output,
 //!   written when `MUSIC_WRITE_REFS=1` is set (the test then fails on purpose).
@@ -55,18 +58,23 @@ fn master_matches_the_python_master_on_the_fixed_mix() {
     for (target, key, scale, at_limit) in
         [(-14.0f64, "14", 1.0f32, false), (-16.0, "16", 1.0, false), (-7.0, "7", 1.0, true), (-7.0, "7hot", 5.0, false)]
     {
-        let want = read(&format!("master_{key}.py.f32"));
+        let name = format!("master_{key}.rs.f32");
         let input: Vec<Vec<f32>> = mix.iter().map(|c| c.iter().map(|v| v * scale).collect()).collect();
         let (y, info) = master_stage([&input[0], &input[1]], target);
-        let (level, null) = compare(&y, &want);
+        if writing() {
+            let b: Vec<u8> = y[0].iter().chain(y[1].iter()).flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(refs().join(&name), b).unwrap();
+            println!("wrote {name}");
+        }
+        let (level, null) = compare(&y, &read(&name));
         let loud = lufs([&y[0], &y[1]]);
         let py = &info_py[key];
         println!(
             "target {target}: level {level:+.4} dB, null {null:.1} dB, {loud:.2} LUFS, gain {:+.2} dB (Python {}), limiter {:.2} dB (Python {}), clipped {:.3}% (Python {}), steps {} (Python {})",
             info.gain_db, py["gain_db"], info.limiter_gr_db, py["limiter_gr_db"], info.clipped_samples_pct, py["clipped_samples_pct"], info.steps, py["steps"]
         );
-        assert!(level.abs() < 0.001, "target {target}: level {level:+.4} dB against Python");
-        assert!(null < -100.0, "target {target}: null {null:.1} dB against Python");
+        assert!(level.abs() < 0.001, "target {target}: level {level:+.4} dB against the stored output");
+        assert!(null < -100.0, "target {target}: null {null:.1} dB against the stored output");
         if at_limit {
             assert_eq!(info.gain_db, engine::loudness::MASTER_GAIN_MAX_DB, "target {target}: the gain isn't the limit");
             assert!(loud < target - 0.2, "target {target}: {loud:.2} LUFS reached the target");
@@ -75,13 +83,16 @@ fn master_matches_the_python_master_on_the_fixed_mix() {
         }
         let tp = songrender::resample::true_peak_db([&y[0], &y[1]]);
         assert!(tp <= -1.0, "target {target}: true peak {tp:.2} dBTP");
-        assert_eq!(info.gain_db, py["gain_db"].as_f64().unwrap(), "target {target}: gain");
-        assert_eq!(info.limiter_gr_db, py["limiter_gr_db"].as_f64().unwrap(), "target {target}: limiter");
+        // the hold costs a little level, which the gain search gives back: the gain is within
+        // 0.7 dB of Python's and never under it, in the same number of steps
+        let more = info.gain_db - py["gain_db"].as_f64().unwrap();
+        assert!((0.0..=0.7).contains(&more), "target {target}: gain {more:+.2} dB against Python");
+        assert!((info.limiter_gr_db - py["limiter_gr_db"].as_f64().unwrap()).abs() <= 0.3, "target {target}: limiter");
         assert_eq!(info.clip_dbfs, py["clip_dbfs"].as_f64().unwrap(), "target {target}: clip threshold");
-        assert_eq!(info.clip_over_db, py["clip_over_db"].as_f64().unwrap(), "target {target}: clip over");
-        assert!((info.clipped_samples_pct - py["clipped_samples_pct"].as_f64().unwrap()).abs() < 0.0015, "target {target}: clipped share");
+        assert!((info.clip_over_db - py["clip_over_db"].as_f64().unwrap()).abs() <= 0.7, "target {target}: clip over");
         assert_eq!(info.steps as u64, py["steps"].as_u64().unwrap(), "target {target}: steps");
     }
+    assert!(!writing(), "references written; run again without MUSIC_WRITE_REFS");
 }
 
 #[test]

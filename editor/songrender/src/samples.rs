@@ -119,33 +119,34 @@ pub fn load_audio(path: &Path) -> Result<AudioData, String> {
     Ok(to_rate(l, r, spec.sample_rate))
 }
 
-/// Stereo at 48 kHz from stereo at `rate` (resample_poly).
+/// Stereo at 48 kHz from stereo at `rate`, through the high-quality converter
+/// (`resample::Poly::hq`: flat to 20 kHz, 120 dB down from the lower Nyquist).
 fn to_rate(l: Vec<f32>, r: Vec<f32>, rate: u32) -> AudioData {
     if rate == SR {
         return AudioData::stereo(l, r);
     }
-    let up = SR as usize;
-    let down = rate as usize;
+    let p = crate::resample::Poly::hq(rate as usize, SR as usize, l.len());
     let conv = |x: &[f32]| -> Vec<f32> {
         let xd: Vec<f64> = x.iter().map(|v| *v as f64).collect();
-        crate::resample::resample_poly(&xd, up, down).into_iter().map(|v| v as f32).collect()
+        p.run(&xd).into_iter().map(|v| v as f32).collect()
     };
     AudioData::stereo(conv(&l), conv(&r))
 }
 
-/// One sample as an integer of `bits` bits (16 or 24): rounded to 32 bits, then cut to `bits`.
-/// WAV and FLAC export use this one rule, so the two hold the same numbers.
+/// One sample as an integer of `bits` bits (16 or 24): rounded to the nearest step (ties to
+/// even), held at the largest and smallest number of that width; not a number gives 0. WAV and
+/// FLAC export use this one rule, so the two hold the same numbers.
 pub fn quantize(v: f32, bits: u16) -> i32 {
-    let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
-    (s32 >> (32 - bits)) as i32
+    let full = (1i64 << (bits - 1)) as f64;
+    ((v as f64) * full).round_ties_even().clamp(-full, full - 1.0) as i32
 }
 
 /// Write planar stereo as a WAV: 24-bit PCM (`bits` 24) or 32-bit float (`bits` 32).
 ///
-/// PCM is written as libsndfile (soundfile) writes it, byte for byte: a plain 44-byte header
-/// (`WAVE_FORMAT_PCM`, 16-byte `fmt `), and each sample rounded to a 32-bit integer (x * 2^31,
-/// ties to even, clipped), then shifted right to the bit depth, which rounds toward minus
-/// infinity.
+/// PCM is written with the header libsndfile (soundfile) writes, byte for byte: a plain 44-byte
+/// header (`WAVE_FORMAT_PCM`, 16-byte `fmt `). Each sample is rounded to the nearest step of the
+/// bit depth (`quantize`). libsndfile rounds to 32 bits and then cuts the low bits off, which
+/// rounds down: half a step of offset, and a sample can be one step lower than here.
 pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> {
     write_wav_at(path, ch, bits, SR)
 }

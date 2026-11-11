@@ -48,6 +48,40 @@ pub fn stretch(src: &AudioData, ratio: f64, semitones: f64, sample_rate: f64) ->
     if n_in == 0 || n_out == 0 {
         return Ok(Arc::new(AudioData::silence(n_out)));
     }
+    // Over 2x the library gives each band a random time factor, which put sidebands 25 dB under
+    // a tone and smeared a click over 35 ms. A longer stretch is done in equal passes of at most
+    // 2x each (the pitch shift in the first), which keeps both clean.
+    let passes = passes_for(ratio);
+    if passes > 1 {
+        let each = ratio.powf(1.0 / passes as f64);
+        let mut y = Arc::new(stretch_pass(src, ((n_in as f64) * each).round() as usize, semitones, sample_rate)?);
+        for p in 2..=passes {
+            let len = if p == passes { n_out } else { ((n_in as f64) * each.powi(p as i32)).round() as usize };
+            y = Arc::new(stretch_pass(&y, len, 0.0, sample_rate)?);
+        }
+        return Ok(y);
+    }
+    Ok(Arc::new(stretch_pass(src, n_out, semitones, sample_rate)?))
+}
+
+/// The library's longest stretch that it does without random phases.
+const CLEAN_STRETCH: f64 = 2.0;
+
+/// How many passes a stretch to `ratio` is done in: each at most `CLEAN_STRETCH`.
+fn passes_for(ratio: f64) -> usize {
+    if ratio <= CLEAN_STRETCH {
+        1
+    } else {
+        // a little under, so 4x is two passes of 2x and not three
+        (ratio.ln() / CLEAN_STRETCH.ln() - 1e-9).ceil() as usize
+    }
+}
+
+/// One run of the stretcher: `src` to `n_out` frames (at most `CLEAN_STRETCH` times as long),
+/// pitch shifted by `semitones`. `src` and `n_out` are not empty.
+fn stretch_pass(src: &AudioData, n_out: usize, semitones: f64, sample_rate: f64) -> Result<AudioData, String> {
+    let n_in = src.frames();
+    let ratio = n_out as f64 / n_in as f64;
     let h = Handle(unsafe { engine_stretch_new(2, sample_rate as f32) });
     if h.0.is_null() {
         return Err("stretch: could not create the stretcher".into());
@@ -72,7 +106,7 @@ pub fn stretch(src: &AudioData, ratio: f64, semitones: f64, sample_rate: f64) ->
     }
     ol.truncate(n_out);
     or.truncate(n_out);
-    Ok(Arc::new(AudioData::stereo(ol, or)))
+    Ok(AudioData::stereo(ol, or))
 }
 
 /// Output frames between changes of the read speed in `warp`.
@@ -237,6 +271,90 @@ mod tests {
         assert_eq!(a, b, "two builds differ");
         let g = freq(a.left(), sr);
         assert!((g - 440.0).abs() < 3.0, "{g} Hz");
+    }
+
+    /// Everything in the middle second of `x` that is not a steady tone near `hz`, in dB under
+    /// the tone: the tone (its frequency found within 0.5 Hz, its level and phase) is fitted and
+    /// taken away, the rest measured.
+    fn residual_db(x: &[f32], hz: f64) -> f64 {
+        let seg = &x[x.len() / 2 - 24000..x.len() / 2 + 24000];
+        let fit = |f: f64| {
+            let (mut a, mut b) = (0f64, 0f64);
+            for (i, v) in seg.iter().enumerate() {
+                let p = 2.0 * std::f64::consts::PI * f * i as f64 / 48000.0;
+                a += *v as f64 * p.cos();
+                b += *v as f64 * p.sin();
+            }
+            (2.0 * a / seg.len() as f64, 2.0 * b / seg.len() as f64)
+        };
+        let power = |f: f64| {
+            let (a, b) = fit(f);
+            a * a + b * b
+        };
+        let (mut f, mut step) = (hz, 0.05);
+        while step > 1e-4 {
+            let best = (-10..=10).map(|k| f + k as f64 * step).max_by(|p, q| power(*p).partial_cmp(&power(*q)).unwrap()).unwrap();
+            f = best.clamp(hz - 0.5, hz + 0.5);
+            step /= 5.0;
+        }
+        let hz = f;
+        let (a, b) = fit(hz);
+        let rest: f64 = seg
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let p = 2.0 * std::f64::consts::PI * hz * i as f64 / 48000.0;
+                (*v as f64 - a * p.cos() - b * p.sin()).powi(2)
+            })
+            .sum::<f64>()
+            / seg.len() as f64;
+        10.0 * (rest / ((a * a + b * b) / 2.0)).max(1e-30).log10()
+    }
+
+    #[test]
+    fn a_stretched_tone_stays_clean() {
+        // with the default preset (4 blocks overlapping) everything else was 45 to 57 dB under the
+        // tone in all of these (and the sidebands alone 25 dB under it in one pass over 2x); now
+        // a length change leaves over 90 dB, a pitch shift over 65
+        let s = sine(1000.0, 48000.0, 4 * 48000);
+        for (ratio, semis, hz, want) in [
+            (1.5, 0.0, 1000.0, -90.0),
+            (0.75, 0.0, 1000.0, -90.0),
+            (2.5, 0.0, 1000.0, -90.0),
+            (4.0, 0.0, 1000.0, -90.0),
+            (1.0, 3.0, 1189.207, -65.0),
+            (1.0, -12.0, 500.0, -65.0),
+            (1.0, 12.0, 2000.0, -65.0),
+        ] {
+            let y = stretch(&s, ratio, semis, 48000.0).unwrap();
+            let r = residual_db(y.left(), hz);
+            assert!(r < want, "x{ratio}, {semis:+} st: the rest is {r:.1} dB under the tone");
+        }
+    }
+
+    #[test]
+    fn a_click_stretched_over_2x_stays_short() {
+        // in one pass over 2x a click was spread over 35 ms (90% of its energy) and 213 ms (99%)
+        for ratio in [2.5, 3.3] {
+            let mut v = vec![0f32; 2 * 48000];
+            v[48000] = 0.5;
+            let y = stretch(&AudioData::mono(v), ratio, 0.0, 48000.0).unwrap();
+            let x = y.left();
+            let e: Vec<f64> = x.iter().map(|s| (*s as f64).powi(2)).collect();
+            let total: f64 = e.iter().sum();
+            let at = (48000.0 * ratio) as usize;
+            let near: f64 = e[at - 240..at + 240].iter().sum();
+            assert!(near > 0.99 * total, "x{ratio}: {:.1}% of the energy is within 5 ms of the click", 100.0 * near / total);
+        }
+    }
+
+    #[test]
+    fn a_stretch_in_passes_has_the_exact_length() {
+        for (n, ratio) in [(48000usize, 2.5), (12345, 3.3), (1000, 4.0), (777, 9.7), (300, 2.01)] {
+            let y = stretch(&sine(440.0, 48000.0, n), ratio, 2.0, 48000.0).unwrap();
+            assert_eq!(y.frames(), ((n as f64) * ratio).round() as usize, "{n} frames x{ratio}");
+        }
+        assert_eq!((passes_for(1.0), passes_for(2.0), passes_for(2.01), passes_for(4.0), passes_for(4.1), passes_for(9.7)), (1, 1, 2, 2, 3, 4));
     }
 
     #[test]

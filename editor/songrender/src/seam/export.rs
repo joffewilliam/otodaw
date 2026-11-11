@@ -6,7 +6,9 @@
 //! written file under a final name. The work folder is removed on every way out.
 
 use super::{flac, mp3, ogg, RustRenderer};
+use crate::master::{a2db, db2a, CEILING_DBTP};
 use crate::measure::measure_lines;
+use crate::resample::true_peak_db;
 use crate::render::{render_song_ctl, RenderRequest, Rendered, CANCELLED};
 use crate::samples::{write_wav_at, SR};
 use music_model::export::{ExportCtl, ExportError, ExportReport, ExportSpec, Format, Resolved, Stems};
@@ -71,10 +73,11 @@ impl Drop for Work {
     }
 }
 
-/// The channels at `rate`: the same slices at the render's rate, else resampled with
-/// `resample::resample_poly` (the project's offline resampler: Kaiser-windowed polyphase in f64,
+/// The channels at `rate`, resampled from the render's rate with `resample::Poly::hq` (the
+/// high-quality offline converter: flat to 20 kHz, 120 dB down from the lower Nyquist, in f64,
 /// the filter delay removed, so the length is exactly `ceil(frames * rate / 48000)`).
 fn at_rate(y: [&[f32]; 2], rate: u32, stop: &dyn Fn() -> bool) -> Result<[Vec<f32>; 2], ExportError> {
+    let conv = crate::resample::Poly::hq(SR as usize, rate as usize, y[0].len());
     let mut out: [Vec<f32>; 2] = [vec![], vec![]];
     for (o, x) in out.iter_mut().zip(y) {
         if stop() {
@@ -84,18 +87,31 @@ fn at_rate(y: [&[f32]; 2], rate: u32, stop: &dyn Fn() -> bool) -> Result<[Vec<f3
             continue;
         }
         let xd: Vec<f64> = x.iter().map(|v| *v as f64).collect();
-        *o = crate::resample::resample_poly(&xd, rate as usize, SR as usize).into_iter().map(|v| v as f32).collect();
+        *o = conv.run(&xd).into_iter().map(|v| v as f32).collect();
     }
     Ok(out)
 }
 
+/// A number that depends only on the file's name inside the export (`song.wav`,
+/// `song_stems/Bass.wav`): the start of that file's dither, so the mix and each stem get their
+/// own noise, and the same export gives the same bytes again. FNV-1a, 64 bits.
+pub(crate) fn name_seed(name: &str) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325u64;
+    for b in name.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h
+}
+
 /// One channel with triangular (TPDF) dither for 16 bits: two uniform draws of one least
-/// significant bit each, summed, added before the cut. A half bit is added too, so the cut
-/// (which rounds down, `samples::quantize`) rounds to the nearest instead. The generator is fixed
-/// per channel, so the same audio gives the same file.
-pub(crate) fn dither16(x: &[f32], channel: u64) -> Vec<f32> {
+/// significant bit each, summed, added before the cut (which rounds to the nearest,
+/// `samples::quantize`). The generator starts from the channel and `seed` (`name_seed` of the
+/// file), so the same audio under the same name gives the same file, and two files or two
+/// channels never share their noise.
+pub(crate) fn dither16(x: &[f32], channel: u64, seed: u64) -> Vec<f32> {
     const LSB: f64 = 1.0 / 32768.0;
-    let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ channel.wrapping_mul(0xD1B5_4A32_D192_ED03);
+    let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ channel.wrapping_mul(0xD1B5_4A32_D192_ED03) ^ seed.rotate_left(17).wrapping_mul(0x2545_F491_4F6C_DD1D);
     let mut next = || {
         // splitmix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -110,14 +126,71 @@ pub(crate) fn dither16(x: &[f32], channel: u64) -> Vec<f32> {
             let r = next();
             let u1 = (r >> 32) as f64 / 4294967296.0;
             let u2 = (r & 0xFFFF_FFFF) as f64 / 4294967296.0;
-            (*v as f64 + (u1 + u2 - 1.0 + 0.5) * LSB) as f32
+            (*v as f64 + (u1 + u2 - 1.0) * LSB) as f32
         })
         .collect()
 }
 
-/// The channels as an audio file in `path`, at the rate and with the options of `o`. The order
-/// is: resample, dither, cut to the file's bits.
-fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, stop: &dyn Fn() -> bool) -> Result<(), ExportError> {
+/// The channels (already at the file's rate) as the bytes of an MP3 or Ogg Vorbis file.
+fn encode_lossy(y: [&[f32]; 2], format: Format, o: Resolved, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, ExportError> {
+    let r = match format {
+        Format::Mp3 => mp3::encode_with(y[0], y[1], o.rate, o.kbps, stop).map_err(|e| (e == mp3::CANCELLED, e)),
+        _ => ogg::encode(y[0], y[1], o.rate, stop).map_err(|e| (e == ogg::CANCELLED, e)),
+    };
+    r.map_err(|(cancelled, e)| if cancelled { ExportError::Cancelled } else { ExportError::Failed(e) })
+}
+
+/// The audio a player gets from the bytes of an MP3 or Ogg Vorbis file, as floats (so what goes
+/// over full scale shows).
+pub(crate) fn decode_lossy(bytes: &[u8], format: Format) -> Result<[Vec<f32>; 2], String> {
+    if format == Format::Mp3 {
+        let (mut ch, _) = crate::edits::decode::mp3(bytes)?;
+        if ch.len() < 2 {
+            return Err("MP3: not stereo".into());
+        }
+        let r = ch.swap_remove(1);
+        return Ok([ch.swap_remove(0), r]);
+    }
+    let mut dec = vorbis_rs::VorbisDecoder::new(std::io::Cursor::new(bytes.to_vec())).map_err(|e| format!("ogg: {e}"))?;
+    let mut out: [Vec<f32>; 2] = [vec![], vec![]];
+    while let Some(block) = dec.decode_audio_block().map_err(|e| format!("ogg: {e}"))? {
+        let s = block.samples();
+        if s.len() < 2 {
+            return Err("ogg: not stereo".into());
+        }
+        out[0].extend_from_slice(s[0]);
+        out[1].extend_from_slice(s[1]);
+    }
+    Ok(out)
+}
+
+/// How often a lossy mix is encoded again at a lower level before the last try is kept.
+const LOSSY_TRIES: usize = 6;
+
+/// What the mix's file holds, after the change of rate and the encode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MixFile {
+    /// True peak of the file's audio (of the decoded audio for MP3 and Ogg Vorbis), dBTP.
+    pub true_peak: f64,
+    /// The level change that kept it under the ceiling, dB (0 or lower).
+    pub trim_db: f64,
+}
+
+/// `y` times the gain `db`.
+fn gained(y: [&[f32]; 2], db: f64) -> [Vec<f32>; 2] {
+    let g = db2a(db);
+    [y[0].iter().map(|v| (*v as f64 * g) as f32).collect(), y[1].iter().map(|v| (*v as f64 * g) as f32).collect()]
+}
+
+/// The mix as an audio file in `path`, at the rate and with the options of `o`. The order is:
+/// resample, true peak under the master's ceiling, dither, cut to the file's bits.
+///
+/// A change of rate moves the peaks between the samples, and a lossy encode adds its own (an
+/// MP3 at 128 kbps decoded 2 dB over the audio it was made from), so the true peak is measured
+/// again on what the file holds: the resampled audio, or for MP3 and Ogg Vorbis the file decoded.
+/// Over the ceiling (`master::CEILING_DBTP`), the level is lowered by the excess and, for a
+/// lossy file, encoded and checked again, at most `LOSSY_TRIES` times.
+pub(crate) fn write_mix(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, seed: u64, stop: &dyn Fn() -> bool) -> Result<MixFile, ExportError> {
     let at = |e: String| ExportError::Failed(format!("Can't write {}: {e}", path.display()));
     let resampled;
     let y = if o.rate == SR {
@@ -126,10 +199,72 @@ fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, stop: &
         resampled = at_rate(y, o.rate, stop)?;
         [&resampled[0][..], &resampled[1][..]]
     };
+    let mut true_peak = true_peak_db(y);
+    let mut trim_db = 0.0;
+    if true_peak > CEILING_DBTP {
+        trim_db = CEILING_DBTP - true_peak - 0.01;
+        true_peak += trim_db;
+    }
+    if !matches!(format, Format::Mp3 | Format::Ogg) {
+        let lowered;
+        let y = if trim_db < 0.0 {
+            lowered = gained(y, trim_db);
+            [&lowered[0][..], &lowered[1][..]]
+        } else {
+            y
+        };
+        write_audio_at_rate(path, y, format, o, seed, stop)?;
+        return Ok(MixFile { true_peak, trim_db });
+    }
+    for attempt in 1..=LOSSY_TRIES {
+        let lowered;
+        let cur = if trim_db < 0.0 {
+            lowered = gained(y, trim_db);
+            [&lowered[0][..], &lowered[1][..]]
+        } else {
+            y
+        };
+        let bytes = encode_lossy(cur, format, o, stop).map_err(|e| match e {
+            ExportError::Failed(m) => at(m),
+            e => e,
+        })?;
+        if stop() {
+            return Err(ExportError::Cancelled);
+        }
+        let dec = decode_lossy(&bytes, format).map_err(at)?;
+        true_peak = true_peak_db([&dec[0], &dec[1]]);
+        if true_peak <= CEILING_DBTP || attempt == LOSSY_TRIES {
+            std::fs::write(path, bytes).map_err(|e| at(e.to_string()))?;
+            break;
+        }
+        // the encoder's overshoot changes a little with the level: aim a little under
+        trim_db -= true_peak - CEILING_DBTP + 0.1;
+    }
+    Ok(MixFile { true_peak, trim_db })
+}
+
+/// The channels as an audio file in `path`, at the rate and with the options of `o`, at the
+/// level they have (a stem). The order is: resample, dither, cut to the file's bits. -> the
+/// sample peak of the audio at the file's rate (linear), before the cut.
+fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, seed: u64, stop: &dyn Fn() -> bool) -> Result<f32, ExportError> {
+    let resampled;
+    let y = if o.rate == SR {
+        y
+    } else {
+        resampled = at_rate(y, o.rate, stop)?;
+        [&resampled[0][..], &resampled[1][..]]
+    };
+    write_audio_at_rate(path, y, format, o, seed, stop)?;
+    Ok(crate::master::peak(y))
+}
+
+/// `write_audio` for channels already at the file's rate.
+fn write_audio_at_rate(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, seed: u64, stop: &dyn Fn() -> bool) -> Result<(), ExportError> {
+    let at = |e: String| ExportError::Failed(format!("Can't write {}: {e}", path.display()));
     match format {
         Format::Wav16 => {
             if o.dither {
-                let d = [dither16(y[0], 0), dither16(y[1], 1)];
+                let d = [dither16(y[0], 0, seed), dither16(y[1], 1, seed)];
                 write_wav_at(path, [&d[0], &d[1]], 16, o.rate).map_err(at)
             } else {
                 write_wav_at(path, y, 16, o.rate).map_err(at)
@@ -137,21 +272,59 @@ fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, stop: &
         }
         Format::Wav24 => write_wav_at(path, y, 24, o.rate).map_err(at),
         Format::Wav32f => write_wav_float(path, y, o.rate).map_err(at),
-        Format::Mp3 => {
-            let bytes = mp3::encode_with(y[0], y[1], o.rate, o.kbps, stop).map_err(|e| if e == mp3::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+        Format::Mp3 | Format::Ogg => {
+            let bytes = encode_lossy(y, format, o, stop).map_err(|e| match e {
+                ExportError::Failed(m) => at(m),
+                e => e,
+            })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
         Format::Flac => {
             let bytes = flac::encode(y[0], y[1], o.rate, stop).map_err(|e| if e == flac::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
-        Format::Ogg => {
-            let bytes = ogg::encode(y[0], y[1], o.rate, stop).map_err(|e| if e == ogg::CANCELLED { ExportError::Cancelled } else { at(e) })?;
-            std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
-        }
         // a MIDI file is written from the song (core session), never from rendered audio
         Format::Midi => Err(at("a MIDI file has no audio".into())),
     }
+}
+
+/// The start and the end of the line that says an integer stem clips. `clip_warnings` finds the
+/// lines by them.
+const CLIP_LINE: (&str, &str) = ("Stem \"", " dB.");
+const CLIP_MID: &str = "\" clips by ";
+
+/// The line for a stem whose peak is `over_db` over full scale in a file of whole numbers.
+fn clip_line(stem: &str, over_db: f64) -> String {
+    format!("{}{stem}{CLIP_MID}{}{}", CLIP_LINE.0, py::f(over_db, 1), CLIP_LINE.1)
+}
+
+/// The lines of an export's report (`ExportReport::lines`) that say a stem clips, for a caller
+/// that shows them to the user. Stems are taken before the master, so a loud track can be over
+/// full scale; a 16-bit or 24-bit WAV and a FLAC cut it off there.
+pub fn clip_warnings(lines: &[String]) -> Vec<String> {
+    lines.iter().filter(|l| l.starts_with(CLIP_LINE.0) && l.ends_with(CLIP_LINE.1) && l.contains(CLIP_MID)).cloned().collect()
+}
+
+/// Whether a file of this format holds whole numbers, which stop at full scale.
+fn is_integer(format: Format) -> bool {
+    matches!(format, Format::Wav16 | Format::Wav24 | Format::Flac)
+}
+
+/// The report's lines about the stems: every stem's peak, then a line for each one that clips
+/// in the file (`peaks`: name and linear sample peak at the file's rate, in track order).
+fn stem_lines(peaks: &[(String, f32)], format: Format) -> Vec<String> {
+    if peaks.is_empty() {
+        return vec![];
+    }
+    let db = |p: f32| a2db(p as f64);
+    let list: Vec<String> = peaks.iter().map(|(n, p)| format!("{n} {}", py::pf(db(*p), 1))).collect();
+    let mut out = vec![format!("stem peaks (dBFS): {}", list.join(", "))];
+    if is_integer(format) {
+        // the largest whole number is one step under full scale, so full scale itself is cut too;
+        // a peak that rounds to 0.0 dB over is not worth a line
+        out.extend(peaks.iter().filter(|(_, p)| db(*p) >= 0.05).map(|(n, p)| clip_line(n, db(*p))));
+    }
+    out
 }
 
 /// A 32-bit float WAV with the plain header libsndfile writes for it (format tag 3, a `fact`
@@ -209,6 +382,9 @@ fn stems_of<'a>(song: &Song, r: &'a Rendered, which: Stems) -> Vec<(String, &'a 
     }
     out
 }
+
+/// How many lines `figures` gives.
+const FIGURE_LINES: usize = 3;
 
 /// The lines `render` prints, for the top of the report.
 fn figures(r: &Rendered, first: i64, last: i64, dir: &Path, took_s: f64) -> Vec<String> {
@@ -326,13 +502,24 @@ impl RustRenderer {
         };
         step(ctl, &mut done)?;
         let mix_tmp = work.0.join(format!("{base}.{ext}"));
-        write_audio(&mix_tmp, [&r.audio[0], &r.audio[1]], spec.format, o, &|| ctl.cancelled())?;
+        let mix_file = write_mix(&mix_tmp, [&r.audio[0], &r.audio[1]], spec.format, o, name_seed(&format!("{base}.{ext}")), &|| ctl.cancelled())?;
         let stems_tmp = work.0.join(format!("{base}_stems"));
+        let mut stem_peaks = vec![];
         for (name, x) in &stems {
             step(ctl, &mut done)?;
             std::fs::create_dir_all(&stems_tmp).map_err(|e| ExportError::Failed(format!("Can't write {}: {e}", stems_tmp.display())))?;
-            write_audio(&stems_tmp.join(format!("{name}.{ext}")), [&x[0], &x[1]], spec.format, o, &|| ctl.cancelled())?;
+            let seed = name_seed(&format!("{base}_stems/{name}.{ext}"));
+            let peak = write_audio(&stems_tmp.join(format!("{name}.{ext}")), [&x[0], &x[1]], spec.format, o, seed, &|| ctl.cancelled())?;
+            stem_peaks.push((name.clone(), peak));
         }
+        // the figures of the files go under the render's: they are known only now
+        let mut file_lines = vec![];
+        if o.rate != SR || matches!(spec.format, Format::Mp3 | Format::Ogg) || mix_file.trim_db != 0.0 {
+            let lowered = if mix_file.trim_db < 0.0 { format!(", level lowered {} dB to keep it under {} dBTP", py::f(-mix_file.trim_db, 2), py::g(CEILING_DBTP)) } else { String::new() };
+            file_lines.push(format!("file: {} Hz, true peak {} dBTP{lowered}", o.rate, py::f(mix_file.true_peak, 2)));
+        }
+        file_lines.extend(stem_lines(&stem_peaks, spec.format));
+        lines.splice(FIGURE_LINES..FIGURE_LINES, file_lines);
         step(ctl, &mut done)?;
         let report_tmp = work.0.join(format!("{base}_report.txt"));
         let mut text = lines.join("\n");
@@ -364,12 +551,180 @@ impl RustRenderer {
             last: spec.last,
             audio_s: r.audio[0].len() as f64 / SR as f64,
             took_s: t0.elapsed().as_secs_f64(),
-            lufs: r.lufs,
-            true_peak: r.true_peak,
+            // of the mix's file: the level change that kept it under the ceiling moves both
+            lufs: r.lufs + mix_file.trim_db,
+            true_peak: mix_file.true_peak,
             lines,
             problems,
             measure_error,
             notes: vec![],
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::master::master_stage;
+    use music_model::export::ExportOptions;
+
+    fn lcg(s: &mut u64) -> f32 {
+        *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((*s >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+    }
+
+    /// 4 s of a dense mix (a noise bed, a bass tone, a kick, a square, hats), mastered loud, so
+    /// it sits at the master's ceiling with a lot in the top of the band.
+    fn loud_mix() -> [Vec<f32>; 2] {
+        let n = 4 * 48000;
+        let mut seed = 7u64;
+        let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]);
+        let (mut lp_l, mut lp_r) = (0f32, 0f32);
+        for i in 0..n {
+            let t = i as f64 / 48000.0;
+            lp_l += 0.25 * (lcg(&mut seed) - lp_l);
+            lp_r += 0.25 * (lcg(&mut seed) - lp_r);
+            let bass = 0.4 * (2.0 * std::f64::consts::PI * 55.0 * t).sin() as f32;
+            let ph = t % 0.4;
+            let kick = (0.9 * (-ph * 18.0).exp() * (2.0 * std::f64::consts::PI * (50.0 + 120.0 * (-ph * 30.0).exp()) * ph).sin()) as f32;
+            let sq = if (t * 440.0).fract() < 0.5 { 0.15 } else { -0.15 };
+            let hat = if (t % 0.2) < 0.03 { 0.5 * lcg(&mut seed) } else { 0.0 };
+            l[i] = 0.3 * lp_l + bass + kick + sq + hat;
+            r[i] = 0.3 * lp_r + bass + kick - 0.5 * sq + hat;
+        }
+        let (y, _) = master_stage([&l, &r], -9.0);
+        assert!(true_peak_db([&y[0], &y[1]]) <= CEILING_DBTP);
+        y
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("songrender-write-mix-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn options(format: Format, rate: u32, kbps: Option<u32>) -> Resolved {
+        ExportOptions { rate: Some(rate), dither: None, kbps }.resolve(format).unwrap()
+    }
+
+    fn read_wav(p: &Path) -> [Vec<f32>; 2] {
+        let mut r = hound::WavReader::open(p).unwrap();
+        let spec = r.spec();
+        let all: Vec<f32> = match spec.sample_format {
+            hound::SampleFormat::Float => r.samples::<f32>().map(|s| s.unwrap()).collect(),
+            hound::SampleFormat::Int => {
+                let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f64;
+                r.samples::<i32>().map(|s| (s.unwrap() as f64 * scale) as f32).collect()
+            }
+        };
+        [all.iter().step_by(2).copied().collect(), all.iter().skip(1).step_by(2).copied().collect()]
+    }
+
+    #[test]
+    fn a_resampled_mix_stays_under_the_ceiling() {
+        // the change of rate moves the peaks between the samples: -1.25 dBTP became -0.85
+        let y = loud_mix();
+        let dir = scratch("rate");
+        for rate in [44100u32, 88200, 96000] {
+            let plain = at_rate([&y[0], &y[1]], rate, &|| false).unwrap();
+            let before = true_peak_db([&plain[0], &plain[1]]);
+            let f = dir.join(format!("{rate}.wav"));
+            let got = write_mix(&f, [&y[0], &y[1]], Format::Wav24, options(Format::Wav24, rate, None), 0, &|| false).unwrap();
+            let back = read_wav(&f);
+            let tp = true_peak_db([&back[0], &back[1]]);
+            assert!(tp <= CEILING_DBTP, "{rate} Hz: the file is at {tp} dBTP");
+            assert!((tp - got.true_peak).abs() < 0.005, "{rate} Hz: reported {} dBTP, the file has {tp}", got.true_peak);
+            if before > CEILING_DBTP {
+                assert!((got.trim_db - (CEILING_DBTP - before - 0.01)).abs() < 1e-9, "{rate} Hz: lowered {} dB for {before} dBTP", got.trim_db);
+                assert!(tp > CEILING_DBTP - 0.03, "{rate} Hz: lowered too far, to {tp} dBTP");
+            } else {
+                assert_eq!(got.trim_db, 0.0, "{rate} Hz was at {before} dBTP");
+            }
+        }
+        // this mix must need it at 44.1 kHz, or the test shows nothing
+        let plain = at_rate([&y[0], &y[1]], 44100, &|| false).unwrap();
+        assert!(true_peak_db([&plain[0], &plain[1]]) > CEILING_DBTP);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mix_under_the_ceiling_is_written_as_it_is() {
+        let y = loud_mix();
+        let dir = scratch("same");
+        let f = dir.join("a.wav");
+        let got = write_mix(&f, [&y[0], &y[1]], Format::Wav32f, options(Format::Wav32f, 48000, None), 0, &|| false).unwrap();
+        assert_eq!(got, MixFile { true_peak: true_peak_db([&y[0], &y[1]]), trim_db: 0.0 });
+        assert_eq!(read_wav(&f), y);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lossy_mix_decodes_under_the_ceiling() {
+        // the encoders overshoot: this mix decoded at +1.98 dBTP as an MP3 at 128 kbps, +0.52 at
+        // 192 kbps and +0.21 as Ogg Vorbis
+        let y = loud_mix();
+        let dir = scratch("lossy");
+        for (format, rate, kbps) in [(Format::Mp3, 48000u32, Some(128u32)), (Format::Mp3, 44100, Some(192)), (Format::Mp3, 48000, Some(320)), (Format::Ogg, 48000, None), (Format::Ogg, 44100, None)] {
+            let o = options(format, rate, kbps);
+            let f = dir.join(format!("{rate}_{}.{}", o.kbps, format.extension()));
+            let got = write_mix(&f, [&y[0], &y[1]], format, o, 0, &|| false).unwrap();
+            let dec = decode_lossy(&std::fs::read(&f).unwrap(), format).unwrap();
+            let tp = true_peak_db([&dec[0], &dec[1]]);
+            assert!(tp <= CEILING_DBTP, "{format:?} {rate} Hz {kbps:?}: decodes at {tp} dBTP");
+            assert_eq!(tp, got.true_peak, "{format:?} {rate} Hz {kbps:?}");
+            assert!(got.trim_db < 0.0 && got.trim_db > -4.0, "{format:?} {rate} Hz {kbps:?}: lowered {} dB", got.trim_db);
+            // not lowered much further than it had to be
+            assert!(tp > CEILING_DBTP - 0.6, "{format:?} {rate} Hz {kbps:?}: decodes at {tp} dBTP");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_file_and_channel_has_its_own_dither() {
+        let x = vec![0f32; 4096];
+        let noise = |channel: u64, name: &str| dither16(&x, channel, name_seed(name));
+        let a = noise(0, "song.wav");
+        // the same name and channel: the same noise, so an export is the same bytes again
+        assert_eq!(a, noise(0, "song.wav"));
+        // another channel, another file, a stem with the mix's name: other noise, not related
+        for other in [noise(1, "song.wav"), noise(0, "song_stems/Bass.wav"), noise(0, "song_stems/Drums.wav"), noise(0, "song_stems/song.wav")] {
+            assert_ne!(a, other);
+            let same = a.iter().zip(&other).filter(|(p, q)| p == q).count();
+            assert!(same < 40, "{same} of 4096 samples are the same");
+            let (mut dot, mut aa, mut bb) = (0f64, 0f64, 0f64);
+            for (p, q) in a.iter().zip(&other) {
+                dot += *p as f64 * *q as f64;
+                aa += (*p as f64).powi(2);
+                bb += (*q as f64).powi(2);
+            }
+            assert!((dot / (aa * bb).sqrt()).abs() < 0.06, "correlation {}", dot / (aa * bb).sqrt());
+        }
+        // triangular, two steps wide, no offset: the cut rounds to the nearest by itself
+        let lsb = 1.0 / 32768.0;
+        let mean = a.iter().map(|v| *v as f64).sum::<f64>() / a.len() as f64 / lsb;
+        let rms = (a.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / a.len() as f64).sqrt() / lsb;
+        assert!(mean.abs() < 0.03, "mean {mean} steps");
+        assert!((rms - (1.0f64 / 6.0).sqrt()).abs() < 0.02, "rms {rms} steps");
+        assert!(a.iter().all(|v| (*v as f64).abs() <= lsb));
+    }
+
+    #[test]
+    fn a_stem_over_full_scale_gets_a_line_only_in_a_file_of_whole_numbers() {
+        let peaks = vec![("Bass".to_string(), 1.3f32), ("Drums".to_string(), 0.5), ("Lead 2".to_string(), 1.0), ("Pad".to_string(), 1.004)];
+        for format in [Format::Wav16, Format::Wav24, Format::Flac] {
+            let lines = stem_lines(&peaks, format);
+            assert_eq!(lines[0], "stem peaks (dBFS): Bass +2.3, Drums -6.0, Lead 2 +0.0, Pad +0.0");
+            assert_eq!(lines[1..], ["Stem \"Bass\" clips by 2.3 dB.".to_string()], "{format:?}");
+            assert_eq!(clip_warnings(&lines), lines[1..].to_vec());
+        }
+        for format in [Format::Wav32f, Format::Mp3, Format::Ogg] {
+            let lines = stem_lines(&peaks, format);
+            assert_eq!(lines.len(), 1, "{format:?}");
+            assert!(clip_warnings(&lines).is_empty());
+        }
+        assert!(stem_lines(&[], Format::Wav24).is_empty());
+        // other lines of a report are not warnings
+        assert!(clip_warnings(&["final: -14.0 LUFS (target -14), true peak -1.0 dBTP".to_string(), String::new()]).is_empty());
     }
 }

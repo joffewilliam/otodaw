@@ -2,16 +2,19 @@
 //! shared-mode device at one fixed rate (often 44.1 or 96 kHz), so the player converts.
 //!
 //! A streaming polyphase Kaiser-windowed sinc: output frame n is the input at time n*from/to.
-//! It pulls input in fixed blocks from a callback and never allocates after `new`, so it is safe
-//! in the device callback.
+//! It is flat within 0.1 dB to 20 kHz and about 100 dB down from the lower Nyquist (158 taps and
+//! 1.6 ms of look-ahead for 48 kHz to a 44.1 kHz device). It pulls input in fixed blocks from a
+//! callback and never allocates after `new`, so it is safe in the device callback.
 
 use crate::limiter::bessel_i0;
 
 /// Input frames pulled from the source at a time.
 const BLOCK: usize = 256;
-/// Taps on each side of the output point when the band is not narrowed.
-const HALF: f64 = 32.0;
-const BETA: f64 = 8.6;
+/// The pass band ends here (or at 20/22.05 of the lower Nyquist when that is lower): flat within
+/// 0.1 dB up to it. The stop band starts at the lower Nyquist.
+const PASS_HZ: f64 = 20000.0;
+/// The stop band, dB down (the design figure of the Kaiser window).
+const STOP_DB: f64 = 104.0;
 
 pub struct Resampler {
     /// Output phases per input step (to / gcd).
@@ -38,11 +41,15 @@ impl Resampler {
         let (from, to) = (from as usize, to as usize);
         let g = gcd(from, to);
         let (l, m) = (to / g, from / g);
-        // pass up to 92% of the lower Nyquist (22.1 kHz at 48 kHz, 20.3 kHz at 44.1 kHz)
-        let cutoff = 0.92 * from.min(to) as f64 / 2.0;
-        // cutoff in units where the input Nyquist is 1
-        let fc = cutoff / (from as f64 / 2.0);
-        let half = (HALF / fc).ceil() as usize;
+        // pass to 20 kHz, stop from the lower Nyquist (22.05 kHz for a 44.1 kHz device), in units
+        // where the input Nyquist is 1; the cutoff is half way
+        let ny_low = from.min(to) as f64 / 2.0;
+        let stop = ny_low / (from as f64 / 2.0);
+        let pass = stop * (PASS_HZ / ny_low).min(PASS_HZ / 22050.0);
+        let fc = 0.5 * (pass + stop);
+        // Kaiser's formulas for the window and the length that give STOP_DB over that width
+        let beta = 0.1102 * (STOP_DB - 8.7);
+        let half = ((STOP_DB - 7.95) / (2.285 * std::f64::consts::PI * (stop - pass)) / 2.0).ceil() as usize;
         let taps = 2 * half;
         let mut table = Vec::with_capacity(l * taps);
         for p in 0..l {
@@ -53,7 +60,7 @@ impl Resampler {
                     let y = fc * x;
                     let sinc = if y.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * y).sin() / (std::f64::consts::PI * y) };
                     let u = x / half as f64;
-                    let win = if u.abs() >= 1.0 { 0.0 } else { bessel_i0(BETA * (1.0 - u * u).sqrt()) / bessel_i0(BETA) };
+                    let win = if u.abs() >= 1.0 { 0.0 } else { bessel_i0(beta * (1.0 - u * u).sqrt()) / bessel_i0(beta) };
                     fc * sinc * win
                 })
                 .collect();
@@ -181,6 +188,67 @@ mod tests {
         let out = run(48000, 44100, 22050, 512, sine(23000.0, 48000.0));
         let peak = out[400..].iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(peak < 0.5 * 1e-3, "23 kHz leaks at {peak} (input 0.5)");
+    }
+
+    /// Amplitude of the component of the left channel at `hz`, over `n` frames from `skip`.
+    fn amp_at(out: &[f32], sr: f64, hz: f64, skip: usize, n: usize) -> f64 {
+        // a Hann window keeps a strong tone elsewhere in the band out of the figure
+        let (mut a, mut b, mut wsum) = (0f64, 0f64, 0f64);
+        for i in 0..n {
+            let w = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos();
+            let w = w * w;
+            let p = 2.0 * std::f64::consts::PI * hz * i as f64 / sr;
+            let v = out[2 * (skip + i)] as f64 * w;
+            a += v * p.cos();
+            b += v * p.sin();
+            wsum += w;
+        }
+        2.0 * (a * a + b * b).sqrt() / wsum
+    }
+
+    fn db(a: f64) -> f64 {
+        20.0 * a.max(1e-30).log10()
+    }
+
+    #[test]
+    fn the_pass_band_is_flat_to_20_khz() {
+        // it was 3.3 dB down at 20 kHz for a 44.1 kHz device
+        for &(from, to) in &[(48000u32, 44100u32), (48000, 96000), (48000, 88200), (44100, 48000), (96000, 48000)] {
+            for hz in [1000.0, 10000.0, 16000.0, 19000.0, 20000.0] {
+                let out = run(from, to, 12000, 512, sine(hz, from as f64));
+                let g = db(amp_at(&out, to as f64, hz, 2000, 8192) / 0.5);
+                assert!(g.abs() < 0.1, "{from} -> {to}, {hz} Hz: {g:+.3} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn what_would_fold_or_image_is_100_db_down() {
+        // down: a tone over the new Nyquist folds to (to - hz). It was 87 dB down.
+        for hz in [22200.0, 22700.0, 23500.0] {
+            let out = run(48000, 44100, 12000, 512, sine(hz, 48000.0));
+            let left = db(amp_at(&out, 44100.0, 44100.0 - hz, 2000, 8192) / 0.5);
+            assert!(left < -100.0, "48000 -> 44100, {hz} Hz folds to {} Hz at {left:.1} dB", 44100.0 - hz);
+        }
+        for (hz, to) in [(26000.0, 48000.0), (40000.0, 48000.0)] {
+            let out = run(96000, 48000, 12000, 512, sine(hz, 96000.0));
+            let left = db(amp_at(&out, to, to - hz, 2000, 8192) / 0.5);
+            assert!(left < -100.0, "96000 -> 48000, {hz} Hz folds at {left:.1} dB");
+        }
+        // up: a tone has an image at (from - hz)
+        for (from, to, hz) in [(48000u32, 96000u32, 1000.0), (48000, 96000, 15000.0), (48000, 96000, 20000.0), (44100, 48000, 20000.0), (48000, 88200, 18000.0)] {
+            let out = run(from, to, 12000, 512, sine(hz, from as f64));
+            let image = db(amp_at(&out, to as f64, from as f64 - hz, 2000, 8192) / 0.5);
+            assert!(image < -100.0, "{from} -> {to}, {hz} Hz: image at {} Hz is {image:.1} dB", from as f64 - hz);
+        }
+    }
+
+    #[test]
+    fn the_look_ahead_stays_short() {
+        // input frames the filter reaches ahead: 1.6 ms for a 44.1 kHz device, under 1 ms at 96 kHz
+        assert_eq!(Resampler::new(48000, 44100).lookahead(), 79);
+        assert_eq!(Resampler::new(48000, 96000).lookahead(), 41);
+        assert_eq!(Resampler::new(44100, 48000).lookahead(), 72);
     }
 
     #[test]
