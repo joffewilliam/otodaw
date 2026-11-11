@@ -1005,7 +1005,9 @@ fn clips() {
     assert!(out[0].contains("2 clips"), "{out:?}");
     e.run("clip remove bass_a 3-4");
     assert_eq!(e.song().clips_on("bass_a").len(), 1);
-    e.fails("clip remove bass_a 6-8", "no clips");
+    // nothing plays there: a remove has nothing to do and says so
+    assert_eq!(e.run("clip remove bass_a 6-8"), ["no clips on bass_a in bars 6-8: nothing to remove"]);
+    e.fails("clip remove bass_a 6-8 bass.1", "no clips on bass_a start in bars 6-8 with bass.1");
 }
 
 #[test]
@@ -1858,8 +1860,13 @@ fn a_genre_with_no_file_is_written_not_swapped() {
     assert_eq!(e.song().info.genre, "dubstep");
     let list = e.run("genre");
     assert!(list[0].contains("dubstep") && list[0].contains("riddim"), "{list:?}");
+    // the short form, then the file by its parts
     let shown = e.run("genre show dubstep");
-    assert!(shown.iter().any(|l| l == "[rules]") && !shown.iter().any(|l| l == "[sources]"), "{shown:?}");
+    assert!(shown.iter().any(|l| l == "tempo: 138 to 145, most often 140 BPM"), "{shown:?}");
+    assert!(shown.last().unwrap().contains("genre show dubstep <part>, part one of: meta, tempo, drums, bass, harmony, melody, layers, arrangement, mix, rules, sources, all"), "{shown:?}");
+    assert_eq!(e.run("genre show dubstep rules"), ["[rules]", "a = 1"]);
+    assert_eq!(e.run("genre show dubstep all").join("\n"), good.trim_end());
+    e.fails("genre show dubstep drumz", "genre dubstep has no part 'drumz'; parts: meta, tempo, drums,");
 }
 
 #[test]
@@ -4392,7 +4399,7 @@ fn clip_remove_and_copy_every_track() {
     assert_eq!(e.song().clips.len(), before - 2);
     e.run("undo");
     assert_eq!(e.song().clips.len(), before);
-    e.fails("clip remove * 14-16", "no clips on any track start in bars 14-16");
+    assert_eq!(e.run("clip remove * 14-16"), ["no clips on any track in bars 14-16: nothing to remove"]);
     e.fails("clip copy * 1-4 to 9 track=k2", "track= puts the clips on one track");
     e.fails("clip copy * 14-16 to 1", "no clips on any track start in bars 14-16");
 }
@@ -4630,7 +4637,11 @@ fn section_key_commands() {
 
     e.fails("section nope key=\"E major\"", "no section");
     e.fails("section a key=\"H minor\"", "write a root and a mode");
-    e.fails("section a", "give pairs of <name> <bars>");
+    // a name alone shows the section; an unknown name says how one is made
+    assert_eq!(e.run("section a"), ["section a: bars 1-3"]);
+    e.fails("section peak", "no section 'peak'; sections: a 1-3");
+    e.fails("section peak", "To name bars: section peak <bars>");
+    e.fails("section a 1-3 b", "give pairs of <name> <bars>");
 }
 
 #[test]
@@ -5089,9 +5100,18 @@ fn repeats_in_note_text_and_step_lines_are_written_out() {
     // text with no repeat is kept as typed
     e.run("clip pad 7 bass notes \"1 .  3 .\"");
     assert_eq!(e.clips("pad")[2].notes.as_deref(), Some("1 .  3 ."));
-    e.fails("clip pad 8 bass notes \"(1 -)\"", "notes: '(1 -)' needs *<times> after it");
-    // a wrong count says how far off it is
+    e.fails("clip pad 8 bass notes \"(1 -)*\"", "notes: '(1 -)' needs *<times> after it");
+    // a wrong count says how far off it is, and shows the bar
     e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "bar 1 has 17 steps, 1 more than 16; a bar needs one of");
+    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "so they fall on the grid. The bar: 1 - 1 - 1 - 1 - 1 - 1 - 1 - 1 - 5");
+    // a group with no count is there once; a repeat around every voice repeats each
+    e.run("clip pad 7-8 bass notes \"(1 - | 5 -)\"");
+    assert_eq!(e.clips("pad").last().unwrap().notes.as_deref(), Some("1 - | 5 -"));
+    e.run("undo");
+    e.run("clip pad 7-8 bass notes \"(1 - ; 5 -)*2\"");
+    assert_eq!(e.clips("pad").last().unwrap().notes.as_deref(), Some("1 - | 1 - ; 5 - | 5 -"));
+    e.run("undo");
+    e.fails("clip pad 8 bass notes \"1 - | (1 - ; 5 -)*2\"", "has to be the whole text; here, repeat inside each voice: (1 - | 5 -)*4 ; (3 - | 7 -)*4");
     e.fails("clip pad 8 bass notes \"(1 -)*7\"", "bar 1 has 14 steps, 2 fewer than 16");
     // a one-line pattern
     e.run("pattern kick 1-2 hit \"(x - - -)*4\"");
@@ -5138,4 +5158,172 @@ fn track_pan_is_percent_and_takes_the_stored_value_too() {
     e.run("automate kick pan lfo square 0.5hz depth=50");
     let lfo = e.song().automation.iter().find(|a| a.track == "kick").unwrap().lfo.clone().unwrap();
     assert_eq!(lfo.depth.v, 0.5);
+}
+
+// ---------------------------------------------------------------- what agents stumbled on
+#[test]
+fn eq_add_makes_the_eq_when_the_track_has_none_as_one_undo_step() {
+    let mut e = T::new("eq_first_band").basic(4);
+    let before = e.text();
+    let out = e.run("eq pad add lowcut 120Hz");
+    assert_eq!(out[0], "pad had no eq: added one as effect 1");
+    assert!(out.iter().any(|l| l.contains("lowcut") && l.contains("120")), "{out:?}");
+    assert_eq!(e.song().track("pad").unwrap().fx.len(), 1);
+    // one undo takes the band and the eq out together
+    e.run("undo");
+    assert_eq!(e.text(), before);
+    // any other eq command on a track with no eq says what makes one
+    e.fails("eq pad set 1 freq=200Hz", "pad has no eq yet: eq pad add <mode> <freq> makes one with its first band");
+    // a second band goes on the eq that is there, with no word about a new one
+    e.run("eq pad add lowcut 120Hz");
+    let out = e.run("eq pad add bell 3kHz gain=-2");
+    assert!(!out.iter().any(|l| l.contains("had no eq")), "{out:?}");
+    assert_eq!(e.song().track("pad").unwrap().fx.len(), 1);
+}
+
+#[test]
+fn track_add_with_a_new_group_name_makes_the_group() {
+    let mut e = T::new("group_made").basic(4);
+    let out = e.run("track add snare group=drums");
+    assert!(out.iter().any(|l| l == "made group drums (it had no track; snare feeds it)"), "{out:?}");
+    let song = e.song();
+    assert_eq!((song.track("drums").unwrap().kind.as_str(), song.track("snare").unwrap().group.as_str()), ("group", "drums"));
+    // the group is there now: the next track joins it with no word about making it
+    let out = e.run("track add hat group=drums");
+    assert!(!out.iter().any(|l| l.contains("made group")), "{out:?}");
+    // track set makes one too
+    let out = e.run("track set pad group=music");
+    assert!(out.iter().any(|l| l.contains("made group music")), "{out:?}");
+    // a plain track's name is no group: the error says what to do
+    let err = e.fails("track add clap group=kick", "group=kick: 'kick' is a plain track, not a group");
+    assert!(err.contains("group=<new name> makes it") && err.contains("send clap kick <dB>"), "{err}");
+    assert!(e.song().track("clap").is_err());
+}
+
+#[test]
+fn a_note_clips_velocity_takes_a_number_a_percent_or_a_share() {
+    let mut e = T::new("clip_vel").basic(4);
+    e.run("clip pad 1-2 bass notes \"1 . 5 .\"");
+    let vel = |e: &T| e.clips("pad")[0].velocity;
+    for (text, want) in [("0.5", 64), ("50%", 64), ("100%", 127), ("1.0", 127), ("90", 90), ("1", 1), ("1%", 1)] {
+        let out = e.run(&format!("clip set pad 1 vel={text}"));
+        assert_eq!(vel(&e), want, "vel={text}");
+        // the reply shows a velocity that is not full
+        assert_eq!(out[0].contains(&format!("vel {want}")), want != 127, "{out:?}");
+    }
+    for bad in ["0", "0.0", "128", "150%", "0%", "1.5", "loud", "-3"] {
+        e.fails(&format!("clip set pad 1 vel={bad}"), "vel is 1 to 127 (127 is full), or a share of full: vel=50% or vel=0.5");
+    }
+    e.run("clip pad 3-4 bass notes \"1 . 5 .\" vel=25%");
+    assert_eq!(e.clips("pad")[1].velocity, 32);
+}
+
+#[test]
+fn a_note_clips_reply_counts_its_notes_and_the_list_shows_the_text() {
+    let mut e = T::new("clip_brief").basic(8);
+    let out = e.run("clip pad 1-4 bass notes \"1 . 3 5 | 5, - - -\" swing=56");
+    assert_eq!(out[0], "clip [0] on pad: bar 1, to the end of bar 4, bass, 4 notes over 2 bars, G0 to G1, octave 1, swing 56");
+    assert!(out[1].starts_with("  bass: "), "{out:?}");
+    // a changed clip answers the same way; the warning about its key stays
+    let out = e.run("clip set pad 1 notes=\"1 #1 - -\"");
+    assert_eq!(out[0], "clip [0] on pad: bar 1, to the end of bar 4, bass, 2 notes over 1 bar, C1 to C#1, octave 1, swing 56");
+    assert!(out[1].contains("outside C minor"), "{out:?}");
+    let out = e.run("clip set pad 1 notes=\"- - - -\"");
+    assert!(out[0].contains("0 notes over 1 bar (all rests: the clip is silent)"), "{out:?}");
+    let out = e.run("clip set pad 1 notes=\"1 - 1 -\" octave=3");
+    assert!(out[0].contains("2 notes over 1 bar, all C3, octave 3"), "{out:?}");
+    // the list of a track's clips keeps the note text
+    assert_eq!(e.run("clip pad")[1], "  [0] bar 1, to the end of bar 4, bass, notes \"1 - 1 -\", octave 3, swing 56");
+    // an audio clip's reply is as it was
+    assert_eq!(e.run("clip kick 1-8 hit loop gain=-3")[0], "clip [1] on kick: bar 1, to the end of bar 8, hit, loop, gain -3 dB");
+}
+
+#[test]
+fn a_command_that_names_bars_inside_a_long_clip_says_how_to_reach_it() {
+    let mut e = T::new("clip_through").basic(16);
+    e.run("clip pad 3-10 bass notes \"1 . 5 .\"");
+    let err = e.fails("clip remove pad 7-10", "no clips on pad start in bars 7-10. Clip [0] of bars 3-10 plays into them");
+    assert!(err.contains("clip remove pad 3 removes it whole; clip remove pad 7-10 cut removes only bars 7-10"), "{err}");
+    let err = e.fails("clip set pad 7 vel=50%", "no pad clip starts at bar 7. Clip [0] of bars 3-10 plays through it");
+    assert!(err.contains("clip set pad 3 ... changes it whole; clip split pad 7 cuts there first"), "{err}");
+    let err = e.fails("clip move pad 7-10 to 11", "no clips on pad start in bars 7-10. Clip [0] of bars 3-10 plays into them");
+    assert!(err.contains("clip split pad 7 cuts there first"), "{err}");
+    // the commands the errors name work
+    e.run("clip remove pad 7-10 cut");
+    assert_eq!(e.clips("pad").iter().map(|c| c.bars).collect::<Vec<_>>(), [[3, 6]]);
+    e.run("clip split pad 5");
+    e.run("clip set pad 5 vel=50%");
+    assert_eq!(e.clips("pad").iter().map(|c| (c.bars, c.velocity)).collect::<Vec<_>>(), [([3, 4], 127), ([5, 6], 64)]);
+}
+
+#[test]
+fn a_note_clip_with_no_sample_and_a_sample_the_song_lacks_say_what_to_run() {
+    let mut e = T::new("clip_no_sample").basic(4);
+    // a track with no instrument: the note clip needs a sample, or the track an instrument
+    let err = e.fails("clip pad 1-2 notes \"1 . 5 .\"", "pad has no instrument, so its note clips play a sample: clip pad 1-2 <sample> notes \"...\"");
+    assert!(err.contains("track set pad instrument=\"<name>\" (instruments <words> finds one)"), "{err}");
+    // the note text left out is still the error it was
+    e.fails("clip pad 1-2 bass notes", "notes needs the note text in quotes");
+    // a sample the song doesn't have: how one is added
+    let err = e.fails("clip kick 1 kick_main", "no sample 'kick_main'; samples: bass, hit, pad");
+    assert!(err.contains("Add it first: sample kick_main <library id or file> (find <words> lists the library ids)"), "{err}");
+    let err = e.fails("sample kick_main", "no sample 'kick_main'; samples: bass, hit, pad");
+    assert!(err.contains("To add it: sample kick_main <library id or file> (find kick main lists the library ids)"), "{err}");
+}
+
+#[test]
+fn help_is_short_for_a_long_command_and_whole_by_word_or_all() {
+    let mut e = T::new("help_forms");
+    e.run("new bars=4");
+    let cmd = commands::lookup("clip").unwrap();
+    let whole = e.run("help clip all");
+    assert!(whole[0].starts_with("clip: Place a clip. An audio clip plays a sample") && whole[0].ends_with(cmd.about), "{}", whole[0]);
+    assert_eq!(whole.len(), 2 + cmd.usage.len() + cmd.examples.len());
+    // the short form: the first sentence, every usage line, three examples, and where the rest is
+    let short = e.run("help clip");
+    assert_eq!(short[0], "clip: Place a clip.");
+    assert_eq!(short.len(), 3 + cmd.usage.len() + 3);
+    for u in cmd.usage {
+        assert!(short.contains(&format!("  {u}")), "{u}");
+    }
+    let last = short.last().unwrap();
+    assert!(last.contains("help clip <word>") && last.contains("remove, move, copy, set, split, stretch, crossfade, warp, take") && last.contains("help clip all gives everything"), "{last}");
+    assert!(short.join("\n").len() * 2 < whole.join("\n").len(), "{} of {}", short.join("\n").len(), whole.join("\n").len());
+    // one word: its usage lines, the sentences that name it, its examples
+    let split = e.run("help clip split");
+    assert_eq!(split[0], "clip split:");
+    assert!(split.contains(&"  clip split <track> <bar:beat> [clip=<index,...>]".to_string()), "{split:?}");
+    assert!(split.iter().any(|l| l.contains("split cuts every clip on the track that plays across the point")), "{split:?}");
+    assert!(split.contains(&"  clip split pad 13:3".to_string()) && !split.iter().any(|l| l.contains("clip warp")), "{split:?}");
+    let vel = e.run("help clip vel=");
+    assert!(vel.iter().any(|l| l.contains("vel= is a note clip's velocity: 1 to 127 (127 is full), or a share of full as vel=50% or vel=0.5")), "{vel:?}");
+    e.fails("help clip zebra", "help clip says nothing about 'zebra'; its forms: remove, move, copy, set");
+    // every sentence of the long helps is under some word of it, so nothing is out of reach
+    for name in ["clip", "track", "pattern", "roll", "fx", "automate"] {
+        let c = commands::lookup(name).unwrap();
+        let whole = e.run(&format!("help {name} all")).join("\n");
+        assert!(whole.contains(c.about) && c.usage.iter().chain(c.examples).all(|t| whole.contains(t)), "{name}");
+    }
+    // a short help is whole as it always was
+    let song = e.run("help song");
+    assert!(song[0].starts_with("song: Show or change the song's tempo") && song.contains(&"examples:".to_string()) && !song.last().unwrap().contains("short form"), "{song:?}");
+}
+
+#[test]
+fn a_tool_named_in_a_batch_says_the_tool_call_to_make() {
+    use music_model::commands::tool_call;
+    let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        tool_call("levels", &args(&["render=all"])),
+        "levels is its own tool, not a command for run. Take this line out of the batch and call the levels tool with {\"render\": \"all\"}."
+    );
+    assert!(tool_call("levels", &args(&["9-16"])).ends_with("call the levels tool with {\"render\": \"9-16\"}."));
+    assert!(tool_call("levels", &[]).ends_with("call the levels tool with no arguments."));
+    assert!(tool_call("levels", &args(&["source=live"])).ends_with("with {\"source\": \"live\"}."));
+    assert!(tool_call("guide", &args(&["tracks"])).ends_with("call the guide tool with {\"topic\": \"tracks\"}."));
+    assert!(tool_call("status", &[]).ends_with("call the status tool with no arguments."));
+    // with no program behind the session, the batch line fails with that text
+    let mut e = T::new("tool_in_batch").basic(4);
+    e.fails("guide tracks", "call the guide tool with {\"topic\": \"tracks\"}");
+    e.fails("levels", "call the levels tool with no arguments");
 }

@@ -266,14 +266,16 @@ fn a_layer_track_takes_note_clips_like_an_instrument_track() {
     e.run("track layer lay add beat");
     // the same line as on an instrument track: no sample, the note text in quotes
     let out = e.run("clip lay 3-4 notes \"1 3 5 -\"");
-    assert!(out[0].contains("notes \"1 3 5 -\""), "{out:?}");
+    assert_eq!(out[0], "clip [1] on lay: bar 3, to the end of bar 4, 3 notes over 1 bar, C1 to G1, octave 1");
+    assert_eq!(e.run("clip lay 3")[1], "  [1] bar 3, to the end of bar 4, notes \"1 3 5 -\"");
     e.run("clip beat 3-4 notes \"1 3 5 -\"");
     let song = e.song();
     let on = |t: &str| song.clips.iter().filter(|c| c.track == t && c.notes.as_deref() == Some("1 3 5 -")).count();
     assert_eq!((on("lay"), on("beat")), (1, 1));
     assert!(song.clips.iter().find(|c| c.track == "lay").unwrap().sample.is_empty());
     round_trips(&e.text());
-    // a sample on a layer track says what the track plays
-    let err = e.fails("clip lay 5-6 kick notes \"1\"", "lay plays its layer");
-    assert!(!err.contains("plugin instrument"), "{err}");
+    // a sample named on a layer track is left out, and the reply says what the track plays
+    let out = e.run("clip lay 5-6 kick notes \"1\"");
+    assert_eq!(out[1], "  left out 'kick': lay plays its layer, so its note clips take no sample (clip lay 5-6 notes \"...\")");
+    assert_eq!(e.song().clips.last().unwrap().sample, "");
 }

@@ -456,7 +456,8 @@ fn notes_written_without_an_octave_land_inside_the_instruments_range() {
     e.run("track set bone instrument=Trombone");
     // the trombone plays A#1-F4: C1 and G1 (octave 1) are outside it, C3 and G3 in the middle
     let out = e.run("clip bone 3-4 notes \"1 5\"");
-    assert!(out[0].contains("octave 3"), "{out:?}");
+    assert_eq!(out[0], "clip [1] on bone: bar 3, to the end of bar 4, 2 notes over 1 bar, C3 to G3, octave 3");
+    assert_eq!(out.len(), 2, "{out:?}");
     let octaves = |e: &T, track: &str| -> Vec<i64> { Song::load(&e.path).unwrap().clips.iter().filter(|c| c.track == track).map(|c| c.octave).collect() };
     assert_eq!(octaves(&e, "bone"), [3]);
     // every clip of the track gets the same octave, so the marks in the text move from one place
@@ -464,8 +465,19 @@ fn notes_written_without_an_octave_land_inside_the_instruments_range() {
     e.run("clip bone 7-8 notes \"5' 1'' | 3''\"");
     assert_eq!(octaves(&e, "bone"), [3, 3, 3]);
     // an octave that is given is kept, inside the range or not
-    e.run("clip bone 1 notes \"1 5\" octave=1");
-    e.run("clip bone 2 notes \"1 5\" octave=4");
+    // the reply says which notes the instrument has no key for
+    let out = e.run("clip bone 1 notes \"1 5\" octave=1");
+    assert_eq!(out[2], "  2 of 2 notes are below the instrument's keys (A#1-F4), lowest C1: octave=2 reads the clip an octave higher");
+    let out = e.run("clip bone 2 notes \"1 5\" octave=4");
+    assert_eq!(out[2], "  1 of 2 notes are above the instrument's keys (A#1-F4), highest G4: octave=3 reads the clip an octave lower");
+    let out = e.run("clip set bone 2 octave=3");
+    assert_eq!(out.len(), 1, "{out:?}");
+    e.run("clip set bone 2 octave=4");
+    // a sample named on an instrument's track is left out, and the reply says so
+    let out = e.run("clip bone 7-8 kick_main notes \"1 5\"");
+    assert_eq!(out.last().unwrap(), "  left out 'kick_main': bone plays its instrument, so its note clips take no sample (clip bone 7-8 notes \"...\")");
+    assert_eq!(Song::load(&e.path).unwrap().clips.last().unwrap().sample, "");
+    e.run("undo");
     assert_eq!(octaves(&e, "bone"), [3, 3, 3, 1, 4]);
     // a clip in another key: the octave for that key (G2 to F#3 is the middle of A#1-F4)
     e.run("clip remove bone 7-8");
@@ -496,7 +508,7 @@ fn the_synth_the_drums_the_sampler_and_a_kit_keep_octave_1() {
         e.run(&format!("track add {track}"));
         e.run(&format!("track set {track} instrument={instrument}"));
         let out = e.run(&format!("clip {track} 3-4 notes \"1 5\""));
-        assert!(!out[0].contains("octave"), "{track}: {out:?}");
+        assert!(out[0].ends_with("octave 1"), "{track}: {out:?}");
     }
     let song = Song::load(&e.path).unwrap();
     assert_eq!(song.clips.len(), 5);

@@ -517,7 +517,16 @@ pub struct Session {
     last_dump: Option<String>,
     /// The song file's (modified time, size) when `text` was last read or written.
     stamp: Option<(std::time::SystemTime, u64)>,
+    /// The program's own tools that also answer as commands in a batch (the editor's `levels`
+    /// and `guide`): asked when a line names one of `AGENT_TOOLS` that is no command.
+    pub host_tools: Option<HostTools>,
+    /// The waiting line this session last gave (`waiting_line`): the same line is not given again.
+    told_waiting: RefCell<Option<String>>,
 }
+
+/// A program's tools for a batch line that names one: None when it has no such tool here (the
+/// error then says how to call it), else the tool's lines or its error.
+pub type HostTools = std::sync::Arc<dyn Fn(&mut Session, &[String]) -> Option<Result<Vec<String>, String>> + Send + Sync>;
 
 /// A file's (modified time, size), or None when it isn't there.
 fn file_stamp(p: &Path) -> Option<(std::time::SystemTime, u64)> {
@@ -535,6 +544,34 @@ const AGENT_TOOLS: [&str; 23] = [
     "plugin_favourite", "plugin_presets", "record", "rename_project", "rescan_samples", "restore_version", "save_as", "save_file", "seek",
     "status", "stop", "versions",
 ];
+
+/// The error for a batch line that names one of the agent's other tools: the tool call to make.
+pub fn tool_call(name: &str, args: &[String]) -> String {
+    let q = |v: &str| serde_json::Value::String(v.to_string()).to_string();
+    let value = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).map(str::to_string));
+    let first = args.iter().find(|a| !a.contains('=')).cloned();
+    let with = match name {
+        "guide" => first.map(|t| format!("{{\"topic\": {}}}", q(&t))),
+        "levels" => {
+            let live = value("source").as_deref() == Some("live") || first.as_deref() == Some("live");
+            match (live, value("render").or(first)) {
+                (true, _) => Some("{\"source\": \"live\"}".to_string()),
+                (false, Some(r)) => Some(format!("{{\"render\": {}}}", q(&r))),
+                (false, None) => None,
+            }
+        }
+        "open_song" => value("name").or(first).map(|n| format!("{{\"name\": {}}}", q(&n))),
+        "play" => value("from").or(first).map(|n| format!("{{\"from\": {}}}", q(&n))),
+        "seek" => value("to").or(first).map(|n| format!("{{\"to\": {}}}", q(&n))),
+        "status" | "stop" | "backups" | "versions" | "rescan_samples" => None,
+        _ => Some("its own arguments (its description lists them)".to_string()),
+    };
+    let how = match with {
+        Some(w) => format!("with {w}"),
+        None => "with no arguments".to_string(),
+    };
+    format!("{name} is its own tool, not a command for run. Take this line out of the batch and call the {name} tool {how}.")
+}
 
 impl Session {
     pub fn new(path: &Path, who: Option<&str>, env: Rc<Env>, backends: Rc<RefCell<Backends>>) -> Result<Session, String> {
@@ -566,6 +603,8 @@ impl Session {
             rendered: std::cell::Cell::new(false),
             last_dump: None,
             stamp: None,
+            host_tools: None,
+            told_waiting: RefCell::new(None),
         })
     }
 
@@ -613,6 +652,8 @@ impl Session {
             rendered: std::cell::Cell::new(self.rendered.get()),
             last_dump: None,
             stamp: None,
+            host_tools: self.host_tools.clone(),
+            told_waiting: RefCell::new(None),
         }
     }
 
@@ -915,7 +956,12 @@ impl Session {
         let Some(cmd) = lookup(&toks[0]).or_else(|| words::command(&self.env, toks)) else {
             let name = py::lower(&toks[0]);
             if AGENT_TOOLS.contains(&name.as_str()) {
-                return Err(format!("{name} is its own tool, not a command for a batch. Call it by itself."));
+                if let Some(tools) = self.host_tools.clone() {
+                    if let Some(r) = tools(self, toks) {
+                        return r;
+                    }
+                }
+                return Err(tool_call(&name, &toks[1..]));
             }
             let mut all: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
             all.extend(ALIASES.iter().map(|(a, _)| *a));
@@ -1194,7 +1240,8 @@ impl Batch {
 }
 
 /// '2 new notes, 1 pick: run notes, picks' when something new waits for an agent; None for the
-/// editor or when nothing waits.
+/// editor or when nothing waits. A session kept between batches gives each line once: the next
+/// batch stays quiet until what waits changes.
 pub fn waiting_line(s: &Session) -> Option<String> {
     if s.who == USER || s.dry {
         return None;
@@ -1225,11 +1272,14 @@ pub fn waiting_line(s: &Session) -> Option<String> {
         parts.push(if users { format!("{k} hand edit{}", plural(k)) } else { format!("{k} change{} by others", plural(k)) });
         cmds.push("changes");
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(format!("{}: run {}", parts.join(", "), cmds.join(", ")))
+    // said once: the same line comes again only after what waits has changed
+    let line = (!parts.is_empty()).then(|| format!("{}: run {}", parts.join(", "), cmds.join(", ")));
+    let mut told = s.told_waiting.borrow_mut();
+    if *told == line {
+        return None;
     }
+    *told = line.clone();
+    line
 }
 
 /// The help text (commands.c_help): every command, or one in full.

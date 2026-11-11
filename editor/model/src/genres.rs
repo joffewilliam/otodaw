@@ -4,9 +4,6 @@ use std::path::{Path, PathBuf};
 
 pub const FOLDER: &str = "Genres";
 
-/// Sections `genre show` leaves out: they are for checking and study, not for writing parts.
-const NOT_SHOWN: [&str; 3] = ["measured", "references", "sources"];
-
 /// Sections a genre file has to fill in.
 const REQUIRED: [&str; 9] = ["drums", "bass", "harmony", "melody", "layers", "arrangement", "mix", "rules", "sources"];
 
@@ -86,27 +83,229 @@ pub fn problems(text: &str, id: &str) -> Vec<String> {
     out
 }
 
-/// A genre file without the sections in `NOT_SHOWN`.
-pub fn show(text: &str) -> String {
-    let mut shown = true;
-    let mut out = String::new();
+/// The most characters `summary` gives.
+pub const SUMMARY_MAX: usize = 6000;
+
+/// Each line of a genre file with the section it is in (`[bass]` and `[[bass.recipes]]` open
+/// `bass`; None before the first section). A line inside a long string opens nothing.
+fn by_section<'a>(text: &'a str, roots: &[String]) -> Vec<(Option<&'a str>, &'a str)> {
+    let mut at: Option<&str> = None;
+    let mut in_string: Option<&str> = None;
+    let mut out = vec![];
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix('[') {
-            let name = rest.trim_start_matches('[');
-            if let Some(end) = name.find(']') {
-                let head = &name[..end];
-                if head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
-                    let root = head.split('.').next().unwrap_or_default();
-                    shown = !NOT_SHOWN.contains(&root);
-                }
+        if in_string.is_none() {
+            let head = line.strip_prefix('[').map(|r| r.trim_start_matches('[')).and_then(|n| {
+                let end = n.find(']')?;
+                let after = n[end..].trim_start_matches(']').trim();
+                (after.is_empty() || after.starts_with('#')).then_some(&n[..end])
+            });
+            if let Some(root) = head.map(|h| h.split('.').next().unwrap_or_default().trim()).filter(|r| roots.iter().any(|x| x == r)) {
+                at = Some(root);
             }
         }
-        if shown {
-            out.push_str(line);
-            out.push('\n');
+        // a long string runs until its own quotes come again
+        for quotes in ["\"\"\"", "'''"] {
+            if in_string.is_none_or(|q| q == quotes) && line.matches(quotes).count() % 2 == 1 {
+                in_string = if in_string.is_some() { None } else { Some(quotes) };
+                break;
+            }
+        }
+        out.push((at, line));
+    }
+    out
+}
+
+/// The parts of a genre file `genre show <id> <part>` gives: its sections, in the file's order.
+pub fn parts(text: &str) -> Vec<String> {
+    let Ok(g) = text.parse::<toml::Table>() else { return vec![] };
+    let roots: Vec<String> = g.iter().filter(|(_, v)| v.is_table() || v.is_array()).map(|(k, _)| k.clone()).collect();
+    let mut out: Vec<String> = vec![];
+    for (root, _) in by_section(text, &roots) {
+        if let Some(root) = root.filter(|r| !out.iter().any(|o| o == r)) {
+            out.push(root.to_string());
         }
     }
     out
+}
+
+/// One section of a genre file as it is written, None when the file has no such section.
+pub fn part(text: &str, name: &str) -> Option<String> {
+    let roots = parts(text);
+    if !roots.iter().any(|r| r == name) {
+        return None;
+    }
+    let lines: Vec<&str> = by_section(text, &roots).into_iter().filter(|(root, _)| *root == Some(name)).map(|(_, l)| l).collect();
+    Some(lines.join("\n").trim_end().to_string() + "\n")
+}
+
+fn plain(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// '112 to 127, most often 122' for a `{ min, max, common }` (or `median`) table.
+fn span(v: Option<&toml::Value>) -> Option<String> {
+    let t = v?.as_table()?;
+    let (a, b) = (number(t.get("min"))?, number(t.get("max"))?);
+    let mid = number(t.get("common")).or_else(|| number(t.get("median")));
+    Some(match mid {
+        Some(m) => format!("{} to {}, most often {}", plain(a), plain(b), plain(m)),
+        None => format!("{} to {}", plain(a), plain(b)),
+    })
+}
+
+/// `text` on one line, cut after its first sentences that fit `max` characters. A cut text ends
+/// with '...'.
+fn cut(text: &str, max: usize) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() <= max {
+        return one;
+    }
+    let head: String = one.chars().take(max).collect();
+    let end = head.rfind(". ").map(|i| i + 1).filter(|i| *i >= max / 2).or_else(|| head.rfind(' ')).unwrap_or(head.len());
+    format!("{} ...", head[..end].trim_end_matches([',', ';', ':', ' ']))
+}
+
+/// A genre file in short, under `SUMMARY_MAX` characters: what the genre is, its tempo and keys,
+/// the layers and their roles, the sections, the numbers the checks compare a render with, and
+/// the rules that always hold. The rest of the file is in its parts (`part`).
+pub fn summary(text: &str, id: &str) -> Result<String, String> {
+    let g: toml::Table = text.parse().map_err(|e| format!("genre file {id} is not valid TOML: {e}"))?;
+    let mut out = String::new();
+    for max in [150, 120, 90, 60, 30] {
+        out = summary_with(&g, text, id, max);
+        if out.chars().count() < SUMMARY_MAX {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn summary_with(g: &toml::Table, text: &str, id: &str, max: usize) -> String {
+    let get = |sec: &str, k: &str| g.get(sec).and_then(|t| t.get(k));
+    let word = |sec: &str, k: &str| get(sec, k).and_then(|v| v.as_str()).map(str::trim).filter(|x| !x.is_empty());
+    let list = |sec: &str, k: &str| get(sec, k).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let field = |e: &toml::Value, k: &str| e.get(k).and_then(|v| v.as_str()).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    // 'name (0.6)' for each entry of a weighted list
+    let weighted = |sec: &str, k: &str, name: &str| -> Vec<String> {
+        list(sec, k)
+            .iter()
+            .filter_map(|e| {
+                let n = field(e, name)?;
+                Some(match number(e.get("weight")) {
+                    Some(w) => format!("{n} ({})", plain(w)),
+                    None => n,
+                })
+            })
+            .collect()
+    };
+    let mut l: Vec<String> = vec![];
+    let name = word("meta", "name").unwrap_or(id);
+    let parent = word("meta", "parent").map(|p| format!(", a kind of {p}")).unwrap_or_default();
+    l.push(format!("{name} ({id}){parent}: {}", word("meta", "summary").unwrap_or("no summary in the file")));
+
+    if let Some(bpm) = span(get("tempo", "bpm")) {
+        l.push(format!("tempo: {bpm} BPM{}", word("tempo", "feel").map(|f| format!(". {}", cut(f, max))).unwrap_or_default()));
+    }
+    let meters = weighted("tempo", "meters", "meter");
+    if !meters.is_empty() {
+        l.push(format!("meters (share of tracks): {}", meters.join(", ")));
+    }
+    if let Some(sw) = span(get("tempo", "swing")) {
+        l.push(format!("swing: {sw} (0 is straight 16ths, 1 is a full triplet)"));
+    }
+    if let Some(k) = word("harmony", "keys") {
+        l.push(format!("keys: {}", cut(k, max)));
+    }
+    let modes = weighted("harmony", "modes", "mode");
+    if !modes.is_empty() {
+        l.push(format!("modes (share of tracks): {}", modes.join(", ")));
+    }
+    if let Some(len) = span(get("arrangement", "song_length_s")) {
+        l.push(format!("length: {len} seconds"));
+    }
+    let kit: Vec<String> = list("drums", "kit").iter().filter_map(|e| field(e, "piece").or_else(|| field(e, "name"))).collect();
+    if !kit.is_empty() {
+        l.push(format!("drums: {}", kit.join(", ")));
+    }
+    for sec in ["bass", "melody"] {
+        let reg = get(sec, "register").and_then(|r| Some(format!("MIDI {} to {}", plain(number(r.get("low_midi"))?), plain(number(r.get("high_midi"))?))));
+        let role = word(sec, "role").map(|r| cut(r, max));
+        let both: Vec<String> = [reg, role].into_iter().flatten().collect();
+        if !both.is_empty() {
+            l.push(format!("{sec}: {}", both.join(". ")));
+        }
+    }
+
+    let layers = list("layers", "parts");
+    if !layers.is_empty() {
+        l.push(String::new());
+        l.push(format!("layers (how usual, share of tracks). Recipes: genre show {id} layers"));
+        for e in &layers {
+            let Some(p) = field(e, "part") else { continue };
+            let how: Vec<String> = [field(e, "level"), number(e.get("prob")).map(plain)].into_iter().flatten().collect();
+            let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", ")) };
+            l.push(format!("  {p}{how}: {}", field(e, "role").map(|r| cut(&r, max)).unwrap_or_default()));
+        }
+    }
+
+    let sections = list("arrangement", "sections");
+    if !sections.is_empty() {
+        l.push(String::new());
+        l.push("sections".to_string());
+        for e in &sections {
+            let Some(n) = field(e, "name") else { continue };
+            let bars = span(e.get("bars")).map(|b| format!(" {b} bars")).unwrap_or_default();
+            let energy = number(e.get("energy")).map(|x| format!(", energy {}", plain(x))).unwrap_or_default();
+            l.push(format!("  {n}:{bars}{energy}. {}", field(e, "what_plays").map(|w| cut(&w, max)).unwrap_or_default()));
+        }
+        let orders = weighted("arrangement", "orders", "order");
+        if !orders.is_empty() {
+            l.push("orders (share of tracks)".to_string());
+            l.extend(orders.iter().take(2).map(|o| format!("  {o}")));
+            if orders.len() > 2 {
+                l.push(format!("  {} more: genre show {id} arrangement", orders.len() - 2));
+            }
+        }
+    }
+
+    l.push(String::new());
+    if let Some(lufs) = span(get("mix", "loudness_lufs")) {
+        l.push(format!("loudness: {lufs} LUFS"));
+    }
+    // every range of [measured]: the genre check of measure compares a render with these
+    let measured: Vec<String> = g
+        .get("measured")
+        .and_then(|m| m.as_table())
+        .map(|m| m.iter().filter_map(|(k, v)| Some(format!("{k} {} to {}", plain(number(v.get("min"))?), plain(number(v.get("max"))?)))).collect())
+        .unwrap_or_default();
+    if !measured.is_empty() {
+        l.push(format!("measure checks a render against these ranges, measured from reference tracks: {}", measured.join("; ")));
+    }
+
+    let rules = list("rules", "list");
+    let required: Vec<String> = rules.iter().filter(|r| field(r, "level").as_deref() == Some("required")).filter_map(|r| field(r, "rule")).collect();
+    if !rules.is_empty() {
+        l.push(String::new());
+        if !required.is_empty() {
+            l.push("rules that always hold".to_string());
+            l.extend(required.iter().map(|r| format!("  {}", cut(r, max.max(120)))));
+        }
+        let rest = rules.len() - required.len();
+        if rest > 0 {
+            l.push(format!("{rest} more rules, each with how usual it is and ways to break it: genre show {id} rules"));
+        }
+    }
+
+    l.push(String::new());
+    l.push(format!(
+        "This is the short form: a line that ends with ... is cut. The whole file is in its parts. genre show {id} <part>, part one of: {}, all",
+        parts(text).join(", ")
+    ));
+    l.join("\n")
 }
 
 #[cfg(test)]
@@ -186,10 +385,108 @@ list = [ { title = "x", url = "https://example.com", used_for = "tempo" } ]
         assert_eq!(problems("not toml [", "dubstep").len(), 1);
     }
 
+    const FULL: &str = r#"# a comment above everything
+[meta]
+id = "dubstep"
+name = "Dubstep"
+parent = "bass_music"
+summary = "Half-time drums and a moving bass."
+[tempo]
+bpm = { min = 138, max = 145, common = 140 }
+feel = "half-time"
+meters = [ { meter = "4/4", weight = 1.0 } ]
+[harmony]
+keys = "Minor keys. F minor and E minor put the sub at its strongest."
+notes = """
+[1] a line of a long string that looks like a header
+[bass] and one that names a section
+[bass]
+"""
+[bass]
+register = { low_midi = 28, high_midi = 52 }
+role = "The lead voice."
+[[bass.recipes]]
+name = "growl"
+[layers]
+parts = [ { part = "pad", level = "common", prob = 0.5, role = "A quiet wash.", recipe = "two saws" } ]
+[arrangement]
+sections = [ { name = "drop", bars = { min = 8, max = 16, common = 16 }, energy = 9, what_plays = "Everything." } ]
+orders = [ { order = "intro - drop", weight = 0.6 } ]
+[mix]
+loudness_lufs = { min = -10, max = -6, common = -8 }
+[rules]
+list = [
+  { rule = "Snare on beat 3.", level = "required" },
+  { rule = "A riser before the drop.", level = "common" },
+]
+[measured]
+band_sub_percent = { min = 10.5, max = 30, median = 20 }
+tracks = [ "a" ]
+[sources]
+list = [ { title = "x", url = "https://example.com", used_for = "tempo" } ]
+"#;
+
     #[test]
-    fn show_leaves_out_the_study_sections() {
-        let s = show("[tempo]\nbpm = 1\n[measured]\nx = 1\n[measured.y]\nz = 2\n[[references.a]]\nb = 1\n[rules]\nr = 1\n[sources]\nlist = []\n");
-        assert_eq!(s, "[tempo]\nbpm = 1\n[rules]\nr = 1\n");
+    fn the_summary_gives_the_main_facts_and_names_every_part() {
+        let s = summary(FULL, "dubstep").unwrap();
+        for want in [
+            "Dubstep (dubstep), a kind of bass_music: Half-time drums and a moving bass.",
+            "tempo: 138 to 145, most often 140 BPM. half-time",
+            "meters (share of tracks): 4/4 (1)",
+            "keys: Minor keys.",
+            "bass: MIDI 28 to 52. The lead voice.",
+            "  pad (common, 0.5): A quiet wash.",
+            "  drop: 8 to 16, most often 16 bars, energy 9. Everything.",
+            "  intro - drop (0.6)",
+            "loudness: -10 to -6, most often -8 LUFS",
+            "band_sub_percent 10.5 to 30",
+            "  Snare on beat 3.",
+            "1 more rules, each with how usual it is and ways to break it: genre show dubstep rules",
+            "part one of: meta, tempo, harmony, bass, layers, arrangement, mix, rules, measured, sources, all",
+        ] {
+            assert!(s.contains(want), "no '{want}' in:\n{s}");
+        }
+        // what the short form leaves to the parts
+        assert!(!s.contains("two saws") && !s.contains("A riser before the drop"), "{s}");
+    }
+
+    #[test]
+    fn the_parts_together_hold_every_line_of_the_file() {
+        let names = parts(FULL);
+        assert_eq!(names, ["meta", "tempo", "harmony", "bass", "layers", "arrangement", "mix", "rules", "measured", "sources"]);
+        let all: String = names.iter().map(|n| part(FULL, n).unwrap()).collect();
+        for line in FULL.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+            assert!(all.lines().any(|l| l == line), "'{line}' is in no part");
+        }
+        // a sub-table belongs to its section, and a long string's lines stay in theirs
+        assert!(part(FULL, "bass").unwrap().ends_with("[[bass.recipes]]\nname = \"growl\"\n"));
+        assert!(part(FULL, "harmony").unwrap().contains("[bass] and one that names a section\n[bass]\n\"\"\""));
+        assert_eq!(part(FULL, "drums"), None);
+    }
+
+    #[test]
+    fn a_long_text_is_cut_at_a_sentence_and_marked() {
+        assert_eq!(cut("One. Two is longer than that. Three.", 40), "One. Two is longer than that. Three.");
+        assert_eq!(cut("One sentence here. Two is longer than that.", 30), "One sentence here. ...");
+        assert_eq!(cut("a very long run of words with no full stop", 20), "a very long run of ...");
+    }
+
+    #[test]
+    fn every_shipped_genre_has_a_short_summary_and_whole_parts() {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres");
+        for id in names(&[&d]) {
+            let text = std::fs::read_to_string(d.join(format!("{id}.toml"))).unwrap();
+            let s = summary(&text, &id).unwrap();
+            assert!(s.chars().count() < SUMMARY_MAX, "{id}: {} characters", s.chars().count());
+            for want in ["tempo:", "layers (", "sections", "loudness:", "measure checks", "rules that always hold"] {
+                assert!(s.contains(want), "{id}: no '{want}'");
+            }
+            let all: String = parts(&text).iter().map(|n| part(&text, n).unwrap()).collect();
+            let first = text.lines().position(|l| l.starts_with('[')).unwrap();
+            for line in text.lines().skip(first).filter(|l| !l.trim().is_empty()) {
+                assert!(all.contains(line), "{id}: '{line}' is in no part");
+            }
+        }
     }
 
     #[test]

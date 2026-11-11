@@ -253,7 +253,8 @@ fn plugin_values_by_name_or_id() {
 
     e.run("fx lead set 1 Mix=default");
     assert!(e.song().plugins[&k].param(1).is_none());
-    e.fails("fx lead set 1 Mix=2", "outside 0 .. 1");
+    // the range, then the two ways to write a value
+    e.fails("fx lead set 1 Mix=2", "Mix 2: outside 0 .. 1. Give the value itself (Mix=0.5), or a share of the range with % (Mix=50% is halfway)");
     e.fails("fx lead set 1 Meter=0.5", "read-only");
     let err = e.fails("fx lead set 1 Mi=0.5", "no parameter 'Mi'");
     assert!(err.contains("near: 1 \"Mix\""), "{err}");
