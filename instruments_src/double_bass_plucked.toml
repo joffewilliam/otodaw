@@ -1,0 +1,23 @@
+name = "Double bass plucked"
+family = "strings"
+kind = "pitched"
+programs = [32]
+words = ["contrabass", "upright", "acoustic", "pizzicato", "jazz", "walking"]
+licence = "CC0-1.0"
+credit = "Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof"
+source = "libs/meatbass"
+licence_file = "karoryfer.meatbass-master/LICENSE"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 300
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 1.0
+
+[[parts]]
+folder = "karoryfer.meatbass-master/Samples/pizz"
+match = '^(?P<note>[a-g]b?\d)_vl(?P<dyn>\d)_rr(?P<rr>\d)$'

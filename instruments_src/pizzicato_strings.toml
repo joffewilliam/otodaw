@@ -1,0 +1,46 @@
+name = "Pizzicato strings"
+family = "strings"
+kind = "pitched"
+programs = [45]
+words = ["ensemble", "orchestra", "plucked", "pizz", "section"]
+range = [28, 87]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "pluck"
+blend = true
+
+[envelope]
+attack_ms = 1
+release_ms = 300
+
+[options]
+step = 3
+layers = 2
+max_seconds = 4
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Strings/Solo Contrabass/Pizz"
+keys = [28, 47]
+fade_keys = 6
+octave = 1
+
+[[parts]]
+folder = "Strings/Cello Section/pizzT"
+keys = [36, 67]
+fade_keys = 6
+octave = 1
+
+[[parts]]
+folder = "Strings/Viola Section/pizz"
+keys = [48, 79]
+fade_keys = 6
+octave = 1
+
+[[parts]]
+folder = "Strings/Violin Section/Pizz"
+keys = [55, 96]
+fade_keys = 6
+octave = 1

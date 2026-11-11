@@ -1,0 +1,23 @@
+name = "Cello"
+family = "strings"
+kind = "pitched"
+programs = [42]
+words = ["solo", "bowed", "arco", "orchestra"]
+licence = "CC0-1.0"
+credit = "Karoryfer x bigcat cello (Karoryfer Samples); cello performed by Kamila Borowiak"
+source = "libs/bigcat_cello"
+licence_file = "Karoryfer_Bigcat_cello/LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 8
+release_ms = 200
+
+[options]
+step = 3
+
+[[parts]]
+folder = "Karoryfer_Bigcat_cello/Samples/sus"
+match = '^(?P<note>[A-G]b?\d)_(?P<dyn>p|mp|mf|f)_(?P<rr>d)$'
+dyn = ["p", "mf", "f"]
+loops = true

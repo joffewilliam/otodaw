@@ -1,0 +1,22 @@
+name = "Accordion"
+family = "reed"
+kind = "pitched"
+programs = [21, 23]
+words = ["button accordion", "hohner", "folk", "squeezebox", "musette"]
+licence = "CC0-1.0"
+credit = "FreePats Button Accordion HN; a Hohner accordion recorded by Jeff Stauffer, sound bank by michael02022"
+source = "libs/freepats_accordion"
+licence_file = "Button Accordion HN SFZ+WAV-20240329/LICENSE.txt"
+demo = "chordal"
+
+[envelope]
+attack_ms = 15
+release_ms = 130
+
+[options]
+step = 1
+
+[[parts]]
+folder = "Button Accordion HN SFZ+WAV-20240329"
+loops = true
+sfz = ["Button Accordion HN SFZ+WAV-20240329/PRESET Button Accordion HN tuned.sfz"]

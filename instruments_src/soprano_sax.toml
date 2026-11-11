@@ -1,0 +1,22 @@
+name = "Soprano sax"
+family = "sax"
+kind = "pitched"
+programs = [64]
+words = ["solo", "saxophone", "saxello", "jazz"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 140
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Aerophones/Reed Aerophones/Saxello/Non-Vibrato"

@@ -1,0 +1,28 @@
+name = "Upright piano"
+family = "piano"
+kind = "pitched"
+programs = [3]
+words = ["acoustic", "keys", "honky-tonk", "pub", "practice"]
+range = [21, 108]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 350
+
+[options]
+layer_range_db = 10
+step = 2
+max_seconds = 9
+fade_seconds = 2.5
+octave = 0
+
+[[parts]]
+folder = "Keys/Upright Piano"
+match = 'Player_dyn(?P<dyn>\d)_rr(?P<rr>\d)_(?P<index>\d{3})$'
+index_base = 21
+index_step = 2

@@ -1,0 +1,22 @@
+name = "Trombone"
+family = "brass"
+kind = "pitched"
+programs = [57]
+words = ["solo", "tenor", "orchestra"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 160
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/Tenor Trombone/sus"

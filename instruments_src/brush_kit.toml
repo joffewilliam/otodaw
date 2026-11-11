@@ -1,0 +1,186 @@
+name = "Brush kit"
+family = "drums"
+kind = "kit"
+programs = [40]
+words = ["brushes", "jazz", "kit", "swirl", "soft", "acoustic", "percussion"]
+licence = "CC0-1.0"
+credit = "Swirly Drums (Karoryfer Samples)"
+source = "libs/swirly_drums"
+licence_file = "license"
+demo = "kit"
+
+[envelope]
+release_ms = 60
+
+[options]
+layer_range_db = 8
+layers = 3
+round_robins = 2
+max_seconds = 6
+fade_seconds = 1.0
+
+[[keys]]
+key = 35
+name = "Marching bass drum"
+folder = "Samples/marching_kick"
+match = '^marching_kick_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_suffixes = ["_beater", "_reso"]
+
+[[keys]]
+key = 36
+name = "Kick (cajon)"
+folder = "Samples/cajon_kick"
+match = '^cajon_kick_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_suffixes = ["_front", "_rear"]
+
+[[keys]]
+key = 37
+name = "Snare brush dig"
+folder = "Samples/snare_dig"
+match = '^snare_dig_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_suffixes = ["_top", "_btm"]
+
+[[keys]]
+key = 38
+name = "Snare brush hit"
+folder = "Samples/snare_main"
+match = '^snare_hit_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_suffixes = ["_top", "_btm"]
+round_robins = 3
+
+[[keys]]
+key = 39
+name = "Snare brush stir"
+folder = "Samples/snare_stir"
+match = '^stir_dl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 4.0
+
+[[keys]]
+key = 40
+name = "Snare brush edge"
+folder = "Samples/snare_edge"
+match = '^snare_edge_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_suffixes = ["_top", "_btm"]
+
+[[keys]]
+key = 41
+name = "Floor tom"
+folder = "Samples/tom_floor"
+match = '^tom_floor_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 42
+name = "Closed hi-hat"
+folder = "Samples/hat_closed"
+match = '^hh_closed_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+choke = 1
+round_robins = 3
+
+[[keys]]
+key = 43
+name = "Low tom"
+folder = "Samples/tom_mlow"
+match = '^tom_mlow_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 44
+name = "Pedal hi-hat"
+folder = "Samples/hat_foot"
+match = '^hh_foot_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+choke = 1
+
+[[keys]]
+key = 45
+name = "Mid tom"
+folder = "Samples/tom_xmed"
+match = '^tom_xmed_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 46
+name = "Open hi-hat"
+folder = "Samples/hat_open"
+match = '^hh_open_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+choke = 1
+max_seconds = 4.0
+
+[[keys]]
+key = 47
+name = "High-mid tom"
+folder = "Samples/tom_mhi"
+match = '^tom_mhi_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 48
+name = "High tom"
+folder = "Samples/tom_vhi"
+match = '^tom_vhi_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 49
+name = "Crash cymbal"
+folder = "Samples/crash"
+match = '^crash_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 6.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 51
+name = "Ride cymbal"
+folder = "Samples/ride"
+match = '^ride_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 52
+name = "China cymbal"
+folder = "Samples/china"
+match = '^china_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 55
+name = "Splash cymbal"
+folder = "Samples/splash"
+match = '^splash_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 4.0
+fade_seconds = 1.5
+
+[[keys]]
+key = 56
+name = "Cowbell"
+folder = "Samples/cowbell"
+match = '^cowbell_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 57
+name = "Broken crash cymbal"
+folder = "Samples/crash_broken"
+match = '^crash_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 60
+name = "High bongo"
+folder = "Samples/hbongo"
+match = '^hbongo_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 61
+name = "Low bongo"
+folder = "Samples/lbongo"
+match = '^lbongo_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 62
+name = "Darbouka"
+folder = "Samples/darbouka"
+match = '^darbouka_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+
+[[keys]]
+key = 63
+name = "Djembe"
+folder = "Samples/djembe"
+match = '^djembe_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'

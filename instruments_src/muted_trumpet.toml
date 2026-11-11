@@ -1,0 +1,22 @@
+name = "Muted trumpet"
+family = "brass"
+kind = "pitched"
+programs = [59]
+words = ["solo", "straight", "mute", "con sordino"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 3
+release_ms = 150
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/Trumpet/straightM-sus"

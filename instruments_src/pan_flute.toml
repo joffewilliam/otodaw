@@ -1,0 +1,24 @@
+name = "Pan flute"
+family = "world"
+kind = "pitched"
+programs = [75]
+words = ["pan pipes", "pipes", "folk", "breathy", "flute"]
+licence = "MIT"
+credit = "Party Pipes (Singing Straws) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw"
+source = "libs/party_pipes"
+licence_file = "Party Pipes/Singing Straws.sfz"
+demo = "melody"
+
+[envelope]
+attack_ms = 5
+release_ms = 200
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.6
+octave = 0
+
+[[parts]]
+folder = "Party Pipes/singing straws"
+match = '^straws-(?P<dyn>soft|loud)-(?P<index>\d+)-'

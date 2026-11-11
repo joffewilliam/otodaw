@@ -1,0 +1,24 @@
+name = "Bagpipe"
+family = "world"
+kind = "pitched"
+programs = [109]
+words = ["pipes", "celtic", "folk", "drone", "chanter"]
+licence = "CC0-1.0"
+credit = "FreePats Bagpipe; recorded by Gilles Sadowski on a bagpipe in G designed by Rémy Dubois and built by Olle Geris"
+source = "libs/freepats_bagpipe"
+licence_file = "Bagpipe SFZ+FLAC-20260806/LICENSE.txt"
+demo = "melody"
+
+[envelope]
+attack_ms = 5
+release_ms = 200
+
+[options]
+step = 1
+
+[[parts]]
+folder = "Bagpipe SFZ+FLAC-20260806/samples"
+match = '^(?P<note>[A-G]#?\d)_(?P<rr>\d+)$'
+loops = true
+sfz = ["Bagpipe SFZ+FLAC-20260806/Bagpipe 20260806.sfz"]
+keys = [60, 91]

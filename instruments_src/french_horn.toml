@@ -1,0 +1,22 @@
+name = "French horn"
+family = "brass"
+kind = "pitched"
+programs = [60]
+words = ["solo", "horn", "orchestra"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 6
+release_ms = 180
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/F Horn/sus"

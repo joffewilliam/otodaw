@@ -1,0 +1,22 @@
+name = "Violin"
+family = "strings"
+kind = "pitched"
+programs = [40]
+words = ["solo", "bowed", "arco", "vibrato", "fiddle", "orchestra"]
+range = [55, 96]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 8
+release_ms = 180
+
+[options]
+step = 3
+max_seconds = 8
+
+[[parts]]
+folder = "Strings/Solo Violin/Arco Vib"

@@ -1,0 +1,23 @@
+name = "Tenor sax"
+family = "sax"
+kind = "pitched"
+programs = [66]
+words = ["solo", "saxophone", "jazz"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 140
+
+[options]
+layer_step_db = 6
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato"

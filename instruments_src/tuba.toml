@@ -1,0 +1,23 @@
+name = "Tuba"
+family = "brass"
+kind = "pitched"
+programs = [58]
+words = ["solo", "bass", "orchestra"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 5
+release_ms = 160
+
+[options]
+layer_range_db = 10
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/Tuba/sus"
