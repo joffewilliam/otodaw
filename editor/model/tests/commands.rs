@@ -2538,7 +2538,7 @@ fn song_with_raw_track() -> T {
 fn done_stops_once_then_goes_through_and_says_what_is_left() {
     let mut e = song_with_raw_track();
     let text = e.fails("done \"first go\"", "no render of the whole song");
-    assert!(text.starts_with("not done yet; fix these or say why in the next done's summary (the next done goes through):\n- ") && text.contains("\n- no render of the whole song with stems"), "{text}");
+    assert!(text.starts_with("not done yet; fix these or say why in the next done's summary (each kind of line stops done once):\n- ") && text.contains("\n- no render of the whole song with stems"), "{text}");
     assert!(!text.contains("no effects"), "a track without an effect is not a problem by itself: {text}");
     let out = e.run("done \"first go\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");

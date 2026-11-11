@@ -4649,14 +4649,14 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut must: Vec<String> = vec![];
     let mut once: Vec<String> = vec![];
     let mut notes: Vec<String> = vec![];
-    let mut stopped = false;
+    let mut shown = std::collections::BTreeSet::new();
     if s.who != USER && !s.dry {
         if let Ok(song) = s.need() {
             use crate::quality;
             use crate::render_check::{self, WholeRender};
             use engine::song_sound::Tier;
             let scope = render_check::turn_scope(&s.changes_log(), &s.who);
-            stopped = scope.stopped;
+            shown = scope.shown.clone();
             let key = render_check::KeyCheck::load(&s.layout().outputs.join(render_check::KEY_CHECK_FILE));
             once = render_check::turn_lines(song, &s.name, &renders, &scope, key.as_ref());
             // a turn that built the song answers for all of it
@@ -4708,9 +4708,17 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
         }
     }
-    if !must.is_empty() || (!once.is_empty() && !stopped) {
-        if !stopped {
-            s.changes_log().mark(&s.who, crate::render_check::DONE_STOPPED);
+    // each kind of line stops done once: what a later render brings up is not waved through by
+    // an earlier stop for something else
+    let kind = crate::render_check::line_kind;
+    if !must.is_empty() || once.iter().any(|l| !shown.contains(&kind(l))) {
+        // the lines the turn has not seen go first, and only the lines the list shows count as seen
+        once.sort_by_key(|l| shown.contains(&kind(l)));
+        let room = crate::quality::SHOWN.saturating_sub(must.len());
+        let before = shown.len();
+        shown.extend(once.iter().take(room).map(|l| kind(l)));
+        if shown.len() > before {
+            s.changes_log().mark(&s.who, &crate::render_check::stopped_mark(&shown));
         }
         return bad(crate::quality::refusal(&must, &once));
     }

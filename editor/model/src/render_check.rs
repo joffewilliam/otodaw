@@ -41,6 +41,17 @@ pub fn done_line(song: &Song, name: &str, renders: &[PathBuf]) -> Option<String>
     mix_check::done_line(&problems)
 }
 
+/// The kind of a line `done` stops for: its first words, up to the colon (`too loud`,
+/// `part never changes`, `no render of`).
+pub fn line_kind(line: &str) -> String {
+    line.split(':').next().unwrap_or("").split_whitespace().take(3).collect::<Vec<_>>().join(" ")
+}
+
+/// The mark of a `done` that stopped for lines of these kinds.
+pub fn stopped_mark(kinds: &BTreeSet<String>) -> String {
+    format!("{DONE_STOPPED}: {}", kinds.iter().cloned().collect::<Vec<_>>().join("|"))
+}
+
 /// What a turn did, from the changes log.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TurnScope {
@@ -50,8 +61,9 @@ pub struct TurnScope {
     pub touched: BTreeSet<String>,
     /// When this turn last changed the song.
     pub last_change: Option<String>,
-    /// `done` already stopped once this turn.
-    pub stopped: bool,
+    /// The kinds of line (`line_kind`) a `done` of this turn already stopped for: each kind
+    /// stops `done` once.
+    pub shown: BTreeSet<String>,
     /// Tracks whose notes, sample, instrument or plugin this turn changed: what can change the
     /// pitch they play.
     pub pitch: BTreeSet<String>,
@@ -110,8 +122,8 @@ fn changes_pitch(track: &str, subject: &str, detail: &str) -> bool {
 pub fn turn_scope(log: &ChangesLog, who: &str) -> TurnScope {
     let mut t = TurnScope::default();
     for r in log.turn_rows(who) {
-        if r.mark.as_deref() == Some(DONE_STOPPED) {
-            t.stopped = true;
+        if let Some(kinds) = r.mark.as_deref().and_then(|m| m.strip_prefix(DONE_STOPPED)) {
+            t.shown.extend(kinds.trim_start_matches(": ").split('|').filter(|k| !k.is_empty()).map(str::to_string));
         }
         if r.mark.is_some() {
             continue;
@@ -477,6 +489,25 @@ pub fn key_lines(song: &Song, t: &TurnScope, check: Option<&KeyCheck>) -> Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stop_is_kept_by_the_kind_of_its_lines() {
+        assert_eq!(line_kind("too loud: bars 17-20: epiano: 74% of the energy"), "too loud");
+        assert_eq!(line_kind("part never changes: bass plays the same 4 bars"), "part never changes");
+        assert_eq!(line_kind(NO_WHOLE_RENDER), "no render of");
+        let d = std::env::temp_dir().join(format!("render-check-kinds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let log = ChangesLog { path: d.join("changes.jsonl") };
+        log.mark("claude", &stopped_mark(&["no render of".to_string()].into()));
+        log.mark("claude", &stopped_mark(&["no render of".to_string(), "too loud".to_string()].into()));
+        let t = turn_scope(&log, "claude");
+        assert_eq!(t.shown.iter().map(String::as_str).collect::<Vec<_>>(), ["no render of", "too loud"]);
+        // a done that went through starts a new turn
+        log.mark("claude", "done");
+        assert!(turn_scope(&log, "claude").shown.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn song() -> Song {
         let text = "[song]\nname = \"t\"\nbpm = 120.0\nbars = 32\nsections = [ { name = \"drop\", bars = [9, 16] } ]\n";

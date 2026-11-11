@@ -40,8 +40,8 @@ Lines in the numbered list keep `done` from going through until they are gone:
 | `no drums`, `no bass` | The genre file has them and no track plays them. | Add them, or write "no drums" and why in the summary. |
 | `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add it or set `song bars=`; a missing instrument can be named in the summary instead. |
 
-Lines after "fix these too" stop `done` once. Fix them, or say why in the summary; the next `done`
-goes through and lists them as still unresolved: `no change` (more than 16 bars with the same
+Lines after "fix these too" stop `done` once each. Fix them, or say why in the summary; the next
+`done` goes through unless it finds a new kind of line, and lists them as still unresolved: `no change` (more than 16 bars with the same
 level, brightness and tracks), `build doesn't rise`, `drop not bigger`, `rumble`,
 `part never changes` (a track that isn't drums plays its bars six times over or more with nothing
 automated on it), the same band lines when 1 to 3 dB outside, and `asked for` when a named

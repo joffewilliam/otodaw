@@ -514,11 +514,20 @@ fn balance(h: &Heard, tracks: &[TrackFacts], lim: &Limits, out: &mut Vec<Finding
         out.push(Finding::new(kind, tier, 10.0 + m.db, text));
     };
     let step = |m: &Miss| m.db.ceil().clamp(1.0, 12.0);
+    // the two low bands pull apart: one fader can't mend both
+    let low_thin = under("60-250 Hz", s[1], b[1].0).db >= BAND_LINE_DB;
+    let sub_over = over("20-60 Hz", s[0], b[0].1).db >= BAND_LINE_DB;
 
     if let Some(m) = worst(vec![over("everything under 250 Hz", lows, lim.lows_max), over("20-60 Hz", s[0], b[0].1), over("60-250 Hz", s[1], b[1].1)]) {
         let idx: &[usize] = if m.label == "20-60 Hz" { &[0] } else if m.label == "60-250 Hz" { &[1] } else { &[0, 1] };
         let hold = h.holders(idx);
         let fix = match hold.first() {
+            // too much under 60 Hz and too little over it: the fader would take from both
+            Some((n, _)) if m.label == "20-60 Hz" && low_thin => format!(
+                "{}: cut {n} under 60 Hz and leave its fader, since 60-250 Hz has too little: fx {n} add eq, then eq {n} add lowshelf 60Hz -{}dB (a track that has an eq needs only the second)",
+                names(&hold),
+                db_text(step(&m))
+            ),
             Some((n, _)) => format!(
                 "{}: lower {n} about {} dB ({}), or cut it there (fx {n} add eq, then eq {n} add lowshelf 150Hz -{}dB), or raise the tracks that play above 250 Hz",
                 names(&hold),
@@ -582,10 +591,14 @@ fn balance(h: &Heard, tracks: &[TrackFacts], lim: &Limits, out: &mut Vec<Finding
         push("too much mid", m, text);
     }
     if let Some(m) = worst(vec![under("20-60 Hz", s[0], b[0].0), under("60-250 Hz", s[1], b[1].0)]) {
-        let hold = h.holders(&[0, 1]);
+        // a track to raise is one whose place is down there, not a choir with a trace of rumble
+        let hold: Vec<(String, f64)> = h.holders(&[0, 1]).into_iter().filter(|(n, _)| h.stems.iter().any(|x| x.name == *n && x.low())).collect();
         let fix = match hold.first() {
+            Some(_) if m.label == "60-250 Hz" && sub_over => {
+                format!("{}: the low end sits too deep, so a fader doesn't mend it; cut under 60 Hz as the too much low end line says, and play the bass an octave higher or pick a kick with more of its weight around 100 Hz", names(&hold))
+            }
             Some((n, _)) => format!("{}: raise {n} about {} dB ({}), or play the bass an octave lower", names(&hold), db_text(step(&m)), vol_change(tracks, n, step(&m))),
-            None => "add a bass or a kick, or raise them".to_string(),
+            None => "no kick or bass is heard down there: add one, or play the lowest part an octave lower".to_string(),
         };
         let text = format!("{place}: {} holds {} of the energy, {} dB less than {src} have (at least {}); {fix}", m.label, pct(m.have), db_text(m.db), pct(m.limit));
         push("thin low end", m, text);
@@ -596,13 +609,19 @@ fn mono(h: &Heard, tracks: &[TrackFacts], lim: &Limits, out: &mut Vec<Finding>) 
     if lim.corr_max >= 1.0 || h.corr <= lim.corr_max {
         return;
     }
-    let side: Vec<&StemHeard> = h.stems.iter().filter(|s| !s.low() && to_db(s.total()) > PLAYS_DB).collect();
+    // what stays in the middle: the kick, the bass, and any track that is mostly low end or is
+    // named for one of them, whatever job it reads as
+    let deep = |s: &StemHeard| {
+        let n = s.name.to_lowercase();
+        s.low() || ["bass", "sub", "kick", "808"].iter().any(|w| n.contains(w)) || s.of(&[0, 1]) >= 0.5 * s.total()
+    };
+    let side: Vec<&StemHeard> = h.stems.iter().filter(|s| !deep(s) && to_db(s.total()) > PLAYS_DB).collect();
     if side.len() < MONO_TRACKS {
         return;
     }
     let mut centre: Vec<&StemHeard> = side.iter().copied().filter(|s| s.width < CENTRE_WIDTH).collect();
     centre.sort_by(|a, b| b.total().total_cmp(&a.total()));
-    let low: Vec<&str> = h.stems.iter().filter(|s| s.low()).map(|s| s.name.as_str()).collect();
+    let low: Vec<&str> = h.stems.iter().filter(|s| deep(s)).map(|s| s.name.as_str()).collect();
     let keep = if low.is_empty() { String::new() } else { format!("; keep {} in the middle", low.join(" and ")) };
     let fix = match centre.as_slice() {
         [] => "widen the pads and chords (a chorus, or a send to a stereo reverb)".to_string(),
@@ -1071,7 +1090,7 @@ mod tests {
         let f = findings(&h, &blocks(16), &[], &Limits { same_bars_max: 0, ..Limits::default() });
         let m = f.iter().find(|x| x.kind == "mono").unwrap_or_else(|| panic!("{f:#?}"));
         assert_eq!(m.tier, Tier::Must);
-        assert!(m.line.contains("pan=-35") && m.line.contains("keep bass and kick in the middle"), "{}", m.line);
+        assert!(m.line.contains("pan=-35") && m.line.contains("keep bass and kick"), "{}", m.line);
         // a genre whose reference tracks are mono
         let f = findings(&h, &blocks(16), &[], &Limits { corr_max: 1.0, same_bars_max: 0, ..Limits::default() });
         assert!(!kinds(&f).contains(&"mono"), "{f:#?}");

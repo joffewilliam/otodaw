@@ -162,7 +162,9 @@ fn section_of(song: &Song, a: i64, b: i64) -> String {
 
 fn is_drum(song: &Song, name: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == name) else { return false };
-    crate::theory::names_drum(&[&t.name, &t.group]) || ["kick", "drum", "hat"].contains(&t.job.as_str()) || song.instrument(name).is_some_and(|p| p.id == "builtin:drums")
+    // an orchestra's drums: timpani, taiko, bass drum
+    let l = format!("{} {}", t.name, t.group).to_lowercase();
+    crate::theory::names_drum(&[&t.name, &t.group]) || ["timp", "taiko", "cassa", "tympani"].iter().any(|w| l.contains(w)) || ["kick", "drum", "hat"].contains(&t.job.as_str()) || song.instrument(name).is_some_and(|p| p.id == "builtin:drums")
 }
 
 /// The longest stretch of bars in which every track only plays what it played 1, 2, 4 or 8 bars
@@ -613,7 +615,7 @@ pub fn refusal(must: &[String], once: &[String]) -> String {
     let mut lines = vec![];
     let total = must.len() + once.len();
     let head = if must.is_empty() {
-        "not done yet; fix these or say why in the next done's summary (the next done goes through):".to_string()
+        "not done yet; fix these or say why in the next done's summary (each kind of line stops done once):".to_string()
     } else {
         format!("not done: {} thing{} to fix first, the worst first; done goes through when {} gone:", must.len(), if must.len() == 1 { "" } else { "s" }, if must.len() == 1 { "it is" } else { "they are" })
     };
@@ -787,6 +789,9 @@ mod tests {
         assert!(f[0].tier == Tier::Must && f[0].line.contains("synthwave genre file has a drum kit (kick, clap)"), "{}", f[0].line);
         // tracks that are named for the job, or say it
         let s = build(8, "synthwave", &[("pad", "job = \"bass\"", looped(1, 2, A)), ("kick", "", looped(1, 2, A))]);
+        assert_eq!(kinds(&roles(&s, &c, None, None)), Vec::<&str>::new());
+        // an orchestra's drums
+        let s = build(8, "synthwave", &[("timp", "", looped(1, 2, A)), ("basses", "", looped(1, 2, A))]);
         assert_eq!(kinds(&roles(&s, &c, None, None)), Vec::<&str>::new());
         // a solo piano piece, and a genre without either
         let s = build(8, "synthwave", &[("piano", "", looped(1, 2, A))]);
