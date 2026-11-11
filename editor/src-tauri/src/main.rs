@@ -175,7 +175,7 @@ fn song(app: State<App>) -> Value {
 
 /// A built-in instrument's parameters, presets and the values under `preset` ("" = the defaults),
 /// for the instrument panel (src/rack/instrument.ts). `kind` is its song id without `builtin:`:
-/// `synth`, `drums`, `sampler`, or `inst:<id>` for an instrument with a name.
+/// `synth`, `drums`, `sampler`, or `inst:<id>` or `gen:<id>` for an instrument with a name.
 #[tauri::command]
 fn builtin_instrument(kind: String, preset: String) -> Value {
     use music_model::builtin;

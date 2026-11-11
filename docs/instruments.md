@@ -101,6 +101,45 @@ while Cutoff is fully open.
   `reset`, so the same notes pick the same samples in every render.
 - A velocity between two layers plays the nearer layer.
 
+## Generated instruments
+
+`generated::percussion_keys` holds instruments that make their sound with no audio files. Five
+load by name in songs (`music_model::builtin::GENERATED`; the plugin id is `builtin:gen:<id>`):
+
+| Name | Id | Plays | Parameters |
+| --- | --- | --- | --- |
+| Marimba (generated) | `marimba` | C2-C7 | Level, Mallet hardness, Strike position, Bar damping, Resonators, Tune, Stereo width, Bend range |
+| Xylophone (generated) | `xylophone` | F4-C8 | The marimba's |
+| Vibraphone (generated) | `vibraphone` | F3-F6 | The marimba's, and Motor speed, Motor depth |
+| Cowbell (generated) | `cowbell` | C3-C5 | Level, Tune, Decay, Stick hardness, Mute on release, Bend range |
+| Drawbar organ (generated) | `drawbar_organ` | C2-C7 | Level, Drawbar 16, 5 1/3, 8, 4, 2 2/3, 2, 1 3/5, 1 1/3 and 1, Percussion, Percussion slow, Key click, Rotary speaker, Drive, Tune, Bend range |
+
+The generated drum kit and tine electric piano are in the code and its tests but are not
+registered, because the owner hasn't approved their sound.
+
+- **In songs.** They load, search, show in the instrument panel, save, render and play live as
+  the other named instruments do (`docs/instrument_files.md`, "Names, and generated
+  instruments"). `fx <t> set instrument <param>=<value>` takes a parameter's name, the name with
+  underscores (`mallet_hardness`) or a part of the name only one parameter has (`hardness`). A
+  name that matches nothing lists the parameters. `automate ... fx=instrument` puts a lane on
+  one.
+- **The `instruments` row.** `Marimba (generated) (warm, fades out in 890 ms, attack 0 ms, plays
+  C2-C7; set mallet hardness, strike position, resonators, bar damping)`. The description is
+  measured from test notes at the default values and kept with the instrument files'
+  measurements; it is measured again when the code that makes the sound changes. The words
+  after `set` are the entry's `set` text.
+- **Values.** The device reads its values every 16 frames (`common::CONTROL`), before the events
+  of that frame, so a note that starts on that frame is struck with the lanes' values of that
+  frame.
+- **Pitch bend.** They follow `PitchBend` and a note clip's bends (`ClipBend`) per channel, with
+  the 3 ms glide of `expr::SMOOTH_MS`. `Bend range` is the wheel's range in semitones (0 to 24,
+  default 2). The mallets and the cowbell retune each sounding note. The organ's tone wheels are
+  shared by all keys, so the organ bends as a whole by the channel with the largest bend.
+- Tests: `tests/generated_percussion_keys.rs` (the devices), `editor/model/tests/generated_instruments.rs`
+  (names, search rows, parameters, automation, save and reload),
+  `editor/songrender/tests/generated_instruments.rs` (the render's pitch, the measured rows),
+  `editor/core/tests/live_builtin.rs` (live against offline, a key, a previewed value).
+
 ## Drum sampler
 
 `Drums` has 16 pads on keys 36 to 51 (the base key is a parameter). Each pad has one sample and

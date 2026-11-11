@@ -334,15 +334,18 @@ starts that way. An instrument file comes before a generated instrument with the
 
 To register a generated instrument:
 
-1. Add one entry to `generated()` in `editor/model/src/named.rs`: `Named { plugin_id, name,
-   family, words, programs, kit, keys, file: None }`. `plugin_id` is the id its song table has
-   (`builtin:<something>`), `keys` is the text lists show (`A0-C8`).
-2. Make the id a built-in device, as for every built-in instrument: `kind_of` and `make` in
-   `editor/model/src/builtin.rs` (its parameters and the song checks come from the device), and
-   `device_for` in `editor/songrender/src/builtins.rs` (the device the render and the live player
-   build). `sound` in the same file measures its description.
+1. Add one entry to `GENERATED` in `editor/model/src/builtin.rs`: `Generated { word, id, name,
+   family, words, programs, range, set }`. `word` is the name
+   `instruments::generated::percussion_keys::make` builds the device by, `id` is the id its song
+   table has (`builtin:gen:<something>`), `range` is the lowest and highest key it plays and
+   `set` is the short text of what can be changed, which ends its `instruments` row.
+2. A device that `percussion_keys::make` doesn't build also needs an arm in `make` in
+   `builtin.rs` and in `device_for` in `editor/songrender/src/builtins.rs`.
 
-Nothing in the commands, the search or the panel changes.
+`named::generated()` turns the entries into the list's rows. The parameters, the song checks,
+the measured description (`builtins::sound`) and the default octave come from the entry and the
+device. Nothing in the commands, the search or the panel changes. The five registered now are in
+`docs/instruments.md`, "Generated instruments".
 
 ## Building the recorded instruments
 
