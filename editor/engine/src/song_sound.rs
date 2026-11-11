@@ -12,7 +12,7 @@
 //! stated beside their constants.
 
 use crate::mix_check::{read_stereo, Bars, Spectrum, FFT};
-use crate::stem_balance::{read_tracks, Job, FINE};
+use crate::stem_balance::{read_tracks, tracks_from, Job, StemFrames, FINE};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -242,6 +242,17 @@ fn against_rest(pct: f64) -> f64 {
 /// Reads a render and its stems.
 pub fn listen(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Result<Heard, String> {
     let (l, r, sr) = read_stereo(mix)?;
+    let tracks = stems.and_then(|d| read_tracks(d, bars, stated, plain)).map(|x| x.0).unwrap_or_default();
+    Ok(hear(&l, &r, sr, tracks, bars))
+}
+
+/// `listen` for a render that is in memory: the mix, and each stem as name, left and right.
+pub fn listen_audio(l: &[f32], r: &[f32], sr: u32, stems: &[(&str, &[f32], &[f32])], bars: Option<&Bars>, stated: &HashMap<String, String>) -> Heard {
+    let tracks = tracks_from(stems, sr, bars, stated).map(|x| x.0).unwrap_or_default();
+    hear(l, r, sr, tracks, bars)
+}
+
+fn hear(l: &[f32], r: &[f32], sr: u32, tracks: Vec<StemFrames>, bars: Option<&Bars>) -> Heard {
     let n = l.len().min(r.len());
     let frames = if n >= FFT { (n - FFT) / HOP + 1 } else { 0 };
     let bins = FFT / 2 + 1;
@@ -317,7 +328,7 @@ pub fn listen(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &Ha
         }
     }
     let mut heard_stems = vec![];
-    if let Some((tracks, _)) = stems.and_then(|d| read_tracks(d, bars, stated, plain)) {
+    {
         for t in tracks {
             let mut total = [0f64; 7];
             for b in &t.bands {
@@ -342,7 +353,7 @@ pub fn listen(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &Ha
     }
     let shares = share_sum.map(|v| if share_n > 0 { 100.0 * v / share_n as f64 } else { 0.0 });
     let (mrms, srms) = (mm.sqrt(), ss.sqrt());
-    Ok(Heard {
+    Heard {
         first,
         bars: out_bars,
         shares,
@@ -350,7 +361,7 @@ pub fn listen(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &Ha
         width: if mrms + srms > 0.0 { 100.0 * srms / (mrms + srms) } else { 0.0 },
         stems: heard_stems,
         whole: false,
-    })
+    }
 }
 
 impl Heard {

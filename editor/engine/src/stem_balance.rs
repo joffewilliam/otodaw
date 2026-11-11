@@ -217,15 +217,20 @@ fn assign_jobs(tracks: &mut [StemFrames], ws: &[Win], stated: &HashMap<String, S
 /// Reads a stem's frames.
 fn frames_of(mut stem: Stem, spec: &mut Spectrum, sr: u32) -> StemFrames {
     let (mut l, mut r) = (Vec::new(), Vec::new());
-    let name = stem.name.clone();
     let total = stem.frames;
+    stem.read(0, total, &mut l, &mut r);
+    frames_from(stem.name.clone(), &l, &r, spec, sr)
+}
+
+/// The frames of a stem that is in memory.
+fn frames_from(name: String, l: &[f32], r: &[f32], spec: &mut Spectrum, sr: u32) -> StemFrames {
+    let total = l.len().min(r.len());
     let bins = FFT / 2 + 1;
     let mut p = vec![0f64; bins];
     let (mut k, mut bands) = (Vec::with_capacity(total / FFT), Vec::with_capacity(total / FFT));
     let hz = sr as f64 / FFT as f64;
-    stem.read(0, total, &mut l, &mut r);
     let edge: Vec<usize> = (0..bins).map(|i| band_of(i as f64 * hz)).collect();
-    for chunk in 0..l.len() / FFT {
+    for chunk in 0..total / FFT {
         let a = chunk * FFT;
         p.iter_mut().for_each(|v| *v = 0.0);
         spec.add(l[a..a + FFT].iter().map(|v| *v as f64), &mut p);
@@ -244,7 +249,7 @@ fn frames_of(mut stem: Stem, spec: &mut Spectrum, sr: u32) -> StemFrames {
     }
     let fine = l.chunks(FINE).zip(r.chunks(FINE)).map(|(a, b)| a.iter().chain(b).map(|v| (*v as f64).powi(2)).sum::<f64>() / (2 * FINE) as f64).collect();
     let (mut mm, mut ss) = (0f64, 0f64);
-    for (a, b) in l.iter().zip(&r) {
+    for (a, b) in l.iter().zip(r) {
         mm += ((a + b) as f64 / 2.0).powi(2);
         ss += ((a - b) as f64 / 2.0).powi(2);
     }
@@ -341,6 +346,16 @@ pub(crate) fn read_tracks(stems: &Path, bars: Option<&Bars>, stated: &HashMap<St
     let sr = files.first()?.sr;
     let mut spec = Spectrum::new(sr);
     let mut tracks: Vec<StemFrames> = files.into_iter().map(|s| frames_of(s, &mut spec, sr)).collect();
+    let frames = tracks.iter().map(|t| t.k.len()).max()?;
+    let ws = wins_of(frames, sr, bars);
+    assign_jobs(&mut tracks, &ws, stated);
+    Some((tracks, ws))
+}
+
+/// `read_tracks` for stems that are in memory: name, left and right.
+pub(crate) fn tracks_from(stems: &[(&str, &[f32], &[f32])], sr: u32, bars: Option<&Bars>, stated: &HashMap<String, String>) -> Option<(Vec<StemFrames>, Vec<Win>)> {
+    let mut spec = Spectrum::new(sr);
+    let mut tracks: Vec<StemFrames> = stems.iter().filter(|s| !not_music(s.0)).map(|(n, l, r)| frames_from(n.to_string(), l, r, &mut spec, sr)).collect();
     let frames = tracks.iter().map(|t| t.k.len()).max()?;
     let ws = wins_of(frames, sr, bars);
     assign_jobs(&mut tracks, &ws, stated);
