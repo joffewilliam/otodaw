@@ -131,6 +131,13 @@ fn folder() -> &'static PathBuf {
         wav(&kit.join("open.wav"), &hit(48000, 0.5));
         wav(&kit.join("closed.wav"), &hit(2400, 0.01));
         wav(&kit.join("kick.wav"), &hit(24000, 0.15));
+        // an instrument whose definition says what it sounds like (and not what a test would hear)
+        let said = dir.join("said_keys");
+        std::fs::create_dir_all(&said).unwrap();
+        std::fs::write(said.join("instrument.toml"), KEYS.replace("Test keys", "Told sound").replace("family = \"keys\"", "family = \"other\"").replace("\"sine\"", "\"told\"").replace("\n[envelope]", "\n[sound]\ntone = \"bright\"\nattack_ms = 40\nsustains = false\ndecay_ms = 520\nmean_hz = 2400.0\nlow = 50\nhigh = 70\n\n[envelope]")).unwrap();
+        for f in ["soft.wav", "hard_a.flac", "hard_b.wav"] {
+            std::fs::copy(keys.join(f), said.join(f)).unwrap();
+        }
         std::env::set_var("MUSIC_INSTRUMENT_SOUNDS", dir.join("sounds.json"));
         music_model::instfile::set_folders(Some(vec![dir.clone()]));
         dir
@@ -319,6 +326,16 @@ fn the_sound_is_measured_in_process_and_kept() {
     let kit = songrender::instfile::sound(lib.get("test_kit").unwrap()).unwrap();
     assert!(kit.sounds && !kit.sustains, "{kit:?}");
     assert_eq!((kit.low, kit.high), (48, 51), "{kit:?}");
+    // a definition that says what it sounds like is not played: that is what every caller gets
+    let said = lib.get("said_keys").unwrap();
+    let f = songrender::instfile::sound(said).unwrap();
+    assert_eq!((f.tone.as_str(), f.attack_ms, f.sustains, f.decay_ms, f.low, f.high), ("bright", 40, false, 520, 50, 70));
+    assert_eq!(songrender::instfile::kept_sound(said), Some(f.clone()));
+    assert_eq!(cat.kept_sounds(&[("builtin:inst:said_keys".to_string(), None)]), [Some(f)]);
+    assert!(!std::fs::read_to_string(folder().join("sounds.json")).unwrap().contains("said_keys"), "nothing is kept for it");
+    // measuring it plays it: the sine is dark and holds
+    let m = songrender::instfile::measure(said).unwrap();
+    assert_eq!((m.tone.as_str(), m.sustains, m.low, m.high), ("dark", true, 48, 72));
     // a changed definition is measured again
     std::fs::write(folder().join("sounds.json"), std::fs::read_to_string(folder().join("sounds.json")).unwrap().replace("\"key\": \"", "\"key\": \"x")).unwrap();
     assert!(songrender::instfile::kept_sound(def).is_none());
@@ -376,7 +393,10 @@ fn the_search_row_says_what_the_instrument_sounds_like() {
     s.plugins = std::rc::Rc::new(std::cell::RefCell::new(Box::new(NoPlugins)));
     let out = s.run(&tokenize("instruments sine keys").unwrap()).unwrap();
     assert_eq!(out[0], "Instruments, 1 that fits:", "{out:?}");
-    assert_eq!(out[1], "  track set <track> instrument=\"Test keys\" (dark, sustains, attack 1 ms, plays notes 48-72)", "{out:?}");
+    assert_eq!(out[1], "  track set <track> instrument=\"Test keys\" (dark, sustains, attack 1 ms, plays C3-C5)", "{out:?}");
+    // the definition that says its sound: the row has that, not what a test note would measure
+    let told = s.run(&tokenize("instruments told").unwrap()).unwrap();
+    assert_eq!(told[1], "  track set <track> instrument=\"Told sound\" (bright, fades out in 520 ms, attack 40 ms, plays D3-A#4)", "{told:?}");
     // a describing word is compared with the measurement: the sine is dark, not bright
     let dark = s.run(&tokenize("instruments dark keys").unwrap()).unwrap();
     assert!(dark[1].contains("instrument=\"Test keys\""), "{dark:?}");
