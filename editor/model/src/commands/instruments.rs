@@ -63,6 +63,11 @@ const RELATED: [&[&str]; 17] = [
 /// bass is a bass, not a piano. (Each is the form `word` gives it.)
 const GOES_WITH_A_KIND: [&str; 7] = ["upright", "grand", "electric", "orchestral", "nylon", "solo", "ambient"];
 
+/// Words of `GOES_WITH_A_KIND` that only describe an instrument (`solo` is also what a lead is).
+/// In a name that names another kind of instrument they relate it to nothing: the `upright` of an
+/// upright bass doesn't make it a piano.
+const DESCRIBES_A_KIND: [&str; 6] = ["upright", "grand", "electric", "orchestral", "nylon", "ambient"];
+
 /// `RELATED` with every word in the form `word` gives it.
 fn related() -> &'static Vec<Vec<String>> {
     static R: std::sync::OnceLock<Vec<Vec<String>>> = std::sync::OnceLock::new();
@@ -372,13 +377,34 @@ struct Row {
     /// Per term of the search: this row matched it.
     hit: Vec<bool>,
     facts: Option<SoundFacts>,
+    /// An instrument that loads by name: what `named_rows` knows about it.
+    named: Option<NamedRow>,
+}
+
+/// What a row of the Instruments section has more than a plugin's row.
+struct NamedRow {
+    /// The command that loads it.
+    cmd: String,
+    /// A kit's keys that have a name: the key, its name, the words of the name.
+    keys: Vec<(u8, String, Vec<String>)>,
+    /// The keys (indexes into `keys`) whose names the search asked for.
+    key_hits: Vec<usize>,
+}
+
+/// These words have a word for a kind of instrument that `asked` (the kind words of the search)
+/// doesn't ask for.
+fn names_another_kind(words: &[String], asked: &[&String]) -> bool {
+    words.iter().any(|h| {
+        let groups = groups_of(h);
+        !groups.is_empty() && !GOES_WITH_A_KIND.contains(&h.as_str()) && !groups.iter().any(|g| asked.iter().any(|a| g.contains(a)))
+    })
 }
 
 impl Row {
     fn new(text: String, test: Option<(String, Option<String>)>, own: Vec<String>, more: Vec<String>, group: String) -> Row {
         let mut have = own.clone();
         have.extend(more);
-        Row { text, test, have, own, group, kind: 0, fit: 0, hit: vec![], facts: None }
+        Row { text, test, have, own, group, kind: 0, fit: 0, hit: vec![], facts: None, named: None }
     }
 
     /// Points from the name alone.
@@ -386,33 +412,53 @@ impl Row {
         self.hit = vec![false; want.terms.len()];
         self.kind = 0;
         self.fit = 0;
+        let asked: Vec<&String> = want.terms.iter().filter(|t| t.kind).filter_map(|t| t.name.as_ref()).collect();
+        // a describing word relates a name to a kind only when the name names no other kind
+        let another = names_another_kind(&self.have, &asked);
+        let relates = |h: &String| !(another && DESCRIBES_A_KIND.contains(&h.as_str()));
+        let mut key_hits: Vec<usize> = vec![];
         for (i, t) in want.terms.iter().enumerate() {
             let Some(w) = &t.name else { continue };
-            let exact = self.have.contains(w);
+            // a word that only describes a sound is read from the measurement, not from a name
+            if !t.kind && t.ask.is_some() {
+                continue;
+            }
+            let in_name = self.have.contains(w);
+            // a kit is found by the name of one of its keys too: its cowbell, its congas
+            let on_keys: Vec<usize> = match &self.named {
+                Some(n) if !in_name => n.keys.iter().enumerate().filter(|(_, k)| k.2.contains(w)).map(|(j, _)| j).collect(),
+                _ => vec![],
+            };
+            let exact = in_name || !on_keys.is_empty();
             if t.kind {
                 let groups = groups_of(w);
                 let n = if exact {
                     3
-                } else if groups.iter().any(|g| self.have.iter().any(|h| g.contains(h))) {
+                } else if groups.iter().any(|g| self.have.iter().any(|h| g.contains(h) && relates(h))) {
                     2
                 } else {
                     0
                 };
                 self.kind += n;
                 self.hit[i] = n > 0;
-            } else if exact && t.ask.is_none() {
+            } else if exact {
                 self.fit += 2;
                 self.hit[i] = true;
             }
+            // an instrument whose own name has the word comes before one found by a search word
+            if exact && self.named.is_some() && self.own.contains(w) {
+                self.fit += 1;
+            }
+            key_hits.extend(on_keys);
+        }
+        key_hits.sort_unstable();
+        key_hits.dedup();
+        if let Some(n) = &mut self.named {
+            n.key_hits = key_hits;
         }
         // a name that names another kind of instrument too fits a little less: a Bass Flute is
         // not what a bass part needs
-        let asked: Vec<&String> = want.terms.iter().filter(|t| t.kind).filter_map(|t| t.name.as_ref()).collect();
-        let other_kind = |h: &String| {
-            let groups = groups_of(h);
-            !groups.is_empty() && !GOES_WITH_A_KIND.contains(&h.as_str()) && !groups.iter().any(|g| asked.iter().any(|a| g.contains(a)))
-        };
-        if self.kind > 0 && self.own.iter().any(other_kind) {
+        if self.kind > 0 && names_another_kind(&self.own, &asked) {
             self.fit -= 2;
         }
     }
@@ -435,8 +481,14 @@ impl Row {
     }
 }
 
-/// What the row says about the sound.
+/// What a plugin's row says about the sound.
 fn facts_text(f: &SoundFacts) -> String {
+    facts_text_as(f, false)
+}
+
+/// `names`: the notes it plays as note names (`A#1-F4`), for an instrument that loads by name; a
+/// plugin's row has MIDI numbers.
+fn facts_text_as(f: &SoundFacts, names: bool) -> String {
     let mut bits = vec![f.tone.clone()];
     bits.push(match (f.sustains, f.decay_ms) {
         (true, _) => "sustains".into(),
@@ -447,7 +499,10 @@ fn facts_text(f: &SoundFacts) -> String {
     if has_new_facts(f) && f.noise >= 0.3 {
         bits.push("noisy".into());
     }
-    bits.push(format!("plays notes {}-{}", f.low, f.high));
+    bits.push(match names {
+        true => format!("plays {}-{}", crate::roll::midi_name(f.low), crate::roll::midi_name(f.high)),
+        false => format!("plays notes {}-{}", f.low, f.high),
+    });
     match f.pitch.as_str() {
         "follows" => {
             let octaves = f.off_semis / 12;
@@ -515,7 +570,14 @@ fn with_facts(s: &Session, want: &Want, mut rows: Vec<Row>) -> Ranked {
             out.rows.push(r);
             continue;
         };
-        let facts = match kept.next().flatten() {
+        let kept = kept.next().flatten();
+        // an instrument file that says what it sounds like is not tested
+        if r.facts.is_some() {
+            r.read_facts(want);
+            out.rows.push(r);
+            continue;
+        }
+        let facts = match kept {
             Some(f) => Some(f),
             None if t0.elapsed() > TEST_TIME => {
                 out.untested += 1;
@@ -658,20 +720,28 @@ fn sampled_row(d: &SampledDesc) -> Row {
 }
 
 /// A row for every instrument that loads by name. Its family and search words count as part of
-/// its name; its sound is tested through the `Plugins` seam under its plugin id.
+/// its name, and a kit is found by the names of its keys too. What it sounds like is in its file
+/// (`[sound]`); one without it is tested through the `Plugins` seam under its plugin id.
 fn named_rows(s: &Session) -> Vec<Row> {
     crate::named::list_in(&s.env.settings)
         .items
         .iter()
         .map(|n| {
             let cmd = n.load_command("<track>");
-            let text = if n.kit { format!("{}, keys {}: {cmd}", n.name, n.keys) } else { cmd };
+            let text = if n.kit { format!("{}, keys {}: {cmd}", n.name, n.keys) } else { cmd.clone() };
             let mut more = words(&n.family);
             more.extend(n.words.iter().flat_map(|w| words(w)));
             if n.kit {
                 more.extend(words("drum kit drums percussion"));
             }
-            Row::new(text, Some((n.plugin_id.clone(), None)), words(&n.name), more, n.family.clone())
+            let keys = match &n.file {
+                Some(d) if n.kit => d.key_names.iter().map(|(k, name)| (*k, name.clone(), words(name))).collect(),
+                _ => vec![],
+            };
+            let mut r = Row::new(text, Some((n.plugin_id.clone(), None)), words(&n.name), more, n.family.clone());
+            r.facts = n.file.as_ref().and_then(|d| d.sound.clone());
+            r.named = Some(NamedRow { cmd, keys, key_hits: vec![] });
+            r
         })
         .collect()
 }
@@ -687,9 +757,16 @@ fn built_in_rows() -> Vec<Row> {
 }
 
 fn line(r: &Row) -> String {
-    match &r.facts {
-        Some(f) => format!("  {} ({})", r.text, facts_text(f)),
-        None => format!("  {}", r.text),
+    match (&r.named, &r.facts) {
+        // a kit found by the names of its keys: the keys asked for, in place of the whole list
+        // and of the measured sound, which is that of its lowest key
+        (Some(n), _) if !n.key_hits.is_empty() => {
+            let keys: Vec<String> = n.key_hits.iter().map(|i| format!("{} is key {}", n.keys[*i].1, crate::instfile::key_name(n.keys[*i].0))).collect();
+            format!("  {}   ({})", n.cmd, keys.join(", "))
+        }
+        (Some(_), Some(f)) => format!("  {} ({})", r.text, facts_text_as(f, true)),
+        (None, Some(f)) => format!("  {} ({})", r.text, facts_text(f)),
+        (_, None) => format!("  {}", r.text),
     }
 }
 

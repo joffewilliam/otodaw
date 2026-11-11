@@ -2431,6 +2431,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         "take" => return clip_take(s, &a[1..]),
         _ => {}
     }
+    let env = s.env.clone();
     let song = s.need_mut()?;
     if a[0] == "remove" {
         // clip=<index,...> picks clips from the clip list; the other words stay in place
@@ -2595,6 +2596,12 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let mut c = Clip::new(&track, bars, &sample);
     apply_clip(&mut c, &kw);
+    // no octave= on an instrument that comes with the editor: the octave inside its range
+    if let (true, false, Some(p)) = (c.notes.is_some(), kw.contains_key("octave"), song.instrument(&track)) {
+        if let Some(o) = crate::named::default_octave(&env.settings, &p.id, song.clip_key(&c)) {
+            c.octave = o;
+        }
+    }
     let idx = song.add_clip(c)?;
     let line = format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]));
     let outside = outside_key_line(song, idx);

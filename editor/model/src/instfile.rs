@@ -6,6 +6,7 @@
 //! In a song an instrument file is a built-in instrument with the id `builtin:inst:<id>`
 //! (`builtin.rs`).
 
+use crate::seams::SoundFacts;
 use crate::settings::Settings;
 use crate::song::toml_err;
 use std::collections::BTreeMap;
@@ -23,7 +24,11 @@ pub const MAX_ZONES_PER_NOTE: usize = 32;
 /// Names a command already gives another meaning.
 const TAKEN: [&str; 6] = ["synth", "drums", "sampler", "none", "samples", "plugin"];
 
-const TOP_KEYS: [&str; 14] = ["id", "name", "family", "kind", "programs", "words", "range", "licence", "credit", "gain_db", "loop_crossfade_ms", "envelope", "zones", "key_names"];
+const TOP_KEYS: [&str; 15] = ["id", "name", "family", "kind", "programs", "words", "range", "licence", "credit", "gain_db", "loop_crossfade_ms", "envelope", "zones", "key_names", "sound"];
+const SOUND_KEYS: [&str; 11] = ["tone", "attack_ms", "sustains", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents"];
+/// The words `[sound] tone` and `pitch` take.
+pub const TONES: [&str; 3] = ["dark", "warm", "bright"];
+const PITCHES: [&str; 4] = ["follows", "fixed", "many", "none"];
 const ENV_KEYS: [&str; 4] = ["attack_ms", "decay_ms", "sustain", "release_ms"];
 const ZONE_KEYS: [&str; 10] = ["file", "root", "keys", "vel", "rr", "tune", "gain_db", "loop", "one_shot", "choke"];
 
@@ -103,6 +108,8 @@ pub struct Def {
     pub zones: Vec<ZoneDef>,
     /// A kit's name for each key.
     pub key_names: BTreeMap<u8, String>,
+    /// What it sounds like, measured when it was built (`[sound]`). None: the app measures it.
+    pub sound: Option<SoundFacts>,
     /// The instrument's folder.
     pub dir: PathBuf,
     /// Changes when the definition's text changes.
@@ -349,6 +356,11 @@ pub fn parse(text: &str, dir: &Path) -> Result<Def, String> {
         }
         Some(_) => return Err("key_names: a table ([key_names]) of key = \"name\"".into()),
     }
+    let sound = match t.get("sound") {
+        None => None,
+        Some(toml::Value::Table(v)) => Some(sound_of(v)?),
+        Some(_) => return Err("sound: a table ([sound])".into()),
+    };
     Ok(Def {
         id,
         name,
@@ -364,8 +376,61 @@ pub fn parse(text: &str, dir: &Path) -> Result<Def, String> {
         envelope,
         zones,
         key_names,
+        sound,
         dir: dir.to_path_buf(),
         stamp: stamp_of(text),
+    })
+}
+
+/// The `[sound]` table: what a test note measured (docs/instrument_files.md, "What it sounds
+/// like").
+fn sound_of(v: &toml::Table) -> Result<SoundFacts, String> {
+    unknown(v, &SOUND_KEYS, "sound")?;
+    let number = |k: &str, need: bool, lo: f64, hi: f64| -> Result<f64, String> {
+        match v.get(k) {
+            None if !need => Ok(0.0),
+            Some(x) => num(x).filter(|x| *x >= lo && *x <= hi).ok_or_else(|| format!("sound {k}: a number from {lo} to {hi}")),
+            None => Err(format!("sound {k}: a number from {lo} to {hi} is needed")),
+        }
+    };
+    let whole = |k: &str, need: bool, lo: f64, hi: f64| -> Result<i64, String> {
+        let x = number(k, need, lo, hi)?;
+        if x.fract() != 0.0 {
+            return Err(format!("sound {k}: a whole number"));
+        }
+        Ok(x as i64)
+    };
+    let word = |k: &str, need: bool, of: &[&str]| -> Result<String, String> {
+        match v.get(k) {
+            None if !need => Ok(String::new()),
+            Some(toml::Value::String(s)) if of.contains(&s.as_str()) => Ok(s.clone()),
+            _ => Err(format!("sound {k}: one of {}", of.join(", "))),
+        }
+    };
+    let sustains = match v.get("sustains") {
+        Some(toml::Value::Boolean(b)) => *b,
+        _ => return Err("sound sustains: true or false is needed".into()),
+    };
+    let (low, high) = (whole("low", true, 0.0, 127.0)?, whole("high", true, 0.0, 127.0)?);
+    if low > high {
+        return Err("sound low: not above high".into());
+    }
+    Ok(SoundFacts {
+        sounds: true,
+        low,
+        high,
+        attack_ms: whole("attack_ms", true, 0.0, 60000.0)?,
+        sustains,
+        tone: word("tone", true, &TONES)?,
+        load_ms: 0,
+        fingerprint: String::new(),
+        mean_hz: number("mean_hz", false, 0.0, 24000.0)?,
+        decay_ms: whole("decay_ms", false, 0.0, 600000.0)?,
+        noise: number("noise", false, 0.0, 1.0)?,
+        pitch: word("pitch", false, &PITCHES)?,
+        off_semis: whole("off_semis", false, -127.0, 127.0)?,
+        off_cents: number("off_cents", false, -50.0, 50.0)?,
+        not_loaded: false,
     })
 }
 
@@ -627,6 +692,69 @@ rr = 2
         bad(&|t| t.replace("name = \"Grand piano\"", "name = \"Synth\""), "name 'Synth'");
         bad(&|t| format!("{t}\n[key_names]\n36 = \"Kick\"\n"), "only a kit names its keys");
         assert!(parse(PIANO, Path::new("x/Grand Piano")).unwrap_err().contains("id 'Grand Piano'"));
+    }
+
+    #[test]
+    fn the_measured_sound_is_read_from_the_definition() {
+        assert_eq!(parse(PIANO, Path::new("x/grand_piano")).unwrap().sound, None);
+        let with = |sound: &str| parse(&PIANO.replace("
+[envelope]", &format!("
+[sound]
+{sound}
+
+[envelope]")), Path::new("x/grand_piano"));
+        let f = with("tone = \"warm\"
+attack_ms = 12
+sustains = false
+decay_ms = 900
+mean_hz = 812.5
+noise = 0.02
+low = 21
+high = 40
+pitch = \"follows\"
+off_cents = -3.5").unwrap().sound.unwrap();
+        assert_eq!(f, SoundFacts { sounds: true, low: 21, high: 40, attack_ms: 12, sustains: false, tone: "warm".into(), mean_hz: 812.5, decay_ms: 900, noise: 0.02, pitch: "follows".into(), off_cents: -3.5, ..Default::default() });
+        // the needed keys alone
+        let f = with("tone = \"dark\"
+attack_ms = 1
+sustains = true
+low = 30
+high = 31").unwrap().sound.unwrap();
+        assert_eq!((f.tone.as_str(), f.attack_ms, f.sustains, f.low, f.high, f.pitch.as_str()), ("dark", 1, true, 30, 31, ""));
+        for (sound, want) in [
+            ("tone = \"loud\"
+attack_ms = 1
+sustains = true
+low = 30
+high = 31", "sound tone: one of dark, warm, bright"),
+            ("tone = \"dark\"
+sustains = true
+low = 30
+high = 31", "sound attack_ms: a number from 0 to 60000 is needed"),
+            ("tone = \"dark\"
+attack_ms = 1
+low = 30
+high = 31", "sound sustains: true or false is needed"),
+            ("tone = \"dark\"
+attack_ms = 1
+sustains = true
+low = 40
+high = 31", "sound low: not above high"),
+            ("tone = \"dark\"
+attack_ms = 1.5
+sustains = true
+low = 30
+high = 31", "sound attack_ms: a whole number"),
+            ("tone = \"dark\"
+attack_ms = 1
+sustains = true
+low = 30
+high = 31
+loud = 1", "sound: unknown key 'loud'"),
+        ] {
+            let e = with(sound).unwrap_err();
+            assert!(e.contains(want), "{e}");
+        }
     }
 
     #[test]

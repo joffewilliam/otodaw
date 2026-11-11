@@ -1,7 +1,8 @@
 //! Instruments that load by name (docs/instrument_files.md, docs/model.md "Instruments by name"):
 //! `track set <t> instrument="Grand piano"`, a start of the name, what an unknown or unclear name
 //! says, the values, automation, the song file, a song whose instrument isn't installed, the rows
-//! of `instruments`, and what `sample` and `plugin:` say about an instrument.
+//! of `instruments` (the order, a kit's keys, the measured sound), the octave new notes get, and
+//! what `sample` and `plugin:` say about an instrument.
 //!
 //! The instrument folders hold definitions only: nothing here reads audio.
 //!
@@ -29,7 +30,15 @@ fn pitched(name: &str, family: &str, words: &str, lo: u8, hi: u8) -> String {
     )
 }
 
-const KIT: &str = "name = \"Rock kit\"\nfamily = \"drums\"\nkind = \"kit\"\nlicence = \"CC0-1.0\"\n\n[key_names]\n36 = \"Kick\"\n42 = \"Closed hi-hat\"\n46 = \"Open hi-hat\"\n\n[[zones]]\nfile = \"kick.wav\"\nroot = 36\n\n[[zones]]\nfile = \"hat_closed.wav\"\nroot = 42\nchoke = 1\n\n[[zones]]\nfile = \"hat_open.wav\"\nroot = 46\nchoke = 1\n";
+const KIT: &str = "name = \"Rock kit\"\nfamily = \"drums\"\nkind = \"kit\"\nlicence = \"CC0-1.0\"\n\n[sound]\ntone = \"dark\"\nattack_ms = 2\nsustains = false\ndecay_ms = 300\nlow = 36\nhigh = 63\n\n[key_names]\n36 = \"Kick\"\n42 = \"Closed hi-hat\"\n46 = \"Open hi-hat\"\n56 = \"Cowbell\"\n62 = \"Mute high conga\"\n63 = \"Open high conga\"\n\n[[zones]]\nfile = \"kick.wav\"\nroot = 36\n\n[[zones]]\nfile = \"hat_closed.wav\"\nroot = 42\nchoke = 1\n\n[[zones]]\nfile = \"hat_open.wav\"\nroot = 46\nchoke = 1\n\n[[zones]]\nfile = \"cowbell.wav\"\nroot = 56\n\n[[zones]]\nfile = \"conga_mute.wav\"\nroot = 62\n\n[[zones]]\nfile = \"conga_open.wav\"\nroot = 63\n";
+
+/// The keys of `KIT` as lists show them.
+const KIT_KEYS: &str = "keys C2 Kick, F#2 Closed hi-hat, A#2 Open hi-hat, G#3 Cowbell, D4 Mute high conga, D#4 Open high conga";
+
+/// `text` with a `[sound]` table: what a build measured.
+fn with_sound(text: &str, sound: &str) -> String {
+    text.replace("\n[envelope]", &format!("\n[sound]\n{sound}\n\n[envelope]"))
+}
 
 /// One folder of instruments for every test of this file, written once.
 fn instruments() -> &'static PathBuf {
@@ -42,9 +51,13 @@ fn instruments() -> &'static PathBuf {
             std::fs::write(dir.join(id).join("instrument.toml"), text).unwrap();
         };
         put("grand_piano", &pitched("Grand piano", "piano", "\"acoustic\", \"concert\"", 21, 108));
-        put("grand_organ", &pitched("Grand organ", "organ", "\"church\"", 36, 96));
+        put("grand_organ", &pitched("Grand organ", "organ", "\"church\", \"keys\"", 36, 96));
         put("electric_piano", &pitched("Electric piano", "piano", "\"rhodes\"", 28, 103));
-        put("trombone", &pitched("Trombone", "brass", "", 40, 72));
+        // the real trombone's range, with the sound a build measured
+        put("trombone", &with_sound(&pitched("Trombone", "brass", "", 34, 65), "tone = \"warm\"\nattack_ms = 40\nsustains = true\nmean_hz = 900.0\nlow = 34\nhigh = 65\npitch = \"follows\""));
+        put("brass_section", &pitched("Brass section", "brass", "\"ensemble\", \"trombone\", \"trumpet\"", 34, 84));
+        // an upright bass: `upright` goes with a piano too, and it is no piano
+        put("double_bass_plucked", &with_sound(&pitched("Double bass plucked", "strings", "\"contrabass\", \"upright\", \"pizzicato\"", 28, 60), "tone = \"dark\"\nattack_ms = 6\nsustains = false\ndecay_ms = 600\nlow = 28\nhigh = 60"));
         put("rock_kit", KIT);
         // a definition that doesn't pass its checks: left out, and the search says why
         put("no_zones", "name = \"No zones\"\nfamily = \"piano\"\nkind = \"pitched\"\nlicence = \"CC0-1.0\"\n");
@@ -218,7 +231,7 @@ fn its_values_are_set_by_name_kept_in_the_file_and_automated() {
 fn a_kit_lists_its_keys_by_name() {
     let mut e = T::new("kit");
     let out = e.run("track set beat instrument=\"rock kit\"");
-    assert!(out.iter().any(|l| l.contains("plugin rock_kit_beat: Rock kit (built-in), keys C2 Kick, F#2 Closed hi-hat, A#2 Open hi-hat")), "{out:?}");
+    assert!(out.iter().any(|l| l.contains(&format!("plugin rock_kit_beat: Rock kit (built-in), {KIT_KEYS}"))), "{out:?}");
     // a kit's hits follow velocity a little less than a held note: 0.8 is its own value
     e.run("fx beat set instrument velocity=0.8");
     assert!(e.inst("beat").params.is_empty());
@@ -264,17 +277,150 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
         let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
         out[a + 1..b].to_vec()
     };
-    assert_eq!(named(&mut e, "brass"), ["  track set <track> instrument=\"Trombone\""]);
+    assert_eq!(named(&mut e, "brass"), ["  track set <track> instrument=\"Brass section\"", "  track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)"]);
     assert_eq!(named(&mut e, "concert"), ["  track set <track> instrument=\"Grand piano\""]);
     assert_eq!(named(&mut e, "church organ"), ["  track set <track> instrument=\"Grand organ\""]);
-    assert_eq!(named(&mut e, "keys")[0], "  track set <track> instrument=\"Electric piano\"", "a related word finds the pianos");
+    // the organ's search words say keys; a related word finds the pianos after it
+    assert_eq!(named(&mut e, "keys"), ["  track set <track> instrument=\"Grand organ\"", "  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\""]);
     // a kit says its keys
-    assert_eq!(named(&mut e, "drum kit"), ["  Rock kit, keys C2 Kick, F#2 Closed hi-hat, A#2 Open hi-hat: track set <track> instrument=\"Rock kit\""]);
+    assert_eq!(named(&mut e, "drum kit"), [format!("  Rock kit, {KIT_KEYS}: track set <track> instrument=\"Rock kit\" (dark, fades out in 300 ms, attack 2 ms, plays C2-D#4)")]);
     assert_eq!(named(&mut e, "zither"), ["  none"]);
     // the folder whose definition is wrong is in no list, and the search says what is wrong with it
     let last = out.last().unwrap();
     assert!(last.starts_with("Instrument not loaded: ") && last.contains("no_zones") && last.ends_with("zones: at least one [[zones]] table is needed"), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("No zones")), "{out:?}");
+}
+
+/// The rows of the Instruments section of `instruments <words>`.
+fn named_rows(e: &mut T, words: &str) -> Vec<String> {
+    let out = e.run(&format!("instruments {words}"));
+    let a = out.iter().position(|l| l.starts_with("Instruments")).unwrap_or_else(|| panic!("no Instruments in {out:?}"));
+    let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
+    out[a + 1..b].iter().map(|l| l.trim().to_string()).collect()
+}
+
+#[test]
+fn a_kit_is_found_by_the_name_of_a_key_and_the_row_says_which_key() {
+    let mut e = T::new("kit_keys");
+    assert_eq!(named_rows(&mut e, "cowbell"), ["track set <track> instrument=\"Rock kit\"   (Cowbell is key G#3)"]);
+    // a plural, a word of a longer name, a word that names a kind of instrument, two words
+    let congas = "track set <track> instrument=\"Rock kit\"   (Mute high conga is key D4, Open high conga is key D#4)";
+    assert_eq!(named_rows(&mut e, "congas"), [congas]);
+    assert_eq!(named_rows(&mut e, "conga"), [congas]);
+    assert_eq!(named_rows(&mut e, "hat"), ["track set <track> instrument=\"Rock kit\"   (Closed hi-hat is key F#2, Open hi-hat is key A#2)"]);
+    assert_eq!(named_rows(&mut e, "kick"), ["track set <track> instrument=\"Rock kit\"   (Kick is key C2)"]);
+    assert_eq!(named_rows(&mut e, "cowbell kick"), ["track set <track> instrument=\"Rock kit\"   (Kick is key C2, Cowbell is key G#3)"]);
+    // the row's command loads the kit
+    e.run("track set beat instrument=\"Rock kit\"");
+    assert_eq!(e.inst("beat").id, "builtin:inst:rock_kit");
+    // a word no key has, and a pitched instrument's row, say nothing about keys
+    assert_eq!(named_rows(&mut e, "tambourine"), ["none"]);
+    assert!(!named_rows(&mut e, "trombone")[0].contains("is key"));
+    let out = e.run("instruments cowbell");
+    assert!(!out.iter().any(|l| l.starts_with("No name and no measurement matched")), "{out:?}");
+}
+
+#[test]
+fn the_instrument_asked_for_comes_first_then_related_ones_and_no_other() {
+    let mut e = T::new("order");
+    // the pianos, then the organ (its search words say keys); the upright bass is no piano
+    assert_eq!(named_rows(&mut e, "piano"), ["track set <track> instrument=\"Grand piano\"", "track set <track> instrument=\"Electric piano\"", "track set <track> instrument=\"Grand organ\""]);
+    // the name before a search word, and the rest of the family after both
+    let rows = named_rows(&mut e, "trombone");
+    assert_eq!(rows, ["track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)", "track set <track> instrument=\"Brass section\""]);
+    // the upright bass is still found by its own words
+    let bass = "track set <track> instrument=\"Double bass plucked\" (dark, fades out in 600 ms, attack 6 ms, plays E1-C4)";
+    assert_eq!(named_rows(&mut e, "upright bass"), [bass]);
+    assert_eq!(named_rows(&mut e, "contrabass"), [bass]);
+    // `upright` alone asks for the bass first, then for what goes with the word: the pianos
+    assert_eq!(named_rows(&mut e, "upright")[0], bass);
+    // a describing word orders by the measured sound in the file
+    assert_eq!(named_rows(&mut e, "dark strings"), [bass]);
+}
+
+#[test]
+fn a_row_shows_the_sound_its_file_says_with_the_notes_as_names() {
+    let mut e = T::new("sound");
+    // nothing here can test a sound (`Backends::none`, no plugin host): the description is the file's
+    assert_eq!(named_rows(&mut e, "brass")[1], "track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)");
+    // an instrument whose file has no [sound] is listed without one
+    assert_eq!(named_rows(&mut e, "concert"), ["track set <track> instrument=\"Grand piano\""]);
+    // a file whose [sound] is wrong is not loaded, and the search says what is wrong
+    let dir = instruments().parent().unwrap().join(format!("daw_rs_named_{}_bad_sound", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tin_whistle")).unwrap();
+    std::fs::write(dir.join("tin_whistle").join("instrument.toml"), with_sound(&pitched("Tin whistle", "woodwind", "", 60, 84), "tone = \"shrill\"\nattack_ms = 5\nsustains = true\nlow = 60\nhigh = 84")).unwrap();
+    let e = music_model::instfile::Library::scan(&[dir.clone()]);
+    assert!(e.defs.is_empty() && e.errors.len() == 1 && e.errors[0].ends_with("sound tone: one of dark, warm, bright"), "{:?}", e.errors);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn notes_written_without_an_octave_land_inside_the_instruments_range() {
+    let mut e = T::new("octave");
+    e.run("song key=\"C major\"");
+    e.run("track add bone");
+    e.run("track set bone instrument=Trombone");
+    // the trombone plays A#1-F4: C1 and G1 (octave 1) are outside it, C3 and G3 in the middle
+    let out = e.run("clip bone 3-4 notes \"1 5\"");
+    assert!(out[0].contains("octave 3"), "{out:?}");
+    let octaves = |e: &T, track: &str| -> Vec<i64> { Song::load(&e.path).unwrap().clips.iter().filter(|c| c.track == track).map(|c| c.octave).collect() };
+    assert_eq!(octaves(&e, "bone"), [3]);
+    // every clip of the track gets the same octave, so the marks in the text move from one place
+    e.run("clip bone 5-6 notes \"1, 5, | 1 .\"");
+    e.run("clip bone 7-8 notes \"5' 1'' | 3''\"");
+    assert_eq!(octaves(&e, "bone"), [3, 3, 3]);
+    // an octave that is given is kept, inside the range or not
+    e.run("clip bone 1 notes \"1 5\" octave=1");
+    e.run("clip bone 2 notes \"1 5\" octave=4");
+    assert_eq!(octaves(&e, "bone"), [3, 3, 3, 1, 4]);
+    // a clip in another key: the octave for that key (G2 to F#3 is the middle of A#1-F4)
+    e.run("clip remove bone 7-8");
+    e.run("clip bone 7-8 notes \"1 5\" key=\"G major\"");
+    assert_eq!(octaves(&e, "bone"), [3, 3, 1, 4, 2]);
+    // the grand piano (A0-C8): the octave around middle C
+    e.run("track add grand");
+    e.run("track set grand instrument=\"Grand piano\"");
+    e.run("clip grand 3-4 notes \"1 3 5 -\"");
+    assert_eq!(octaves(&e, "grand"), [4]);
+    // a pattern's new notes get it too; notes that are there keep theirs
+    e.run("pattern new riff bars=1");
+    e.run("pattern notes riff bone \"1 . 5 .\"");
+    e.run("pattern notes riff grand \"1 . 5 .\" octave=2");
+    let song = Song::load(&e.path).unwrap();
+    assert_eq!(song.patterns[0].notes.iter().map(|n| (n.track.as_str(), n.octave)).collect::<Vec<_>>(), [("bone", 3), ("grand", 2)]);
+    e.run("pattern notes riff bone \"1 . 3 .\"");
+    e.run("pattern notes riff grand \"1 . 3 .\"");
+    let song = Song::load(&e.path).unwrap();
+    assert_eq!(song.patterns[0].notes.iter().map(|n| n.octave).collect::<Vec<_>>(), [3, 2]);
+}
+
+#[test]
+fn the_synth_the_drums_the_sampler_and_a_kit_keep_octave_1() {
+    let mut e = T::new("octave_others");
+    e.run("song key=\"C major\"");
+    for (track, instrument) in [("a", "synth"), ("b", "drums"), ("c", "sampler sample=kick"), ("d", "\"Rock kit\"")] {
+        e.run(&format!("track add {track}"));
+        e.run(&format!("track set {track} instrument={instrument}"));
+        let out = e.run(&format!("clip {track} 3-4 notes \"1 5\""));
+        assert!(!out[0].contains("octave"), "{track}: {out:?}");
+    }
+    let song = Song::load(&e.path).unwrap();
+    assert_eq!(song.clips.len(), 5);
+    assert!(song.clips.iter().all(|c| c.octave == 1));
+}
+
+#[test]
+fn an_unknown_instrument_shows_the_usage_of_track_set() {
+    let mut e = T::new("usage");
+    let err = e.fails("track set keys instrument=zither", "no instrument 'zither'");
+    let usage = err.lines().find(|l| l.trim_start().starts_with("usage:")).unwrap_or_else(|| panic!("no usage in {err}"));
+    assert!(usage.contains("usage: track set <name>") && usage.contains("instrument=\"<instrument name>\""), "{usage}");
+    // the other forms show their own line, and a form that isn't one shows the first
+    let err = e.fails("track rename keys", "");
+    assert!(err.contains("usage: track rename <old> <new>"), "{err}");
+    let err = e.fails("track add", "");
+    assert!(err.contains("usage: track add <name>"), "{err}");
 }
 
 #[test]

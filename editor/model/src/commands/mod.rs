@@ -922,8 +922,11 @@ impl Session {
             let hint = if close.is_empty() { String::new() } else { format!("; did you mean {}?", close.join(" or ")) };
             return Err(format!("unknown command '{}'{} (help lists the commands)", toks[0], hint));
         };
+        // the usage line of the form that was typed (`track set ...`), else the command's first
+        let typed = toks.get(1).map(|sub| format!("{} {} ", cmd.name, py::lower(sub)));
+        let line = typed.and_then(|t| cmd.usage.iter().find(|u| u.starts_with(&t) || **u == t.trim_end())).unwrap_or(&cmd.usage[0]);
         let usage = |m: &str, full: bool| -> String {
-            format!("{m}\n  usage: {}{}", cmd.usage[0], if !full || cmd.usage.len() == 1 { String::new() } else { format!("  (help {})", cmd.name) })
+            format!("{m}\n  usage: {line}{}", if !full || cmd.usage.len() == 1 { String::new() } else { format!("  (help {})", cmd.name) })
         };
         let before_text = self.text.clone();
         let old = self.song.clone();

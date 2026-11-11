@@ -135,6 +135,7 @@ fn pick(song: &Song, x: &Args) -> CR<usize> {
 }
 
 pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let env = s.env.clone();
     let song = s.need_mut()?;
     let word = a.first().map(|w| w.as_str()).unwrap_or("list");
     let x = split_args(&a[a.len().min(1)..], &["clips", "remove", "loop", "mute"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample", "octave", "start", "beats", "left", "name", "loop", "clip"]))?;
@@ -341,13 +342,15 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     (None, Some(k)) => p.notes[k].sample.clone(),
                     (None, None) => return bad(format!("notes on a track with no instrument need sample=<sample> (song samples: {})", song.samples.keys().cloned().collect::<Vec<_>>().join(", "))),
                 };
-                let octave = match x.kv.get("octave") {
-                    Some(v) => v.parse::<i64>().map_err(|_| CmdError::Bad(format!("octave= is a whole number, got '{v}'")))?,
-                    None => at.map(|k| p.notes[k].octave).unwrap_or(1),
-                };
                 let notes = match text {
                     Some(t) => t,
                     None => at.map(|k| p.notes[k].notes.clone()).unwrap_or_else(|| pat::empty_notes(p)),
+                };
+                let octave = match (x.kv.get("octave"), at) {
+                    (Some(v), _) => v.parse::<i64>().map_err(|_| CmdError::Bad(format!("octave= is a whole number, got '{v}'")))?,
+                    (None, Some(k)) => p.notes[k].octave,
+                    // new notes on an instrument that comes with the editor: the octave inside its range
+                    (None, None) => song.instrument(&track).and_then(|i| crate::named::default_octave(&env.settings, &i.id, &song.info.key)).unwrap_or(1),
                 };
                 let part = PatternNotes { track: track.clone(), sample, notes, octave };
                 match at {
