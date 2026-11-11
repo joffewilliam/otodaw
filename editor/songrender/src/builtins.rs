@@ -114,3 +114,37 @@ pub fn device_for(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, s
     }
     Ok(Made { device: d, zones, notes })
 }
+
+// ------------------------------------------------- what a built-in instrument sounds like
+
+/// How `sound` treats a kept measurement.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kept {
+    /// Use it; measure only when there is none.
+    Use,
+    /// Only read it: measure nothing.
+    Only,
+    /// Measure again and keep the new result.
+    Redo,
+}
+
+/// The measured sound of the built-in instrument with plugin id `id` (test notes played on it in
+/// this process; the result is kept). None when `id` is not an instrument that loads by name:
+/// the caller asks the plugin host. Some(Ok(None)): nothing is kept (`Kept::Only`).
+pub fn sound(id: &str, kept: Kept) -> Option<Result<Option<music_model::seams::SoundFacts>, String>> {
+    builtin::file_id(id)?;
+    let lib = music_model::instfile::library();
+    let Some(def) = lib.of_plugin(id) else {
+        return Some(Err(format!("instrument '{id}' is not installed")));
+    };
+    Some(match kept {
+        Kept::Use => crate::instfile::sound(def).map(Some),
+        Kept::Only => Ok(crate::instfile::kept_sound(def)),
+        Kept::Redo => crate::instfile::sound_again(def).map(Some),
+    })
+}
+
+/// Drop the kept measurement of built-in instrument `id`. None when `id` is not one.
+pub fn forget_sound(id: &str) -> Option<usize> {
+    Some(crate::instfile::forget_sound(builtin::file_id(id)?) as usize)
+}

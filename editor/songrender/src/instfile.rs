@@ -443,15 +443,21 @@ pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
         }
         Kind::Pitched => (def.range.0..=def.range.1).collect(),
     };
-    let mid = keys.get(keys.len() / 2).copied();
-    let opt = sound_test::Options { keys, held_key: mid.filter(|_| def.kind == Kind::Pitched), limit: std::time::Duration::ZERO, pause: std::time::Duration::ZERO };
+    // the note that is described: the middle of a pitched instrument, a kit's lowest key
+    let held_key = match def.kind {
+        Kind::Pitched => keys.get(keys.len() / 2).copied(),
+        Kind::Kit => keys.first().copied(),
+    };
+    // a hit that plays to its end whatever the note's length does not sustain, however short it is
+    let one_shots = def.zones.iter().all(|z| z.one_shot);
+    let opt = sound_test::Options { keys, held_key, limit: std::time::Duration::ZERO, pause: std::time::Duration::ZERO };
     Ok(match sound_test::run(&mut player, &opt)? {
         Outcome::Sound(m) => SoundFacts {
             sounds: true,
             low: m.low as i64,
             high: m.high as i64,
             attack_ms: m.held.attack_ms,
-            sustains: m.held.sustains,
+            sustains: m.held.sustains && !one_shots,
             tone: m.held.tone,
             load_ms: 0,
             fingerprint: m.held.fingerprint,
@@ -467,11 +473,26 @@ pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
     })
 }
 
+/// Drop the kept measurement of instrument `id`. Whether there was one.
+pub fn forget_sound(id: &str) -> bool {
+    let _one_writer = SOUNDS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = read_sounds();
+    if all.remove(id).is_none() {
+        return false;
+    }
+    std::fs::write(sounds_file(), serde_json::to_string_pretty(&serde_json::Value::Object(all)).unwrap_or_default()).is_ok()
+}
+
 /// What `def` sounds like: the kept measurement, or a new one that is then kept.
 pub fn sound(def: &Arc<Def>) -> Result<SoundFacts, String> {
     if let Some(f) = kept_sound(def) {
         return Ok(f);
     }
+    sound_again(def)
+}
+
+/// Measure `def` now, whatever is kept, and keep the new result.
+pub fn sound_again(def: &Arc<Def>) -> Result<SoundFacts, String> {
     let f = measure(def)?;
     let _one_writer = SOUNDS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read_sounds();
