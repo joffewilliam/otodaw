@@ -202,6 +202,22 @@ fn a_bend_makes_no_jump_in_the_sound() {
 }
 
 #[test]
+fn nothing_sounds_before_the_first_note() {
+    for name in pk::NAMES {
+        // the kit has no drum on middle C
+        let key = if name == "drum kit" { 36 } else { 60 };
+        let mut d = pk::make(name).unwrap();
+        let x = mono(d.as_mut(), &[(0.2, Act::On(key, 0.8))], 0.3);
+        assert_eq!(peak(&x[..at(0.2) - 1]), 0.0, "{name} sounds before its first note");
+        assert!(peak(&x[at(0.2)..]) > 1e-3, "{name} is silent");
+        // and after a reset
+        d.reset();
+        let x = mono(d.as_mut(), &[(0.2, Act::On(key, 0.8))], 0.3);
+        assert_eq!(peak(&x[..at(0.2) - 1]), 0.0, "{name} sounds after a reset");
+    }
+}
+
+#[test]
 fn no_bad_numbers_and_no_runaway() {
     for name in pk::NAMES {
         let mut d = pk::make(name).unwrap();

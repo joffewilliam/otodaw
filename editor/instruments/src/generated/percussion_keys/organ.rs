@@ -73,12 +73,18 @@ fn lag(key: u8, bar: usize) -> u32 {
     ((key as u32 + 1).wrapping_mul(2_654_435_761).rotate_left(bar as u32 * 3) >> 28) % 5
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Key {
     down: bool,
     /// Control steps since the key last moved.
     age: u16,
     id: u32,
+}
+
+impl Key {
+    /// A key that has been up for a long time: none of its contacts is still opening. (A key
+    /// that only just came up sounds its release for a moment.)
+    const UP: Key = Key { down: false, age: u16::MAX, id: 0 };
 }
 
 /// The turning speaker: a horn above 800 Hz and a drum below, each heard from two sides.
@@ -245,7 +251,7 @@ impl Organ {
         Organ {
             sr: 48000.0,
             frame: 0,
-            keys: [Key::default(); 128],
+            keys: [Key::UP; 128],
             down: 0,
             re: [1.0; WHEELS],
             im: [0.0; WHEELS],
@@ -335,7 +341,7 @@ impl Model for Organ {
 
     fn reset(&mut self) {
         self.frame = 0;
-        self.keys = [Key::default(); 128];
+        self.keys = [Key::UP; 128];
         self.down = 0;
         self.on = [false; WHEELS];
         self.gain = [0.0; WHEELS];
