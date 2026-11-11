@@ -8,7 +8,9 @@
 //!
 //! An off step plays at `level` (-80 dB is silence). The gain moves to its target in a straight
 //! line: from off to on over `attack`, from on to off over `release` (the time for the whole
-//! 0 to 1 move), so the steps never click. The pattern is set with `set_pattern`, or `pattern=` in
+//! 0 to 1 move), so the steps never click. The shortest move is 0.5 ms: `attack` and `release`
+//! under that (the range goes down to 0.1 ms, for songs saved with it) act as 0.5 ms, since a
+//! full-scale gain step in less clicks on a low tone. The pattern is set with `set_pattern`, or `pattern=` in
 //! the effect text; it is not a number, so it is not automated.
 
 use crate::common::{Bank, Core, Fx, PDef};
@@ -21,6 +23,8 @@ pub const ATTACK: usize = 2;
 pub const RELEASE: usize = 3;
 
 pub const MAX_STEPS: usize = 32;
+/// The shortest gain move from off to on or back, ms.
+pub const MIN_RAMP_MS: f32 = 0.5;
 /// The pattern a new step gate has.
 pub const DEFAULT_PATTERN: &str = "x-x-x-x-";
 
@@ -111,7 +115,7 @@ impl Core for StepGateCore {
             }
             // a straight line: the whole 0..1 move takes `attack` (up) or `release` (down)
             let ms = if want > self.g { bank.get(ATTACK) } else { bank.get(RELEASE) };
-            let step_g = (1000.0 / (ms.max(0.1) as f64 * self.sr)) as f32;
+            let step_g = (1000.0 / (ms.max(MIN_RAMP_MS) as f64 * self.sr)) as f32;
             let d = want - self.g;
             self.g = if d.abs() <= step_g { want } else { self.g + step_g * d.signum() };
             ol[i] = il[i] * self.g;
