@@ -19,6 +19,7 @@ pub mod stem_balance;
 pub mod pool;
 pub mod render;
 pub mod rt;
+pub mod smooth;
 pub mod stretch;
 pub mod time;
 
