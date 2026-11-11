@@ -258,14 +258,14 @@ fn automation_is_sample_accurate() {
     let r = engine::render(s, &RenderOptions::frames(0, 5000)).unwrap();
     assert_eq!(r.audio[0][1233], 0.5);
     assert!((r.audio[0][1234] - 0.25).abs() < 1e-5);
-    assert!((r.audio[0][3000] - 0.25).abs() < 1e-5);
-    // a jump in a pan lane is spread over 72 frames (1.5 ms), so the gain makes no click: at the
-    // jump's frame the old value still holds, 72 frames on the new one does
-    assert!((r.audio[0][3001] - 0.25).abs() < 1e-5);
-    let steps = r.audio[0][3000..3080].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
-    assert!(steps < 0.25 * 0.025, "largest step across the pan jump {steps}");
-    assert_eq!(r.audio[0][3001 + 72], 0.0, "panned hard right");
-    assert!((r.audio[1][3001 + 72] - 0.25).abs() < 1e-5);
+    // a jump in a pan lane is spread over the 96 frames (2 ms) before it, so the gain makes no
+    // click and the new value holds from the jump's frame
+    assert!((r.audio[0][3001 - 96] - 0.25).abs() < 1e-5);
+    assert!(r.audio[0][3001 - 95] < 0.25);
+    let steps = r.audio[0][2900..3010].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    assert!(steps < 0.25 * 0.02, "largest step across the pan jump {steps}");
+    assert_eq!(r.audio[0][3001], 0.0, "panned hard right");
+    assert!((r.audio[1][3001] - 0.25).abs() < 1e-5);
 }
 
 #[test]

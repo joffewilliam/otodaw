@@ -409,7 +409,7 @@ pub(crate) struct LaneRt {
     pub curve: Curve,
     /// Latency before the point the lane acts on, inside the node (its timeline lags by it).
     pub lat: u32,
-    /// Frames a jump in the curve is spread over (`Curve::fill_slewed`): about 1.5 ms for the
+    /// Frames a jump in the curve is spread over (`Curve::fill_slewed`), before the jump: 2 ms for the
     /// lanes that set a gain (volume, pan, send, polarity, stereo separation), 0 for a device
     /// parameter (the device smooths what it needs to).
     pub slew: u32,
@@ -420,7 +420,7 @@ pub(crate) struct LaneRt {
 }
 
 /// How long a jump in a gain lane takes, in seconds.
-pub const LANE_SLEW_S: f64 = 0.0015;
+pub const LANE_SLEW_S: f64 = 0.002;
 
 /// Linear ramp of a value (mute, polarity, stereo width: values that switch); `len` frames.
 /// A fader, a pan and a send level glide (`smooth::Glide`).

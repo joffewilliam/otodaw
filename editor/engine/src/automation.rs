@@ -149,11 +149,11 @@ impl Curve {
     }
 
     /// `fill`, with every jump in the curve (the end of a `Hold` segment, two points at one
-    /// frame) spread over the `slew` frames that follow it, along half a cosine: the value is
-    /// still the old one at the jump's frame and reaches the curve `slew` frames later. A gain
-    /// that follows the lane then makes no click. Frames further than `slew` from a jump are
-    /// `fill`'s, bit for bit, and a frame's value doesn't depend on where the block starts.
-    /// No allocation.
+    /// frame) spread over the `slew` frames before it, along half a cosine: the value leaves the
+    /// old one `slew` frames early and is the new one at the jump's frame, so a note that starts
+    /// on the jump gets the new value from its first frame. A gain that follows the lane then
+    /// makes no click. Frames further than `slew` from a jump are `fill`'s, bit for bit, and a
+    /// frame's value doesn't depend on where the block starts. No allocation.
     pub fn fill_slewed(&self, start: i64, out: &mut [f32], slew: u32) {
         self.fill(start, out);
         let p = &self.points;
@@ -162,11 +162,11 @@ impl Curve {
         }
         let s = slew as i64;
         let end = start + out.len() as i64;
-        // the jumps at frames in (start - s, end)
-        let first = p.partition_point(|q| q.frame <= start - s).max(1);
+        // the jumps at frames in (start, end + s)
+        let first = p.partition_point(|q| q.frame <= start).max(1);
         for i in first..p.len() {
             let f = p[i].frame;
-            if f >= end {
+            if f - s >= end {
                 break;
             }
             if !(p[i - 1].shape == Shape::Hold || p[i - 1].frame == f) {
@@ -176,10 +176,10 @@ impl Curve {
             if d == 0.0 {
                 continue;
             }
-            for j in f.max(start)..(f + s).min(end) {
-                let x = (j - f) as f32 / s as f32;
-                let left = 0.5 + 0.5 * (std::f32::consts::PI * x).cos();
-                out[(j - start) as usize] -= d * left;
+            for j in (f - s).max(start)..f.min(end) {
+                let x = (j - (f - s)) as f32 / s as f32;
+                let gone = 0.5 - 0.5 * (std::f32::consts::PI * x).cos();
+                out[(j - start) as usize] += d * gone;
             }
         }
     }
@@ -235,16 +235,17 @@ mod tests {
         c.fill(-50, &mut plain);
         c.fill_slewed(-50, &mut slewed, 72);
         let at = |f: i64| (f + 50) as usize;
-        // the Hold jump at 100: the old value at the jump, the curve 72 frames on, no step between
-        assert_eq!(slewed[at(99)], 0.0);
-        assert_eq!(slewed[at(100)], 0.0);
-        assert_eq!(slewed[at(172)], plain[at(172)]);
+        // the Hold jump at 100: the old value 72 frames before it, the new one at it, no step
+        // between
+        assert_eq!(slewed[at(28)], 0.0);
+        assert!(slewed[at(29)] < 0.0);
+        assert_eq!(slewed[at(100)], plain[at(100)]);
         let biggest = slewed.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
         assert!(biggest < 0.3, "largest step {biggest}; the jumps are 12, 9, 2 and 1");
         // jumps closer than the slew add up: still no step (checked above), and it settles
-        assert_eq!(slewed[at(430 + 72)], plain[at(430 + 72)]);
+        assert_eq!(slewed[at(430)], plain[at(430)]);
         // away from the jumps: the plain fill, bit for bit
-        for f in (-50..100).chain(172..400).chain(502..750) {
+        for f in (-50..29).chain(100..328).chain(430..750) {
             assert_eq!(slewed[at(f)].to_bits(), plain[at(f)].to_bits(), "frame {f}");
         }
         // any split of the block gives the same numbers

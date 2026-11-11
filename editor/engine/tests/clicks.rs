@@ -2,7 +2,8 @@
 //! `AudioSide`, 256-frame blocks at 48 kHz, as the live player runs):
 //! - a fader, pan, send level or master gain moved 30 or 60 times a second leaves sidebands under
 //!   -70 dBc on a 1 kHz tone; one jump and a mute make no step;
-//! - a jump in a gain lane is spread over 1.5 ms, and a sweep still follows its curve exactly;
+//! - a jump in a gain lane is spread over the 2 ms before it, and a sweep still follows its
+//!   curve exactly;
 //! - play from stopped fades in, and fades a ringing tail out before it resets the devices;
 //! - an effect bypassed, added, removed or replaced while playing crossfades;
 //! - an automation lane added, edited or removed while playing crossfades;
@@ -175,18 +176,26 @@ fn a_fader_jump_and_a_mute_make_no_step_and_come_soon() {
 
 #[test]
 fn a_jump_in_a_volume_lane_is_spread_and_a_sweep_stays_exact() {
-    let hold = Curve::new(vec![Point { frame: 0, value: 0.0, shape: Shape::Hold }, Point { frame: 48100, value: -12.0, shape: Shape::Hold }]).unwrap();
-    let play = |src: &Arc<AudioData>| {
-        let (mut eng, mut audio) = start(song(src, |_, n| n.automation.push(Lane { target: Target::Volume, curve: hold.clone() })));
+    let hold = |at: i64| Curve::new(vec![Point { frame: 0, value: 0.0, shape: Shape::Hold }, Point { frame: at, value: -12.0, shape: Shape::Hold }]).unwrap();
+    let play = |src: &Arc<AudioData>, at: i64| {
+        let (mut eng, mut audio) = start(song(src, |_, n| n.automation.push(Lane { target: Target::Volume, curve: hold(at) })));
         run(&mut eng, &mut audio, 2 * 48000, BLOCK, |_, _| {})
     };
-    let d = play(&one());
+    let d = play(&one(), 48100);
     let (step, at) = max_step(&d, 40000, 2 * 48000);
-    // 0.749 of gain over 72 frames, a half cosine: the steepest frame is pi/2 times the mean
-    assert!(step < 0.02, "largest step {step} at {at}");
-    assert_eq!(d[48099], 1.0, "nothing moves before the jump");
-    assert!((d[48100 + 72] - 10f32.powf(-0.6)).abs() < 1e-6, "the new level 1.5 ms on: {}", d[48100 + 72]);
-    assert!(max_step(&play(&tone()), 40000, 2 * 48000).0 < 1.2 * natural());
+    // 12 dB over 96 frames along a half cosine in dB: 0.0139 at the steepest frame (unslewed:
+    // 0.749 in one frame)
+    assert!(step < 0.015, "largest step {step} at {at}");
+    assert_eq!(d[48100 - 96], 1.0, "nothing moves before the 2 ms ahead of the jump");
+    assert!(d[48100 - 95] < 1.0);
+    assert!((d[48100] - 10f32.powf(-0.6)).abs() < 1e-6, "the new level at the jump: {}", d[48100]);
+    // on the 100 Hz tone, at any phase: the gain's slope adds to the tone's own, to about 1.3
+    // times it at most (unslewed: up to 57 times)
+    for k in 0..8 {
+        let jump = 48100 + k * 60;
+        let t = max_step(&play(&tone(), jump), 40000, 2 * 48000).0 / natural();
+        assert!(t < 1.4, "jump at frame {jump}: largest step {t:.2}x the tone's own");
+    }
 
     // a sweep: the ideal one to float accuracy, the same for any callback size
     let wave = sine(1000.0, 0.5, LEN);
