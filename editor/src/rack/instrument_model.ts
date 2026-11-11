@@ -13,13 +13,17 @@ export const KINDS: { kind: Kind; label: string }[] = [
 ];
 export const PADS = 16;
 
-/** An instrument that loads by name; `id` is its song id without `builtin:` (`inst:grand_piano`). */
-export type Named = { name: string; id: string };
+/**
+ * An instrument that loads by name; `id` is its song id without `builtin:` (`inst:grand_piano`).
+ * A synth preset is one too: its `id` is `synth` and `preset` is the preset.
+ */
+export type Named = { name: string; id: string; preset?: string };
 /** The named instruments of one family (`named_instruments`), families and names in name order. */
 export type Family = { family: string; items: Named[] };
 
 export type Param = { id: number; name: string; unit: string; min: number; max: number; default: number; steps: number; group: string };
-export type Info = { params: Param[]; presets: string[]; values: number[] };
+/** `preset_groups`: the presets by group, in the instrument's order (the synth has them). */
+export type Info = { params: Param[]; presets: string[]; values: number[]; preset_groups?: { group: string; presets: string[] }[] };
 
 type PluginTable = { name?: string; id?: string; format?: string; state?: string; preset?: string; samples?: string[]; params?: { id: number; name?: string; value: number }[] };
 /** A layer link as the song file holds it: keys at their defaults are left out. */
@@ -71,6 +75,24 @@ export function nameGroups(families: Family[], cur: Current): { label: string; i
   if (cur.kind === "instrument" && !families.some((f) => f.items.some((n) => n.id === cur.id))) {
     out.unshift({ label: "Not installed", items: [{ name: cur.name || cur.id, id: cur.id }] });
   }
+  return out;
+}
+
+/** `n` is what the track plays now: the instrument with that id, or the synth on that preset. */
+export function isCurrent(n: Named, cur: Current): boolean {
+  if (n.preset) return cur.kind === "synth" && n.id === "synth" && cur.preset === n.preset;
+  return cur.kind === "instrument" && cur.id === n.id;
+}
+
+/**
+ * The preset list's groups: the instrument's own groups, with any preset they leave out after
+ * them, or one group without a label when the instrument has no groups.
+ */
+export function presetGroups(info: Info): { label: string; items: string[] }[] {
+  const out = (info.preset_groups ?? []).filter((g) => g.presets.length).map((g) => ({ label: g.group, items: g.presets }));
+  if (!out.length) return info.presets.length ? [{ label: "", items: info.presets }] : [];
+  const rest = info.presets.filter((p) => !out.some((g) => g.items.includes(p)));
+  if (rest.length) out.push({ label: "Other", items: rest });
   return out;
 }
 

@@ -99,6 +99,15 @@ pub fn presets(kind: &str) -> Vec<&'static str> {
     }
 }
 
+/// The factory presets by group, groups and presets in the instrument's order: (group, presets).
+pub fn preset_groups(kind: &str) -> Vec<(&'static str, Vec<&'static str>)> {
+    use instruments::synth::presets;
+    if kind != "synth" {
+        return vec![];
+    }
+    presets::GROUPS.iter().map(|g| (*g, presets::LIST.iter().filter(|p| p.group == *g).map(|p| p.name).collect())).collect()
+}
+
 /// The synth's factory wavetables for drawing, in the order of the oscillators' table choices:
 /// (name, at most `frames` cycles evenly spaced over the table, each `samples` values in -1..1).
 /// See `instruments::wavetable::Wavetable::drawing`.
