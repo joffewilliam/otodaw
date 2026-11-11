@@ -3,7 +3,7 @@
 // Rust (store.ts); nothing is kept in the page.
 import { mountAgents } from "./agents";
 import { mountAudio, mountMidi } from "./devices";
-import { mountPluginFolders, mountSampleFolders } from "./folders";
+import { mountInstrumentFolders, mountPluginFolders, mountSampleFolders } from "./folders";
 import { mountFreeInstruments } from "./instruments";
 import { SECTIONS, wholeNumber, type SectionId } from "./model";
 import { mountGeneral, mountGit } from "./projects";
@@ -56,7 +56,13 @@ function show(id: SectionId) {
     case "general": mounted = mountGeneral(host); break;
     case "audio": mounted = mountAudio(host, { detailed: true }); break;
     case "midi": mounted = mountMidi(host); break;
-    case "sounds": mounted = mountSampleFolders(host); break;
+    case "sounds": {
+      host.innerHTML = `<h3>Sample folders</h3><div class="a"></div><h3>Instrument folders</h3><div class="b"></div>`;
+      const a = mountSampleFolders(host.querySelector<HTMLElement>(".a")!);
+      const b = mountInstrumentFolders(host.querySelector<HTMLElement>(".b")!);
+      mounted = { dispose() { a.dispose(); b.dispose(); host.innerHTML = ""; } };
+      break;
+    }
     case "plugins": {
       host.innerHTML = `<h3>Free instruments</h3><div class="a"></div><div class="b"></div>`;
       const a = mountFreeInstruments(host.querySelector<HTMLElement>(".a")!, { dialog: false });

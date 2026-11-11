@@ -151,12 +151,17 @@ pub fn file_values(d: &crate::instfile::Def) -> Vec<f64> {
 /// Every parameter's value on `p` before any are set, by id: its preset's values, or, for an
 /// instrument file, the file's own (the plain defaults when it isn't installed).
 pub fn base_values(p: &PluginInst) -> Vec<f64> {
-    match file_id(&p.id) {
-        Some(id) => match crate::instfile::library().get(id) {
+    base_values_of(&p.id, &p.preset)
+}
+
+/// `base_values` for a built-in id (`builtin:synth`, `builtin:inst:<id>`) and a preset name.
+pub fn base_values_of(id: &str, preset: &str) -> Vec<f64> {
+    match file_id(id) {
+        Some(f) => match crate::instfile::library().get(f) {
             Some(d) => file_values(d),
             None => preset_values(INSTRUMENT, ""),
         },
-        None => preset_values(kind_of(&p.id).unwrap_or("synth"), &p.preset),
+        None => preset_values(kind_of(id).unwrap_or("synth"), preset),
     }
 }
 
