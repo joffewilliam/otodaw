@@ -272,6 +272,53 @@ fn play_fades_a_ringing_tail_out_before_the_reset() {
     assert!(o[48_128 + BLOCK + XF + BLOCK..].iter().all(|v| *v == 0.0));
 }
 
+#[test]
+fn a_play_while_a_tail_rings_starts_the_fade_after_the_call_whatever_the_callback_sizes() {
+    let burst: Vec<f32> = sine(100.0, 0.5, LEN).iter().enumerate().map(|(i, v)| if i < 40_000 { *v } else { 0.0 }).collect();
+    let spec = || song(&data(burst.clone()), |_, n| n.inserts.push(DeviceSlot::new(7, Delay::new(250.0, 0.8, 0.5))));
+    // the play out of silence: what any play from frame 20000 must give
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    eng.submit(spec()).unwrap();
+    eng.seek(20_000);
+    eng.play();
+    let want = run(&mut eng, &mut audio, 24_000, BLOCK, |_, _| {});
+    // (a transport command takes effect at the audio side's next block: the play is sent on a
+    // block boundary)
+    for cb in [256usize, 17, 480, 1024] {
+        let (mut eng, mut audio) = start(spec());
+        let mut called = None;
+        let o = run(&mut eng, &mut audio, 80_000, cb, |f, e| {
+            if f >= 30_000 && f < 30_000 + cb {
+                e.stop();
+            }
+            if called.is_none() && f >= 47_000 && f % BLOCK == 0 {
+                called = Some(f);
+                e.seek(20_000);
+                e.play();
+            }
+        });
+        let at = called.unwrap();
+        assert!(o[at..at + XF].iter().any(|v| v.abs() > 0.01), "callback {cb}: the tail rings at the play");
+        assert_eq!(o[at + XF - 1], 0.0, "callback {cb}: faded out");
+        assert!(o[at + XF..at + XF + 24_000] == want[..], "callback {cb}: the play starts {XF} frames after the call, as from silence");
+    }
+}
+
+#[test]
+fn an_edit_while_stopped_makes_no_sound() {
+    let (mut eng, mut audio) = start(song(&one(), |_, _| {}));
+    let o = run(&mut eng, &mut audio, 48_000, BLOCK, |f, e| {
+        if f == 10_240 {
+            e.stop();
+        }
+        if f == 20_480 {
+            // the clips change: playing, the old ones would fade out beside the new
+            e.submit(song(&tone(), |_, _| {})).unwrap();
+        }
+    });
+    assert!(o[10_240 + XF + BLOCK..].iter().all(|v| *v == 0.0), "sound while stopped");
+}
+
 /// Play `first`, hand in `second` at frame 48128 (it switches in at the bar line, frame 96000),
 /// and give the largest step of a constant 1.0 and of the 100 Hz tone after frame 90000.
 fn switch(first: &dyn Fn(&mut NodeSpec), second: &dyn Fn(&mut NodeSpec)) -> (f32, f32, Vec<f32>) {

@@ -24,8 +24,8 @@
 //! Devices run on while the transport is stopped, so tails ring out. A play from stopped clears
 //! every device and delay line first (`reset_sound`), so it gives the numbers an offline render
 //! from the same frame gives, whatever played or how long the transport stood still before. When
-//! something still sounds, the output fades out over 5 ms first and the play starts at the next
-//! process call after the fade (a play out of silence starts at once). The audio clips already
+//! something still sounds, the output fades out over 5 ms first and the play starts on the frame
+//! after the fade, 240 frames after the call at 48 kHz (a play out of silence starts at once). The audio clips already
 //! under way at the start frame fade in over 5 ms.
 //!
 //! A fader, pan, send level or master gain set while the engine runs glides to its new value
@@ -753,26 +753,31 @@ impl Processor {
         }
         let start = std::time::Instant::now();
         self.flush_stash();
-        if let Some(p) = self.prefade {
-            if p.done >= p.len {
-                // the output has faded out: clear the sound, and play if that is still wanted
-                self.prefade = None;
-                if p.play {
-                    self.start();
-                } else {
-                    self.reset_sound();
-                }
-            }
-        }
         let n = out_l.len();
         let mut done = 0;
         while done < n {
+            if let Some(p) = self.prefade {
+                if p.done >= p.len {
+                    // the output has faded out: clear the sound, and play if that is still
+                    // wanted, from the next frame (so the play comes the fade's length after
+                    // the call, whatever the callback sizes)
+                    self.prefade = None;
+                    if p.play {
+                        self.start();
+                    } else {
+                        self.reset_sound();
+                    }
+                }
+            }
             let Some(g) = self.graph.as_ref() else {
                 out_l[done..].fill(0.0);
                 out_r[done..].fill(0.0);
                 break;
             };
             let mut len = (n - done).min(g.max_block);
+            if let Some(p) = self.prefade {
+                len = len.min((p.len - p.done) as usize);
+            }
             if self.playing {
                 if let Some(at) = self.pending_at {
                     if !self.pending_after_wrap {
@@ -1128,7 +1133,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         if let Some(x) = xf {
             match x.kind {
-                XKind::Swap if *clips_changed && !b.old.is_null() => {
+                // (stopped, no clip plays, the old ones neither)
+                XKind::Swap if *clips_changed && b.playing && !b.old.is_null() => {
                     let old = &*b.old;
                     if let Some(oi) = old.index_of(*id) {
                         let on = old.node(oi);
