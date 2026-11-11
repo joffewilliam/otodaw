@@ -803,6 +803,28 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_loop_genres_allow_longer_loops() {
+        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres");
+        let read = |id: &str| Checks::of(id, &std::fs::read_to_string(d.join(format!("{id}.toml"))).unwrap());
+        let (lofi, deep) = (read("lofi_hip_hop"), read("deep_house"));
+        assert_eq!((lofi.loop_bars_max, lofi.new_bars_min), (32, 10.0));
+        assert_eq!((deep.loop_bars_max, deep.new_bars_min), (32, Checks::default().new_bars_min));
+        // the rest stays as the defaults and the rest of the file give it
+        for c in [&lofi, &deep] {
+            assert!(c.drums && c.bass && c.limits.same_bars_max == Limits::default().same_bars_max, "{}", c.genre);
+        }
+        // 32 bars of one loop, then a bass joins for 32 more: too long a loop under the defaults,
+        // not in these genres
+        let s = build(64, "", &[("pad", "", looped(1, 16, A)), ("bass", "", looped(33, 8, B))]);
+        let long_loop = |c: &Checks| repetition(&s, c, None).iter().any(|f| f.line.contains("every track plays the same"));
+        assert!(long_loop(&Checks::default()));
+        assert!(!long_loop(&deep) && !long_loop(&lofi));
+        // 8 of the 64 bars are new: too few for deep house's 20%, enough for lofi's 10%
+        assert!(kinds(&repetition(&s, &deep, None)).contains(&"only repeats"));
+        assert!(!kinds(&repetition(&s, &lofi, None)).contains(&"only repeats"));
+    }
+
+    #[test]
     fn a_genre_with_a_kit_needs_drums_and_a_bass_unless_the_user_asked_for_none() {
         let c = Checks { drums: true, bass: true, kit: vec!["kick".into(), "clap".into()], genre: "synthwave".into(), ..Checks::default() };
         let s = build(8, "synthwave", &[("pad", "", looped(1, 2, A)), ("lead", "", looped(1, 2, A))]);

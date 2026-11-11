@@ -282,6 +282,12 @@ Differs:
   [mix] "limited stereo width" fits two of three.
 """
 
+[checks]
+# What done, levels and measure hold a lofi hip-hop song against, where the defaults are wrong for
+# it. Keys left out keep their defaults.
+loop_bars_max = 32         # loop A runs 4 to 32 bars and the chord loop repeats for the whole track with small changes ([meta], [arrangement])
+new_bars_min_percent = 10  # loop-first: one 1-4 bar loop carries the track, so most bars repeat an earlier one ([meta] differs_from)
+
 [references]
 listen = [
   { artist = "Nujabes", track = "Feather (feat. Cise Starr and Akin)", year = 2005, listen_for = "Breezy piano loop and soft drums from Modal Soul; how little the drums do, where the sample leaves room, how the sample stays warm without sounding scrubbed." },
