@@ -35,8 +35,8 @@ Fix every key problem before `done`. The first `done` stops when a track whose n
 instrument or plugin you changed this turn has a key problem, when one of them has notes outside
 the key, or when the key was not checked since those changes. Send `levels all` (or
 `measure all`), fix what it lists and check again. A new song key or section key checks every
-track again. If a line is meant, say why in the next `done`'s summary; the next `done` goes
-through and says what is still unresolved.
+track again. Notes outside the key that you mean can stay: the next `done` goes through and
+lists them as still unresolved. Every other key line needs a change to the song first.
 
 What the check allows, so it doesn't flag a sound that is right:
 

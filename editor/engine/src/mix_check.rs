@@ -621,7 +621,7 @@ pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, ste
             };
             let up = (gain - PUSHED_GAIN_DB / 2.0).round();
             let cause = format!(
-                "only {who} play{}, and the master raised the render {gain:.0} dB to reach full loudness, so every level in this report reads {gain:.0} dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about {up:.0} dB (track set {} vol=<its value + {up:.0}>) or add the parts that are missing",
+                "only {who} play{}, and the master raised the render {gain:.0} dB to reach full loudness, so every level in this report reads {gain:.0} dB high; in a render of part of the song, judge loudness from levels all; in a render of the whole song, raise each of them about {up:.0} dB (track set {} vol=<its value + {up:.0}>) or add the parts that are missing",
                 if playing.len() == 1 { "s" } else { "" },
                 names[0]
             );
@@ -969,7 +969,7 @@ mod tests {
         let line = p.iter().find(|q| q.kind == "pushed loud").unwrap().line();
         assert_eq!(
             line,
-            "pushed loud: bars 1-8: only choir plays, and the master raised the render 20 dB to reach full loudness, so every level in this report reads 20 dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about 16 dB (track set choir vol=<its value + 16>) or add the parts that are missing",
+            "pushed loud: bars 1-8: only choir plays, and the master raised the render 20 dB to reach full loudness, so every level in this report reads 20 dB high; in a render of part of the song, judge loudness from levels all; in a render of the whole song, raise each of them about 16 dB (track set choir vol=<its value + 16>) or add the parts that are missing",
             "{p:?}"
         );
         // the phase line names the stem to blame

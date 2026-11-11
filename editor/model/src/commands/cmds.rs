@@ -4874,6 +4874,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut once: Vec<String> = vec![];
     let mut notes: Vec<String> = vec![];
     let mut shown = std::collections::BTreeSet::new();
+    let mut unchanged = false;
     if s.who != USER && !s.dry {
         if let Ok(song) = s.need() {
             use crate::quality;
@@ -4881,6 +4882,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             use engine::song_sound::Tier;
             let scope = render_check::turn_scope(&s.changes_log(), &s.who);
             shown = scope.shown.clone();
+            unchanged = scope.unchanged_since_stop;
             let key = render_check::KeyCheck::load(&s.layout().outputs.join(render_check::KEY_CHECK_FILE));
             once = render_check::turn_lines(song, &s.name, &renders, &scope, key.as_ref());
             // a turn that built the song answers for all of it
@@ -4897,7 +4899,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                                 quality::song_findings(song, &checks, &heard, brief.as_ref())
                             }
                             Err(e) => {
-                                once.push(format!("the last render can't be read ({e}): send levels render=all, then done"));
+                                once.push(format!("the last render can't be read ({e}): send levels all, then done"));
                                 vec![]
                             }
                         }
@@ -4945,6 +4947,11 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             s.changes_log().mark(&s.who, &crate::render_check::stopped_mark(&shown));
         }
         return bad(crate::quality::refusal(&must, &once));
+    }
+    // the lines stopped done once already: a done with nothing changed since doesn't get past them
+    let to_fix: Vec<String> = once.iter().filter(|l| !crate::quality::KEEP_IF_MEANT.iter().any(|k| l.starts_with(k))).cloned().collect();
+    if unchanged && !to_fix.is_empty() {
+        return bad(crate::quality::unchanged_refusal(&to_fix));
     }
     s.changes_log().mark(&s.who, "done");
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
@@ -5239,7 +5246,7 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
         "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
-        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say in it which track plays each part the user asked for, what changes between the sections, which sounds you shaped, what is still wrong, and why you changed anything the user edited. done checks the turn first and refuses with a numbered list, the worst first: fix what a line names, render again with levels all, then run done again. A turn that built the song needs a render of the whole song newer than its last change. Some lines stop done only once; running done again with nothing fixed leaves that fault in the song. The guide topic done lists every line and its fix.", false, true, c_done),
+        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say in it which track plays each part the user asked for, what changes between the sections, which sounds you shaped, what is still wrong, and why you changed anything the user edited. done checks the turn first and refuses with a numbered list, the worst first: fix what a line names, render again with levels all, then run done again. A turn that built the song needs a render of the whole song newer than its last change. Some lines stop done only once, and a done with no change to the song since that stop is refused again. The guide topic done lists every line and its fix.", false, true, c_done),
     cmd!("genre", ["genre", "genre show <id> [<part>|all]", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre show deep_house bass", "genre check dubstep"],
         "List the genres, show one, or write a new one. genre show <id> is the genre in short: what it is, its tempo and keys, the layers and their roles, the sections, the numbers measure checks a render against and the rules that always hold. Its last line names the parts of the file: genre show <id> <part> gives one whole (the drum patterns are in drums, the bass and lead recipes in bass and melody), all gives the whole file. genre template gives the format and the folder for a new genre, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command> [<word>|all]]"], ["help", "help pattern", "help clip set", "help clip vel", "help track all"], "List the commands, or show one. A command with a long help shows its short form: every usage line and three examples. help <command> <word> then gives what the help says about one of its forms or options (its usage lines, the sentences and the examples that name the word), and help <command> all gives everything.", false, false, c_help),

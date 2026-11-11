@@ -190,7 +190,7 @@ pub fn has_render(song: &Path, settings: &crate::settings::Settings) -> bool {
 pub fn last_render_text(song: &Path, settings: &crate::settings::Settings) -> Result<String, String> {
     let lay = crate::project::Layout::of(song, settings);
     let Some((mix, stems)) = last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
-        return Err("This song has no render yet. Send levels with render: a bar range, a section or all.".into());
+        return Err("This song has no render yet. Send levels all, or levels with bars or a section (levels 9-16).".into());
     };
     let loaded = music_model::song::Song::load(song).ok();
     let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &lay.name, &mix));
@@ -354,7 +354,7 @@ mod tests {
         w.finalize().unwrap();
         let text = render_text(&p, None, None, &HashMap::new(), &HashSet::new(), None, &[], &[]).unwrap();
         assert!(text.lines().any(|l| l == "no problems found"), "{text}");
-        assert!(text.lines().any(|l| l == "key: not checked on this render; send levels with render: a bar range, a section or all"), "{text}");
+        assert!(text.lines().any(|l| l == "key: not checked on this render; send levels all, or levels with bars or a section (levels 9-16)"), "{text}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

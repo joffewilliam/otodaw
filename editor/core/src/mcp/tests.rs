@@ -1108,7 +1108,7 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     // levels_render_and_measure does that with the real renderer)
     let song = s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1;
     assert!(!levels::has_render(&song, &s.settings));
-    assert_eq!(levels::last_render_text(&song, &s.settings).unwrap_err(), "This song has no render yet. Send levels with render: a bar range, a section or all.");
+    assert_eq!(levels::last_render_text(&song, &s.settings).unwrap_err(), "This song has no render yet. Send levels all, or levels with bars or a section (levels 9-16).");
     // the mix and a stems folder beside it
     a_render_of_two_sines(&s);
     assert!(levels::has_render(&song, &s.settings));
