@@ -199,14 +199,16 @@ struct Voice {
     contact: u32,
     knock: f32,
     knock_filter: Svf,
+    /// Its own noise, so the output never depends on which other bars are sounding.
+    rng: Rng,
     gain_l: f32,
     gain_r: f32,
     level: f32,
 }
 
 impl Voice {
-    fn new() -> Voice {
-        Voice { active: false, held: false, dying: false, ringing: true, key: 0, id: 0, bank: Bank::default(), hz: [0.0; MODES], t60: [1.0; MODES], pending: [0.0; MODES], contact_left: 0, contact: 1, knock: 0.0, knock_filter: Svf::default(), gain_l: 1.0, gain_r: 1.0, level: 0.0 }
+    fn new(index: usize) -> Voice {
+        Voice { rng: Rng::new(7 + index as u32), active: false, held: false, dying: false, ringing: true, key: 0, id: 0, bank: Bank::default(), hz: [0.0; MODES], t60: [1.0; MODES], pending: [0.0; MODES], contact_left: 0, contact: 1, knock: 0.0, knock_filter: Svf::default(), gain_l: 1.0, gain_r: 1.0, level: 0.0 }
     }
     /// Ring freely, or stop within `stop` seconds.
     fn retune(&mut self, sr: f32, stop: Option<f32>) {
@@ -226,7 +228,6 @@ pub struct Bars {
     sr: f32,
     voices: Vec<Voice>,
     pedal: bool,
-    rng: Rng,
     motor_phase: f32,
     motor_step: f32,
     motor_depth: f32,
@@ -243,7 +244,7 @@ const DIRECT: f32 = 0.3;
 
 impl Bars {
     pub fn new(spec: &'static Spec) -> Bars {
-        Bars { spec, sr: 48000.0, voices: (0..VOICES).map(|_| Voice::new()).collect(), pedal: false, rng: Rng::new(7), motor_phase: 0.0, motor_step: 0.0, motor_depth: 0.0, knock_decay: 0.99, level: 1.0, tube: 0.7, fund_gain: 1.0 }
+        Bars { spec, sr: 48000.0, voices: (0..VOICES).map(Voice::new).collect(), pedal: false, motor_phase: 0.0, motor_step: 0.0, motor_depth: 0.0, knock_decay: 0.99, level: 1.0, tube: 0.7, fund_gain: 1.0 }
     }
 
     fn damp_time(key: u8) -> f32 {
@@ -305,11 +306,10 @@ impl Bars {
     }
 
     fn reset(&mut self) {
-        for v in &mut self.voices {
-            *v = Voice::new();
+        for (i, v) in self.voices.iter_mut().enumerate() {
+            *v = Voice::new(i);
         }
         self.pedal = false;
-        self.rng = Rng::new(7);
         self.motor_phase = 0.0;
     }
 
@@ -328,7 +328,7 @@ impl Bars {
         let fc_ref = corner(s.default_hardness as f32, 1.0);
         let x = place(p.cur(p::POSITION));
         let x_ref = place(DEFAULT_POSITION as f32);
-        let amp = 0.25 * velocity * velocity;
+        let amp = 0.2 * velocity * velocity;
         let v = &mut self.voices[i];
         let fresh = !v.active;
         v.active = true;
@@ -507,7 +507,7 @@ impl Bars {
                 let upper = sum - both;
                 let mut s = upper + f * direct + both * tube * open[i];
                 if v.knock > 1e-7 {
-                    let (_, band, _) = v.knock_filter.tick(self.rng.bipolar() * v.knock);
+                    let (_, band, _) = v.knock_filter.tick(v.rng.bipolar() * v.knock);
                     s += band;
                     v.knock *= knock_decay;
                 }

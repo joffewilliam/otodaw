@@ -253,6 +253,18 @@ fn drums_never_allocate() {
 }
 
 #[test]
+fn generated_percussion_and_keys_never_allocate() {
+    let _turn = serial();
+    use instruments::generated::percussion_keys as pk;
+    for name in pk::NAMES {
+        let mut d = pk::make(name).unwrap();
+        // lanes on the first two parameters (the level, and a tone or drawbar control)
+        let n = drive(d.as_mut(), 96000.0, &[0, 1]);
+        assert!(n <= SLACK, "{name} touched the heap {n} times");
+    }
+}
+
+#[test]
 fn all_instruments_in_an_engine_graph() {
     let _turn = serial();
     use engine::{ClipSet, DeviceSlot, Engine, EngineConfig, GraphSpec, NodeSpec, Note, NoteClip, TempoMap};

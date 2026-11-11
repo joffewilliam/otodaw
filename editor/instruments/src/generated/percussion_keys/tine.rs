@@ -81,12 +81,14 @@ struct Voice {
     gain: f32,
     thunk: f32,
     thunk_filter: Svf,
+    /// Its own noise, so the output never depends on which other notes are sounding.
+    rng: Rng,
     level: f32,
 }
 
 impl Voice {
-    fn new() -> Voice {
-        Voice { active: false, held: false, dying: false, ringing: true, key: 0, id: 0, bank: Bank::default(), hz: [0.0; 2], t60: [1.0; 2], pending: [0.0; 2], contact_left: 0, contact: 1, ping_left: 0, ping_contact: 1, swing: 1.0, gain: 0.0, thunk: 0.0, thunk_filter: Svf::default(), level: 0.0 }
+    fn new(index: usize) -> Voice {
+        Voice { rng: Rng::new(73 + index as u32), active: false, held: false, dying: false, ringing: true, key: 0, id: 0, bank: Bank::default(), hz: [0.0; 2], t60: [1.0; 2], pending: [0.0; 2], contact_left: 0, contact: 1, ping_left: 0, ping_contact: 1, swing: 1.0, gain: 0.0, thunk: 0.0, thunk_filter: Svf::default(), level: 0.0 }
     }
 
     fn retune(&mut self, sr: f32, stop: Option<f32>) {
@@ -105,7 +107,6 @@ pub struct Tine {
     sr: f32,
     voices: Vec<Voice>,
     pedal: bool,
-    rng: Rng,
     level: f32,
     /// Where the tine rests against the pickup, in pickup distances.
     rest: f32,
@@ -117,7 +118,7 @@ pub struct Tine {
 
 impl Tine {
     pub fn new() -> Tine {
-        Tine { sr: 48000.0, voices: (0..VOICES).map(|_| Voice::new()).collect(), pedal: false, rng: Rng::new(73), level: 1.0, rest: 0.35, tremolo_phase: 0.0, tremolo_step: 0.0, tremolo_depth: 0.0, thunk_decay: 0.99 }
+        Tine { sr: 48000.0, voices: (0..VOICES).map(Voice::new).collect(), pedal: false, level: 1.0, rest: 0.35, tremolo_phase: 0.0, tremolo_step: 0.0, tremolo_depth: 0.0, thunk_decay: 0.99 }
     }
 
     fn pick(&mut self, key: u8) -> usize {
@@ -203,11 +204,10 @@ impl Model for Tine {
     }
 
     fn reset(&mut self) {
-        for v in &mut self.voices {
-            *v = Voice::new();
+        for (i, v) in self.voices.iter_mut().enumerate() {
+            *v = Voice::new(i);
         }
         self.pedal = false;
-        self.rng = Rng::new(73);
         self.tremolo_phase = 0.0;
     }
 
@@ -349,7 +349,7 @@ impl Model for Tine {
                 let speed = v.bank.re[0] + 3.0 * v.bank.re[1];
                 let mut s = pickup(rest + swing * place) * swing * speed * gain;
                 if v.thunk > 1e-7 {
-                    let (low, _, _) = v.thunk_filter.tick(self.rng.bipolar() * v.thunk);
+                    let (low, _, _) = v.thunk_filter.tick(v.rng.bipolar() * v.thunk);
                     s += low;
                     v.thunk *= thunk_decay;
                 }

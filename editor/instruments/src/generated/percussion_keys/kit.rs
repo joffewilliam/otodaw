@@ -341,18 +341,18 @@ const COWBELL: [(f32, f32, f32); COWBELL_MODES] = [
     (1.0, 0.0, 0.52),
     (1.075, -4.1, 0.54),
     (1.117, -9.9, 0.54),
-    (1.963, -19.0, 0.24),
-    (2.45, -20.0, 0.21),
-    (2.65, -17.0, 0.27),
-    (2.709, -6.5, 0.08),
-    (3.167, -7.5, 0.06),
-    (3.29, -18.0, 0.37),
-    (4.07, -20.0, 0.27),
-    (4.95, -11.0, 0.13),
-    (6.59, -20.0, 0.11),
-    (6.727, -9.4, 0.08),
-    (6.88, -6.0, 0.07),
-    (8.61, -14.0, 0.07),
+    (1.963, -10.0, 0.24),
+    (2.45, -11.0, 0.21),
+    (2.65, -8.0, 0.27),
+    (2.709, 2.5, 0.08),
+    (3.167, 1.5, 0.06),
+    (3.29, -9.0, 0.37),
+    (4.07, -11.0, 0.27),
+    (4.95, -2.0, 0.13),
+    (6.59, -11.0, 0.11),
+    (6.727, -0.4, 0.08),
+    (6.88, 3.0, 0.07),
+    (8.61, -5.0, 0.07),
 ];
 const COWBELL_MODES: usize = 16;
 pub const COWBELL_HZ: f32 = 696.0;
@@ -401,10 +401,9 @@ impl CowbellVoice {
     /// `hz`: the main mode. `decay` scales the ring (a hand on the bell shortens it). `stick`:
     /// 0 a soft beater, 1 a hard stick.
     pub fn hit(&mut self, hz: f32, decay: f32, velocity: f32, stick: f32, sr: f32) {
-        let amp = 0.085 * velocity.powf(1.5);
+        let amp = 0.06 * velocity.powf(1.5);
         // a soft beater leaves the upper modes out
         let reach = 9000.0 * (6.0f32).powf(stick * 2.0 - 1.2);
-        let mut sign = 1.0;
         for (k, m) in COWBELL.iter().enumerate() {
             let f = hz * m.0;
             // upper modes shorten faster than the low pair when the bell is damped
@@ -413,16 +412,19 @@ impl CowbellVoice {
             if f < 0.45 * sr {
                 let reach_gain = 1.0 / (1.0 + (f / reach) * (f / reach));
                 let top = 1.0 / (1.0 + (hz / reach) * (hz / reach));
+                // the four close low modes start against each other in turn, so the ring swells
+                // in over a few milliseconds as they drift apart (the recordings show that
+                // slow start); the modes above start together
+                let sign = if k < 4 && k % 2 == 0 { -1.0 } else { 1.0 };
                 self.bank.strike(k, sign * amp * db(m.1) * (reach_gain / top).clamp(0.0, 1.0));
             }
-            sign = -sign;
         }
         // the stick on the steel: a loud hit starts with a hard clack
         if self.click < 1e-6 {
             self.click_filter.clear();
         }
         self.click_filter.set((hz * 5.0).min(0.4 * sr), 0.6, sr);
-        self.click += amp * (0.2 + 1.8 * stick) * velocity * velocity * 5.0;
+        self.click += amp * (0.2 + 1.8 * stick) * velocity * velocity * 1.5;
         self.click_decay = decay_per_frame(0.03, sr);
         self.active = true;
         self.level = self.level.max(amp);
@@ -472,7 +474,9 @@ impl Default for CowbellVoice {
 
 pub struct Kit {
     sr: f32,
-    rng: Rng,
+    /// Noise for each piece (kick, snare, hi-hat, tom, crash, cowbell): its own, so a piece
+    /// sounds the same whatever the others are doing.
+    rng: [Rng; 6],
     kick: Drum<6>,
     snare: Drum<7>,
     tom: Drum<7>,
@@ -492,11 +496,15 @@ pub struct Kit {
     gains: [(f32, f32); 6],
 }
 
+fn kit_noise() -> [Rng; 6] {
+    [Rng::new(99), Rng::new(100), Rng::new(101), Rng::new(102), Rng::new(103), Rng::new(104)]
+}
+
 impl Kit {
     pub fn new() -> Kit {
         Kit {
             sr: 48000.0,
-            rng: Rng::new(99),
+            rng: kit_noise(),
             kick: Drum::new(),
             snare: Drum::new(),
             tom: Drum::new(),
@@ -592,7 +600,7 @@ impl Model for Kit {
     }
 
     fn reset(&mut self) {
-        self.rng = Rng::new(99);
+        self.rng = kit_noise();
         self.kick.clear();
         self.snare.clear();
         self.tom.clear();
@@ -630,7 +638,8 @@ impl Model for Kit {
                 self.wires += 0.22 * power * p.cur(p::SNARE_WIRES).clamp(0.0, 1.0) / 0.7;
                 self.wires_decay = decay_per_frame(1.9 * (0.25f32).powf(tension), sr);
                 self.wires_high.set(400.0 * (2.0f32).powf(tension) * tune.sqrt(), 0.7, sr);
-                self.wires_low.set(2300.0 + 2500.0 * tension, 0.7, sr);
+                // a harder hit throws the wires harder against the head: more of their top
+                self.wires_low.set((2300.0 + 2500.0 * tension) * (0.8 + 0.3 * velocity), 0.7, sr);
             }
             45 => {
                 let tune = semis(p::TOM_TUNE);
@@ -646,11 +655,11 @@ impl Model for Kit {
                 // the pedal alone is a soft closed hit
                 let amp = if key == 44 { 0.025 * power } else { 0.07 * power };
                 let (noise, low, swell) = if open { (0.5, 1.0, velocity) } else { (5.0, 0.2, 0.1) };
-                self.hat.hit(&HAT, amp, tilt * 0.6, noise, low, swell, sr, &mut self.rng);
+                self.hat.hit(&HAT, amp, tilt * 0.6, noise, low, swell, sr, &mut self.rng[2]);
             }
             49 | 57 => {
                 self.build_cymbals(p);
-                self.crash.hit(&CRASH, 0.04 * power, tilt * 0.6, 2.5, 1.0, 0.3 + velocity, sr, &mut self.rng);
+                self.crash.hit(&CRASH, 0.04 * power, tilt * 0.6, 2.5, 1.0, 0.3 + velocity, sr, &mut self.rng[4]);
             }
             56 => {
                 self.cowbell.hit(COWBELL_HZ * semis(p::COWBELL_TUNE), p.cur(p::COWBELL_DECAY), velocity, stick, sr);
@@ -704,16 +713,16 @@ impl Model for Kit {
         let g = self.gains;
         if self.kick.active {
             for i in 0..n {
-                let s = self.kick.tick(&mut self.rng);
+                let s = self.kick.tick(&mut self.rng[0]);
                 l[i] += s * g[0].0;
                 r[i] += s * g[0].1;
             }
         }
         if self.snare.active || self.wires > 0.0 {
             for i in 0..n {
-                let mut s = self.snare.tick(&mut self.rng);
+                let mut s = self.snare.tick(&mut self.rng[1]);
                 if self.wires > 0.0 {
-                    let (_, _, high) = self.wires_high.tick(self.rng.bipolar() * self.wires);
+                    let (_, _, high) = self.wires_high.tick(self.rng[1].bipolar() * self.wires);
                     let (low, _, _) = self.wires_low.tick(high);
                     s += low;
                     self.wires *= self.wires_decay;
@@ -724,28 +733,28 @@ impl Model for Kit {
         }
         if self.hat.active {
             for i in 0..n {
-                let s = self.hat.tick(&mut self.rng);
+                let s = self.hat.tick(&mut self.rng[2]);
                 l[i] += s * g[2].0;
                 r[i] += s * g[2].1;
             }
         }
         if self.tom.active {
             for i in 0..n {
-                let s = self.tom.tick(&mut self.rng);
+                let s = self.tom.tick(&mut self.rng[3]);
                 l[i] += s * g[3].0;
                 r[i] += s * g[3].1;
             }
         }
         if self.crash.active {
             for i in 0..n {
-                let s = self.crash.tick(&mut self.rng);
+                let s = self.crash.tick(&mut self.rng[4]);
                 l[i] += s * g[4].0;
                 r[i] += s * g[4].1;
             }
         }
         if self.cowbell.active {
             for i in 0..n {
-                let s = self.cowbell.tick(&mut self.rng);
+                let s = self.cowbell.tick(&mut self.rng[5]);
                 l[i] += s * g[5].0;
                 r[i] += s * g[5].1;
             }
@@ -773,14 +782,19 @@ const COWBELL_VOICES: usize = 16;
 /// (a row of tuned bells). One voice a key.
 pub struct Cowbell {
     sr: f32,
-    rng: Rng,
+    /// Noise for each voice.
+    rng: Vec<Rng>,
     voices: Vec<(CowbellVoice, u8, u32, f32)>,
     level: f32,
 }
 
+fn cowbell_noise() -> Vec<Rng> {
+    (0..COWBELL_VOICES).map(|i| Rng::new(56 + i as u32)).collect()
+}
+
 impl Cowbell {
     pub fn new() -> Cowbell {
-        Cowbell { sr: 48000.0, rng: Rng::new(56), voices: (0..COWBELL_VOICES).map(|_| (CowbellVoice::new(), 0, 0, COWBELL_HZ)).collect(), level: 1.0 }
+        Cowbell { sr: 48000.0, rng: cowbell_noise(), voices: (0..COWBELL_VOICES).map(|_| (CowbellVoice::new(), 0, 0, COWBELL_HZ)).collect(), level: 1.0 }
     }
 }
 
@@ -808,7 +822,9 @@ impl Model for Cowbell {
     }
 
     fn reset(&mut self) {
-        self.rng = Rng::new(56);
+        for (i, r) in self.rng.iter_mut().enumerate() {
+            *r = Rng::new(56 + i as u32);
+        }
         for v in &mut self.voices {
             v.0.clear();
         }
@@ -864,10 +880,10 @@ impl Model for Cowbell {
     }
 
     fn render(&mut self, l: &mut [f32], r: &mut [f32], _p: &Params) {
-        for v in &mut self.voices {
+        for (v, rng) in self.voices.iter_mut().zip(self.rng.iter_mut()) {
             if v.0.active {
                 for i in 0..l.len() {
-                    l[i] += v.0.tick(&mut self.rng);
+                    l[i] += v.0.tick(rng);
                 }
             }
         }

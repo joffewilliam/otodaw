@@ -106,8 +106,9 @@ fn run(instrument: &str, reference: bool) {
         }
         if reference {
             if let Some(r) = &rec {
-                let top = r.modes.first().map(|x| x.db).unwrap_or(0.0);
-                let modes: Vec<String> = r.modes.iter().take(4).map(|md| format!("({:.1}, {:.1}, {:.2})", md.hz, md.db - top, md.t60)).collect();
+                // levels against the strongest mode
+                let top = r.modes.iter().map(|x| x.db).fold(f64::NEG_INFINITY, f64::max);
+                let modes: Vec<String> = r.modes.iter().map(|md| format!("({:.1}, {:.1}, {:.2})", md.hz, md.db - top, md.t60)).collect();
                 println!(
                     "  REF Stored {{ instrument: \"{}\", label: \"{}\", attack_ms: {:.2}, centroid: [{:.0}.0, {:.0}.0, {:.0}.0, {:.0}.0], noise: {:.3}, fall20: {:.2}, fall40: {:.2}, modes: &[{}] }},",
                     c.instrument,
@@ -127,9 +128,64 @@ fn run(instrument: &str, reference: bool) {
     }
 }
 
+/// CPU use with 16 notes sounding at 48 kHz in 256-frame blocks, as a share of one core: the
+/// fastest of five runs of four seconds of audio. The notes are struck again every half second
+/// so they stay sounding; the drum kit has every piece hit in turn, eight hits a second.
+fn cpu() {
+    use engine::{Device, Event, ProcessCtx, Transport};
+    use instruments::generated::percussion_keys as pk;
+    let (sr, block) = (48000.0, 256usize);
+    println!("CPU at 48 kHz, 256-frame blocks, 16 notes sounding, share of one core:");
+    for name in pk::NAMES {
+        let mut best = f64::INFINITY;
+        for _ in 0..5 {
+            let mut d = pk::make(name).unwrap();
+            if name == "drawbar organ" {
+                // every drawbar out, the speaker fast
+                for p in d.params() {
+                    if p.name.starts_with("Drawbar") {
+                        d.set_param(p.id, 8.0);
+                    }
+                    if p.name == "Rotary speaker" {
+                        d.set_param(p.id, 2.0);
+                    }
+                }
+            }
+            d.prepare(sr, block);
+            let t = Transport { playing: true, frame: 0, sample_rate: sr, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
+            let z = vec![0f32; block];
+            let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
+            let blocks = (4.0 * sr) as usize / block;
+            let every = (0.5 * sr) as usize / block;
+            let kit = [36u8, 38, 42, 45, 46, 49, 56, 38];
+            let mut events: Vec<Vec<Event>> = vec![vec![]; blocks];
+            for (b, ev) in events.iter_mut().enumerate() {
+                if name == "drum kit" {
+                    if b % (every / 4).max(1) == 0 {
+                        let k = b / (every / 4).max(1);
+                        ev.push(Event::NoteOn { offset: 0, key: kit[k % kit.len()], velocity: 0.9, channel: 0, id: k as u32 + 1 });
+                    }
+                } else if b % every == 0 && (name != "drawbar organ" || b == 0) {
+                    for i in 0..16u8 {
+                        ev.push(Event::NoteOn { offset: 0, key: 48 + i * 2, velocity: 0.9, channel: 0, id: i as u32 + 1 });
+                    }
+                }
+            }
+            let start = std::time::Instant::now();
+            for ev in &events {
+                d.process(ProcessCtx { frames: block, input: [&z, &z], output: [&mut l, &mut r], sidechain: None, events: ev, automation: &[], transport: &t });
+                std::hint::black_box(&l);
+            }
+            best = best.min(start.elapsed().as_secs_f64() / (blocks * block) as f64 * sr);
+        }
+        println!("  {name:<22} {:>5.2} %   ({:.3} % a note)", best * 100.0, best * 100.0 / 16.0);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
+        Some("cpu") => cpu(),
         Some("file") => {
             // file <modes> <lowest Hz> <ratio apart> <paths>
             let (n, min_hz, apart): (usize, f64, f64) = (args[1].parse().unwrap(), args[2].parse().unwrap(), args[3].parse().unwrap());
