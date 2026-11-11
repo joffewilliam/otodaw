@@ -105,7 +105,7 @@ mic_folders = ["oh_mic", "side_mic"]
 
 [[keys]]
 key = 48
-name = "Hi-mid tom"
+name = "High-mid tom"
 folder = "Gogodze_Phu_vol_II/Samples"
 match = '^th_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
 mic_folders = ["oh_mic", "side_mic"]
