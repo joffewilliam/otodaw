@@ -1,0 +1,25 @@
+name = "Clean electric guitar"
+family = "guitar"
+kind = "pitched"
+programs = [27]
+words = ["electric", "direct", "solid body", "plucked", "picked"]
+licence = "CC0-1.0"
+credit = "Emilyguitar (Karoryfer Samples); an Epiphone Emily the Strange guitar played and mapped by D. Smolken"
+source = "libs/emilyguitar"
+licence_file = "karoryfer.emilyguitar-master/LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 300
+
+[options]
+step = 3
+layers = 4
+round_robins = 3
+max_seconds = 7
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.emilyguitar-master/notes"
+match = '^(?P<note>[a-g]b?\d)_(?P<dyn>p|mp|mf|f)_rr(?P<rr>\d)$'

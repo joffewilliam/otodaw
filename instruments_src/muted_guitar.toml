@@ -1,0 +1,24 @@
+name = "Muted guitar"
+family = "guitar"
+kind = "pitched"
+programs = [28]
+words = ["electric", "palm mute", "funk", "damped", "plucked", "short"]
+licence = "MIT"
+credit = "Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw"
+source = "libs/bjam"
+licence_file = "documentation/Blue Jeans and Moonbeams v5.pdf"
+range = [40, 69]
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 120
+
+[options]
+step = 1
+max_seconds = 4
+fade_seconds = 1.0
+
+[[parts]]
+folder = "BJAM 5"
+files = { "bridge mute 6E" = 40, "bridge mute 5A" = 45, "bridge mute 3G" = 55, "bridge mute 2B" = 59, "bridge mute 1E" = 64 }

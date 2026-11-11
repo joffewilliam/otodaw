@@ -1,0 +1,26 @@
+name = "Electric bass finger"
+family = "bass"
+kind = "pitched"
+programs = [33]
+words = ["bass guitar", "fingered", "fingerstyle", "roundwound", "plucked"]
+licence = "CC0-1.0"
+credit = "Fashionbass (Karoryfer Samples); a Killer KB-Simmony bass guitar played and mapped by D. Smolken"
+source = "libs/fashionbass"
+licence_file = "karoryfer.fashionbass-master/LICENSE"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 150
+
+[options]
+step = 3
+layers = 3
+round_robins = 2
+max_seconds = 6
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.fashionbass-master/notes"
+match = '^(?P<note>[a-g]b?\d)_(?P<dyn>pp|p|mf|f|ff)_rr(?P<rr>\d)$'
+dyn = ["p", "mf", "ff"]

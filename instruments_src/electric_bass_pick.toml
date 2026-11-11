@@ -1,0 +1,24 @@
+name = "Electric bass pick"
+family = "bass"
+kind = "pitched"
+programs = [34]
+words = ["bass guitar", "picked", "plectrum", "rock", "plucked"]
+licence = "CC0-1.0"
+credit = "Black And Blue Basses (Karoryfer Samples); the baby blue bass, played with a pick on the bridge pickup"
+source = "libs/black_and_blue_basses"
+licence_file = "karoryfer.black-and-blue-basses-main/license"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 150
+
+[options]
+step = 2
+round_robins = 4
+max_seconds = 6
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.black-and-blue-basses-main/Samples/babyblue/reg"
+match = '^babyblue_(?P<note>[a-g]b?\d)_(?P<dyn>f|ff)_rr(?P<rr>\d)$'

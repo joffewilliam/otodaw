@@ -1,0 +1,23 @@
+name = "Nylon guitar"
+family = "guitar"
+kind = "pitched"
+programs = [24]
+words = ["classical", "spanish", "acoustic", "nylon string", "fingerstyle", "plucked"]
+licence = "CC0-1.0"
+credit = "FreePats Spanish Classical Guitar; recorded and edited by Roberto for the FreePats project"
+source = "libs/spanish_classical_guitar"
+licence_file = "SpanishClassicalGuitar-SFZ+FLAC-20190618/cc0.txt"
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 400
+
+[options]
+step = 1
+max_seconds = 7
+fade_seconds = 1.5
+
+[[parts]]
+folder = "SpanishClassicalGuitar-SFZ+FLAC-20190618/samples"
+match = '^(?P<note>[A-G]#?\d)$'

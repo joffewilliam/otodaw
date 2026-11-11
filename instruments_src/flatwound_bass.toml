@@ -1,0 +1,25 @@
+name = "Flatwound bass"
+family = "bass"
+kind = "pitched"
+programs = []
+words = ["bass guitar", "electric bass", "flatwounds", "fingered", "vintage", "plucked"]
+licence = "CC0-1.0"
+credit = "Swagbass (Karoryfer Samples); a bass guitar with flatwound strings played and mapped by D. Smolken"
+source = "libs/swagbass"
+licence_file = "karoryfer.swagbass-master/LICENSE"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 150
+
+[options]
+step = 3
+layers = 3
+round_robins = 3
+max_seconds = 6
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.swagbass-master/notes"
+match = '^(?P<note>[a-g]b?\d)_(?P<dyn>p|f|fff)_rr(?P<rr>\d)$'
