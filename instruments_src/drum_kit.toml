@@ -1,0 +1,401 @@
+name = "Drum kit"
+family = "drums"
+kind = "kit"
+programs = [0]
+words = ["acoustic", "kit", "funk", "rock", "general midi", "percussion", "standard"]
+licence = "CC0-1.0"
+credit = "Big Rusty Drums (Karoryfer Samples); hand percussion from the Versilian Community Sample Library, Versilian Studios LLC"
+source = "libs/big_rusty_drums"
+licence_file = "LICENSE"
+demo = "kit"
+
+[envelope]
+release_ms = 60
+
+[options]
+layer_range_db = 8
+layers = 3
+round_robins = 2
+max_seconds = 6
+fade_seconds = 1.0
+
+[[keys]]
+key = 35
+name = "Kick (open)"
+folder = "Samples/kick_24_nodamp/kick"
+match = '^k_nodamp_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["kick", "oh"]
+
+[[keys]]
+key = 36
+name = "Kick"
+folder = "Samples/kick_24/kick"
+match = '^k_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["kick", "oh"]
+
+[[keys]]
+key = 37
+name = "Side stick"
+folder = "Samples/snare_14/sidestick"
+match = '^sn_ss_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["top", "btm", "oh"]
+
+[[keys]]
+key = 38
+name = "Snare"
+folder = "Samples/snare_14/center"
+match = '^sn_center_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["top", "btm", "oh"]
+round_robins = 3
+
+[[keys]]
+key = 39
+name = "Hand clap"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Claps"
+match = '^Clap_rr(?P<rr>\d)$'
+level_db = -6.0
+round_robins = 4
+
+[[keys]]
+key = 40
+name = "Snare rimshot"
+folder = "Samples/snare_14/rimshot"
+match = '^sn_rims_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["top", "btm", "oh"]
+
+[[keys]]
+key = 41
+name = "Low floor tom"
+folder = "Samples/tom_18/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+tune = -2.0
+
+[[keys]]
+key = 42
+name = "Closed hi-hat"
+folder = "Samples/hihat_14/tc"
+match = '^ht_tc_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+choke = 1
+round_robins = 3
+
+[[keys]]
+key = 43
+name = "High floor tom"
+folder = "Samples/tom_18/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+
+[[keys]]
+key = 44
+name = "Pedal hi-hat"
+folder = "Samples/hihat_14/chik"
+match = '^ht_chik_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+choke = 1
+
+[[keys]]
+key = 45
+name = "Low tom"
+folder = "Samples/tom_15/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+tune = -1.0
+
+[[keys]]
+key = 46
+name = "Open hi-hat"
+folder = "Samples/hihat_14/open"
+match = '^ht_open_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+choke = 1
+max_seconds = 4.0
+
+[[keys]]
+key = 47
+name = "Low-mid tom"
+folder = "Samples/tom_15/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+tune = 1.0
+
+[[keys]]
+key = 48
+name = "High-mid tom"
+folder = "Samples/tom_14/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+
+[[keys]]
+key = 49
+name = "Crash cymbal 1"
+folder = "Samples/crash_17/cr"
+match = '^cr_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 6.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 50
+name = "High tom"
+folder = "Samples/tom_14/center"
+match = '^t\d+_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+tune = 2.0
+
+[[keys]]
+key = 51
+name = "Ride cymbal 1"
+folder = "Samples/ride_22/rd"
+match = '^rd_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 52
+name = "China cymbal"
+folder = "Samples/china_18/cn"
+match = '^cn_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 53
+name = "Ride bell"
+folder = "Samples/ride_22/bl"
+match = '^rd_bl_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 54
+name = "Tambourine"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Tambourine 1"
+match = '^Tamb1_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 55
+name = "Splash cymbal (stack)"
+folder = "Samples/stack_3_layer/mid"
+match = '^st_mid_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 3.0
+fade_seconds = 1.0
+
+[[keys]]
+key = 56
+name = "Cowbell"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Cowbells"
+match = '^Cowbell1_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 57
+name = "Crash cymbal 2 (sizzle)"
+folder = "Samples/crash_sizzle_17/cr"
+match = '^crs_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 6.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 58
+name = "Vibraslap"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Vibraslap/Legacy"
+match = '^vibraslap_rr(?P<rr>\d)$'
+level_db = -6.0
+
+[[keys]]
+key = 59
+name = "Ride cymbal 2 (sizzle)"
+folder = "Samples/ride_sizzle_19/rd"
+match = '^rds_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+max_seconds = 5.0
+fade_seconds = 2.0
+
+[[keys]]
+key = 60
+name = "High bongo"
+source = "VCSL"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoH_Hit1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 61
+name = "Low bongo"
+source = "VCSL"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoL_Hit1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 62
+name = "Mute high conga"
+source = "VCSL"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Quinto_HitFM1_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+level_db = -6.0
+
+[[keys]]
+key = 63
+name = "Open high conga"
+source = "VCSL"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Quinto_HitN_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+level_db = -6.0
+
+[[keys]]
+key = 64
+name = "Low conga"
+source = "VCSL"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Tumba_HitN_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+level_db = -6.0
+
+[[keys]]
+key = 65
+name = "High timbale (tom rim)"
+folder = "Samples/tom_14/rc"
+match = '^t\d+_rc_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+
+[[keys]]
+key = 66
+name = "Low timbale (tom rim)"
+folder = "Samples/tom_15/rc"
+match = '^t\d+_rc_vl(?P<dyn>\d+)_rr(?P<rr>\d+)$'
+mic_folders = ["cl", "oh"]
+
+[[keys]]
+key = 67
+name = "High agogo"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Agogo Bells"
+match = '^Agogo_High_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 68
+name = "Low agogo"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Agogo Bells"
+match = '^Agogo_Low_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 69
+name = "Cabasa"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Cabasa"
+match = '^Cabasa1_Hit_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 70
+name = "Maracas (shaker)"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Shaker, Large"
+match = '^LShaker_Hit_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 71
+name = "Short whistle"
+source = "VCSL"
+folder = "Aerophones/Edge-blown Aerophones/Ball Whistle"
+match = "^Main_BallWhistle_Short"
+level_db = -6.0
+
+[[keys]]
+key = 72
+name = "Long whistle"
+source = "VCSL"
+folder = "Aerophones/Edge-blown Aerophones/Ball Whistle"
+match = "^Main_BallWhistle_Long"
+level_db = -6.0
+
+[[keys]]
+key = 73
+name = "Short guiro"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Guiro"
+match = '^Guiro_Hit_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 74
+name = "Long guiro"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Guiro"
+match = '^Guiro_Slow_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 75
+name = "Claves"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Claves"
+match = '^Claves1_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 76
+name = "High wood block"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Woodblock"
+match = '^wood_click_pp_rr(?P<rr>\d)$'
+level_db = -6.0
+tune = 4.0
+
+[[keys]]
+key = 77
+name = "Low wood block"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Woodblock"
+match = '^wood_click_pp_rr(?P<rr>\d)$'
+level_db = -6.0
+
+[[keys]]
+key = 78
+name = "Cabasa rub short (mute cuica key)"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Cabasa"
+match = '^Cabasa1_Rub_v(?P<dyn>1)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 79
+name = "Cabasa rub long (open cuica key)"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Cabasa"
+match = '^Cabasa1_Rub_v(?P<dyn>2)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 80
+name = "Mute triangle"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Triangles"
+match = '^Triangle3_HitM_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+
+[[keys]]
+key = 81
+name = "Open triangle"
+source = "VCSL"
+folder = "Idiophones/Struck Idiophones/Triangles"
+match = '^Triangle3_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+level_db = -6.0
+max_seconds = 4.0
+fade_seconds = 1.5

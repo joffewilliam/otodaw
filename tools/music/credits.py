@@ -9,12 +9,14 @@ the music-sample-credits markers (the game's credits file). Run it after adding 
 """
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LOCK = HERE / "assets.lock.json"
 OUT = HERE / "CREDITS.md"
 GAME = HERE.parent.parent / "assets" / "third_party" / "CREDITS.md"
+RECIPES = HERE.parent.parent / "instruments_src"
 START, END = "<!-- music-sample-credits:start (tools/music/credits.py) -->", "<!-- music-sample-credits:end -->"
 
 
@@ -39,7 +41,27 @@ def music_credits(libs):
     rows += [f"- {l['name']}" for l in libs if not l.get("ai_ok", True)]
     rows += ["", "## All libraries", "", "| Library | Group | Author | Licence | Source | Use |", "|---|---|---|---|---|---|"]
     rows += [f"| {l['name']} | {l['group']} | {l['author']} | {l['licence']} | {l['home']} | {l['use']} |" for l in libs]
+    inst = recorded_instruments()
+    if inst:
+        rows += ["", "## Recorded instruments shipped with the app", "",
+                 "The app's own instruments (`instruments/`) are built from the libraries below by "
+                 "`tools/music/build_instruments.py`, one recipe each in `instruments_src/`. Their audio is "
+                 "shipped, so only libraries that allow redistribution and sale are used: CC0, CC BY 4.0 and "
+                 "MIT. Each credit is in the instrument's `instrument.toml` and in `docs/licences.txt` "
+                 "(Help > Licences).", "",
+                 "| Instrument | Source | Licence | Credit |", "|---|---|---|---|"]
+        rows += [f"| {n} | {s} | {lic} | {c} |" for n, s, lic, c in inst]
     return "\n".join(rows) + "\n"
+
+
+def recorded_instruments():
+    """(name, source folders, licence, credit) of every recipe in instruments_src/."""
+    out = []
+    for f in sorted(RECIPES.glob("*.toml")):
+        r = tomllib.loads(f.read_text(encoding="utf-8"))
+        srcs = {r.get("source")} | {p.get("source") for p in r.get("parts", []) + r.get("keys", [])}
+        out.append((r["name"], ", ".join(sorted(s.split("/")[-1] for s in srcs if s)), r["licence"], r["credit"].replace("|", "/")))
+    return sorted(out)
 
 
 def game_block(libs):
@@ -64,7 +86,9 @@ def game_text(libs):
 
 def main():
     libs = libraries()
-    want = {OUT: music_credits(libs), GAME: game_text(libs)}
+    want = {OUT: music_credits(libs)}
+    if GAME.exists():  # the game's credits file is in the game's repository only
+        want[GAME] = game_text(libs)
     stale = [p for p, t in want.items() if not p.exists() or p.read_text(encoding="utf-8") != t]
     if "--check" in sys.argv:
         for p in stale:

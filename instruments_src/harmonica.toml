@@ -1,0 +1,21 @@
+name = "Harmonica"
+family = "reed"
+kind = "pitched"
+programs = [22]
+words = ["chromatic", "hohner", "blues", "mouth organ", "folk"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 8
+release_ms = 150
+
+[options]
+step = 3
+max_seconds = 6
+
+[[parts]]
+folder = "Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Normal"

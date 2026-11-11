@@ -1,0 +1,22 @@
+name = "Double bass bowed"
+family = "strings"
+kind = "pitched"
+programs = [43]
+words = ["contrabass", "upright", "arco", "solo", "orchestra"]
+licence = "CC0-1.0"
+credit = "Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof"
+source = "libs/meatbass"
+licence_file = "karoryfer.meatbass-master/LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 10
+release_ms = 220
+
+[options]
+step = 3
+
+[[parts]]
+folder = "karoryfer.meatbass-master/Samples/arco_looped"
+match = '^(?P<note>[a-g]b?\d)_vl(?P<dyn>\d)_(?P<rr>down)$'
+loops = true

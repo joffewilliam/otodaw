@@ -1,0 +1,22 @@
+name = "Violas"
+family = "strings"
+kind = "pitched"
+programs = [41]
+words = ["section", "ensemble", "sustained", "bowed", "orchestra", "viola"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 25
+release_ms = 350
+
+[options]
+step = 3
+max_seconds = 7
+fade_seconds = 0.6
+
+[[parts]]
+folder = "Strings/Viola Section/susvib"

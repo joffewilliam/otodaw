@@ -1,0 +1,37 @@
+name = "Brass section"
+family = "brass"
+kind = "pitched"
+programs = [61, 62]
+words = ["ensemble", "orchestra", "trumpet", "trombone", "horn", "fanfare"]
+range = [34, 86]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "chordal"
+blend = true
+
+[envelope]
+attack_ms = 5
+release_ms = 180
+
+[options]
+step = 3
+layers = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/Tenor Trombone/sus"
+keys = [34, 67]
+fade_keys = 5
+
+[[parts]]
+folder = "Brass/F Horn/sus"
+keys = [41, 74]
+fade_keys = 5
+
+[[parts]]
+folder = "Brass/Trumpet/sus"
+keys = [55, 86]
+fade_keys = 5

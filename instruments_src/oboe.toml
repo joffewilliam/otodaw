@@ -1,0 +1,22 @@
+name = "Oboe"
+family = "woodwind"
+kind = "pitched"
+programs = [68]
+words = ["solo", "orchestra", "reed"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 140
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Woodwinds/Oboe/Sus"

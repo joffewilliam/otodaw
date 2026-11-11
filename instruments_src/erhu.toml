@@ -1,0 +1,21 @@
+name = "Erhu"
+family = "world"
+kind = "pitched"
+programs = [110]
+words = ["chinese", "fiddle", "bowed", "solo", "folk"]
+licence = "CC0-1.0"
+credit = "Aliexpress Erhu (sfzinstruments)"
+source = "libs/aliexpress_erhu"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 8
+release_ms = 200
+
+[options]
+step = 2
+max_seconds = 6
+
+[[parts]]
+folder = "Samples/sus"

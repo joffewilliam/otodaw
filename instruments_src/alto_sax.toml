@@ -1,0 +1,22 @@
+name = "Alto sax"
+family = "sax"
+kind = "pitched"
+programs = [65]
+words = ["solo", "saxophone", "jazz"]
+licence = "CC0-1.0"
+credit = "Weresax (Karoryfer Samples)"
+source = "libs/weresax"
+licence_file = "Weresax/LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 140
+
+[options]
+step = 3
+
+[[parts]]
+folder = "Weresax/Samples/alto"
+match = '^(?P<note>[a-g]b?\d)_(?P<dyn>p|f)_rr(?P<rr>1)_cnd$'
+loops = true

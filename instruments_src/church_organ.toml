@@ -1,0 +1,22 @@
+name = "Church organ"
+family = "organ"
+kind = "pitched"
+programs = [19]
+words = ["pipe organ", "cathedral", "keys", "full"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 5
+release_ms = 300
+
+[options]
+step = 3
+max_seconds = 9
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Aerophones/Edge-blown Aerophones/Pipe Organ/Loud"

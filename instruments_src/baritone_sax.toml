@@ -1,0 +1,22 @@
+name = "Baritone sax"
+family = "sax"
+kind = "pitched"
+programs = [67]
+words = ["solo", "saxophone", "jazz", "bari"]
+licence = "CC0-1.0"
+credit = "Bear Sax (Karoryfer Samples); a 1926 Conn baritone saxophone"
+source = "libs/bear_sax"
+licence_file = "Bear_Sax/LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 140
+
+[options]
+step = 3
+
+[[parts]]
+folder = "Bear_Sax/Samples"
+match = '^(?P<note>[a-g]b?\d)_looped_(?P<dyn>p|f)$'
+loops = true

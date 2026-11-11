@@ -1,0 +1,42 @@
+name = "String section"
+family = "strings"
+kind = "pitched"
+programs = [48, 49, 50, 51]
+words = ["ensemble", "orchestra", "sustained", "bowed", "violins", "violas", "cellos", "basses"]
+range = [28, 90]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "chordal"
+blend = true
+
+[envelope]
+attack_ms = 30
+release_ms = 400
+
+[options]
+step = 3
+layers = 2
+max_seconds = 7
+fade_seconds = 0.6
+
+[[parts]]
+folder = "Strings/Solo Contrabass/SusVib"
+keys = [28, 47]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Cello Section/susvib"
+keys = [36, 67]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Viola Section/susvib"
+keys = [48, 79]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Violin Section/susVib"
+keys = [55, 96]
+fade_keys = 6

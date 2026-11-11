@@ -2,7 +2,7 @@
 // app links. Run `python editor/tools/licences.py` after a dependency change to refresh it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { LICENCES_COMMAND, LICENCES_FILE } from "../src/licences/model.ts";
 
 const here = (p: string) => new URL(p, import.meta.url);
@@ -49,4 +49,34 @@ test("the file names every Rust crate that the app links", () => {
     assert.ok(locked.has(`${name} ${ver}`), `${name} ${ver} is in Cargo.lock`);
     assert.ok(t.includes(`${name} ${ver}`), `${name} ${ver} is in licences.txt`);
   }
+});
+
+test("the file credits every recorded instrument and has the CC BY and MIT notices", () => {
+  // run `python editor/tools/licences.py --instruments` after a change to instruments_src/
+  const t = text("../../" + LICENCES_FILE);
+  const md = text("../../docs/licences.md");
+  const folder = here("../../instruments_src/");
+  const recipes = readdirSync(folder).filter((f) => f.endsWith(".toml"));
+  assert.ok(recipes.length >= 40, `only ${recipes.length} recipes`);
+  const section = t.slice(t.indexOf("Recorded instruments that come with the app"));
+  assert.ok(section.length > 1000, "the recorded instruments' section exists");
+  const value = (src: string, key: string): string => JSON.parse(src.match(new RegExp(`^${key} = (".*")$`, "m"))?.[1] ?? '""');
+  for (const f of recipes) {
+    const src = readFileSync(new URL(f, folder), "utf8");
+    const name = value(src, "name"), licence = value(src, "licence"), credit = value(src, "credit");
+    assert.match(licence, /^(CC0-1\.0|CC-BY-4\.0|MIT)$/, `${f}: a licence the app may ship`);
+    assert.ok(credit.length > 5, `${f} has a credit`);
+    assert.ok(section.includes(`  ${name}: ${licence}\n    ${credit}\n`), `${name} is credited in licences.txt`);
+    assert.ok(md.includes(`| ${name} | `), `${name} is in licences.md`);
+  }
+  for (const f of readdirSync(new URL("notices/", folder))) {
+    const notice = readFileSync(new URL("notices/" + f, folder), "utf8").replace(/\r\n/g, "\n").trim();
+    assert.ok(section.includes(notice), `the notice ${f} is in licences.txt`);
+  }
+  assert.match(section, /Creative Commons Attribution 4\.0 International/);
+  assert.match(section, /https:\/\/doi\.org\/10\.5281\/zenodo\.1442513/);
+  assert.match(section, /epic-choir by thepok/);
+  assert.match(section, /Malaclypse the Younger/);
+  assert.match(section, /Permission is hereby granted, free of charge/);
+  assert.match(section, /alterations which are distributed are to be attributed/);
 });

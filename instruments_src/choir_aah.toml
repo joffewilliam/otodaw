@@ -1,0 +1,47 @@
+name = "Choir aah"
+family = "choir"
+kind = "pitched"
+programs = [52]
+words = ["voices", "vocal", "aahs", "satb", "ensemble"]
+range = [41, 82]
+licence = "CC-BY-4.0"
+credit = "Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0, https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok; changes: sections mixed across the range, re-pitched, trimmed, levelled and converted to FLAC for otodaw"
+source = "libs/epic_choir"
+licence_file = "LICENSE"
+demo = "chordal"
+blend = true
+
+[envelope]
+attack_ms = 30
+release_ms = 450
+
+[options]
+step = 3
+layers = 3
+max_seconds = 8
+fade_seconds = 0.5
+octave = 0
+
+[[parts]]
+folder = "samples/B"
+keys = [36, 62]
+fade_keys = 4
+match = '^B_ah_(?P<dyn>p|mf|f)_(?P<note>[A-G]s?\d)$'
+
+[[parts]]
+folder = "samples/T"
+keys = [45, 69]
+fade_keys = 4
+match = '^T_ah_(?P<dyn>p|mf|f)_(?P<note>[A-G]s?\d)$'
+
+[[parts]]
+folder = "samples/A"
+keys = [53, 77]
+fade_keys = 4
+match = '^A_ah_(?P<dyn>p|mf|f)_(?P<note>[A-G]s?\d)$'
+
+[[parts]]
+folder = "samples/S"
+keys = [58, 88]
+fade_keys = 4
+match = '^S_ah_(?P<dyn>p|mf|f)_(?P<note>[A-G]s?\d)$'

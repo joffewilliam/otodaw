@@ -1,6 +1,8 @@
 """Write docs/licences.md: every third-party part the installer ships, with its licence.
 
 Run from the repository: python editor/tools/licences.py
+After a change to the recorded instruments only (`instruments_src/`):
+python editor/tools/licences.py --instruments rewrites just their section in both files.
 Reads `cargo tree` (normal dependencies of the app and the plugin host, Windows target), the
 npm packages the page bundles (package.json dependencies and what they pull in), and the
 vendored C++ headers. Flags every licence that isn't MIT, Apache 2.0, BSD, zlib, ISC, MPL 2.0,
@@ -12,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EDITOR = os.path.join(ROOT, "editor")
@@ -124,10 +127,87 @@ def write_texts(cr, nm):
             lines += [f"  {p}: {lic_of.get((name, ver), '')}", f"    authors: {authors or 'not given'}",
                       f"    source: {repo or 'not given'}"]
         lines += [""]
+    lines += instruments_txt()
     out = os.path.join(ROOT, "docs", "licences.txt")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
     print(f"{out}: {os.path.getsize(out)} bytes, {len(order)} distinct texts, {len(missing)} parts without a licence file")
+
+
+INSTRUMENTS_MD = "## Recorded instruments"
+INSTRUMENTS_TXT = "Recorded instruments that come with the app"
+BAR = "=" * 78
+
+
+def recorded_instruments():
+    """The instruments the installer ships, from their recipes: (name, sources, licence, credit)."""
+    out = []
+    folder = os.path.join(ROOT, "instruments_src")
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not f.endswith(".toml"):
+            continue
+        with open(os.path.join(folder, f), "rb") as h:
+            r = tomllib.load(h)
+        srcs = {r.get("source")} | {p.get("source") for p in r.get("parts", []) + r.get("keys", [])}
+        out.append((r["name"], sorted(s.split("/")[-1] for s in srcs if s), r["licence"], r["credit"]))
+    return sorted(out)
+
+
+def instrument_notices():
+    """The notices a source's licence asks to be passed on (instruments_src/notices/*.txt)."""
+    folder = os.path.join(ROOT, "instruments_src", "notices")
+    return [(f[:-4], read_text(os.path.join(folder, f)))
+            for f in sorted(os.listdir(folder)) if f.endswith(".txt")] if os.path.isdir(folder) else []
+
+
+def instruments_md():
+    inst = recorded_instruments()
+    bad = [n for n, _, lic, _ in inst if lic not in ("CC0-1.0", "CC-BY-4.0", "MIT")]
+    lines = [INSTRUMENTS_MD, "",
+             f"The {len(inst)} instruments in `instruments/` are shipped. `tools/music/build_instruments.py` builds",
+             "them from the recipes in `instruments_src/`, only from recordings that may be redistributed and",
+             "sold: CC0, CC BY 4.0 and MIT. `docs/licences.txt` lists each one's credit and prints the notices",
+             "that CC BY 4.0 and MIT ask for (`instruments_src/notices/`).",
+             "",
+             "| Instrument | Source | Licence | Credit |", "|---|---|---|---|"]
+    lines += [f"| {n} | {', '.join(s)} | {lic}{' **check**' if n in bad else ''} | {c.replace('|', '/')} |" for n, s, lic, c in inst]
+    return lines + [""]
+
+
+def instruments_txt():
+    inst = recorded_instruments()
+    lines = [BAR, INSTRUMENTS_TXT, BAR, "",
+             "Each instrument is built from the recordings named here. CC0-1.0 recordings are in the",
+             "public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.", ""]
+    for n, s, lic, c in inst:
+        lines += [f"  {n}: {lic}", f"    {c}"]
+    lines += [""]
+    for name, text in instrument_notices():
+        used = [n for n, s, _, _ in inst if name in s]
+        lines += [BAR, "Used by:"] + ["  " + n + " (instrument)" for n in used] + [BAR, "", text, ""]
+    return lines
+
+
+def instruments_only():
+    """Rewrite the recorded instruments' section of both files, nothing else."""
+    md = os.path.join(ROOT, "docs", "licences.md")
+    with open(md, encoding="utf-8") as f:
+        text = f.read()
+    if INSTRUMENTS_MD in text:
+        a = text.index(INSTRUMENTS_MD)
+        b = text.index("\n## ", a + 1) + 1
+    else:
+        a = b = text.index("## Plugin host and vendored code")
+    with open(md, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text[:a] + "\n".join(instruments_md()) + "\n" + text[b:])
+    txt = os.path.join(ROOT, "docs", "licences.txt")
+    with open(txt, encoding="utf-8") as f:
+        text = f.read()
+    head = BAR + "\n" + INSTRUMENTS_TXT
+    a = text.index(head) if head in text else len(text.rstrip("\n")) + 1
+    with open(txt, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text[:a].rstrip("\n") + "\n" + "\n".join(instruments_txt()))
+    print(f"{md} and {txt}: {len(recorded_instruments())} recorded instruments")
 
 
 def crates():
@@ -183,6 +263,8 @@ def row(name, ver, lic):
 
 
 def main():
+    if "--instruments" in sys.argv:
+        return instruments_only()
     cr = crates()
     nm = npm()
     flagged = [(n, v, l) for (n, v), l in cr if not acceptable(l)] + [(n, v, l) for n, (v, l) in nm if not acceptable(l)]
@@ -218,12 +300,14 @@ def main():
         "  their output is fine; shipping Surge XT inside the installer would bring GPL 3 terms.",
         "- **Sample libraries** are not shipped. Several forbid redistribution; their terms are in",
         "  `tools/music/CREDITS.md` and `tools/music/assets.lock.json` (both shipped, for the",
-        "  browser's licence column).",
+        "  browser's licence column). The recorded instruments below are shipped: they are built only",
+        "  from libraries that allow it.",
         "- **WebView2** is Microsoft's runtime, already part of Windows 11; the installer downloads",
         "  its bootstrapper only when it's missing.",
         "- The **Visual C++ runtime** is linked into both exes (`editor/.cargo/config.toml`,",
         "  `+crt-static`), so a clean PC needs no redistributable.",
         "",
+    ] + instruments_md() + [
         "## Plugin host and vendored code",
         "",
         "| Part | Where | Licence |",

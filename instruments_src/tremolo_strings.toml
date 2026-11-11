@@ -1,0 +1,46 @@
+name = "Tremolo strings"
+family = "strings"
+kind = "pitched"
+programs = [44]
+words = ["ensemble", "orchestra", "tremolando", "section", "tense"]
+range = [30, 90]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "chordal"
+blend = true
+
+[envelope]
+attack_ms = 15
+release_ms = 300
+
+[options]
+step = 3
+# one layer: the source's loud tremolo is no brighter than its soft one
+layers = 1
+max_seconds = 5
+fade_seconds = 0.6
+tune = true
+
+[[parts]]
+folder = "Strings/Solo Contrabass/Trem"
+# the lowest recording has no readable pitch
+skip = '_E0_'
+keys = [28, 47]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Cello Section/trem"
+keys = [36, 67]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Viola Section/trem"
+keys = [48, 79]
+fade_keys = 6
+
+[[parts]]
+folder = "Strings/Violin Section/Trem"
+keys = [55, 96]
+fade_keys = 6
