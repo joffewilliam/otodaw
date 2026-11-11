@@ -163,14 +163,16 @@ impl<M: Model> Device for Generated<M> {
         let mut cur = Cursor::default();
         let mut i = 0;
         while i < n {
-            while let Some(e) = cur.due(ctx.events, i) {
-                self.event(e);
-            }
+            // the control step first: a note that starts on this frame is struck with the values
+            // the lanes have here (a stroke reads the mallet, the place and the tuning once)
             let phase = (self.frame % CONTROL as u64) as usize;
             if phase == 0 {
                 self.params.control(ctx.automation, i);
                 self.bend_step();
                 self.model.control(&self.params);
+            }
+            while let Some(e) = cur.due(ctx.events, i) {
+                self.event(e);
             }
             let run = (CONTROL - phase).min(cur.next_offset(ctx.events, n) - i).max(1).min(n - i);
             let (l, r) = (&mut out_l[i..i + run], &mut out_r[i..i + run]);
