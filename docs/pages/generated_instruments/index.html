@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Generated instruments</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 24px 32px 80px; background: #15171a; color: #e6e6e6; font: 15px/1.4 system-ui, Segoe UI, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 16px; margin: 36px 0 10px; font-weight: 600; color: #9aa4b0; }
+  #count { color: #9aa4b0; margin-bottom: 8px; }
+  .inst { background: #1e2126; border: 1px solid #2c3037; border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+  .inst.yes { border-color: #3d8f5a; }
+  .inst.no { border-color: #a14848; }
+  .head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .name { font-size: 17px; font-weight: 600; flex: 1; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #3a3f47; background: #262a30; color: #e6e6e6; cursor: pointer; }
+  button:hover { background: #2f343b; }
+  button.on.yes { background: #2f6b45; border-color: #3d8f5a; }
+  button.on.no { background: #7a3636; border-color: #a14848; }
+  .takes { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; }
+  .take .label { font-size: 13px; color: #b9c1cb; min-height: 36px; margin-bottom: 4px; }
+  audio { width: 100%; height: 36px; }
+  input.note { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 6px 8px; border-radius: 6px; border: 1px solid #3a3f47; background: #15171a; color: #e6e6e6; font: inherit; }
+  @media (max-width: 1100px) { .takes { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<h1>Generated instruments</h1>
+<div id="count"></div>
+<div id="list"></div>
+<script>
+const FAMILIES = [
+  ['strings', 'Plucked and struck strings'],
+  ['percussion_keys', 'Percussion and keys'],
+  ['sustained', 'Bowed, blown and voice'],
+];
+const PICKS = 'generated_instruments';
+let picks = {};
+
+function plain(id) {
+  const s = String(id).replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function save() {
+  fetch('/picks/' + PICKS, { method: 'POST', body: JSON.stringify(picks) });
+  count();
+}
+function count() {
+  const all = document.querySelectorAll('.inst').length;
+  const done = Object.values(picks).filter(p => p && p.pick).length;
+  document.getElementById('count').textContent = done + ' of ' + all + ' marked';
+}
+function entries(data) {
+  const rows = Array.isArray(data) ? data : (data.files || data.demos || data.items || []);
+  return rows.map(r => ({
+    file: r.file || r.path || r.name,
+    instrument: r.instrument || r.instrument_name || r.plain_name || '',
+    label: r.settings || r.parameters_plain || r.parameters || r.what || r.description || '',
+    isDefault: !/variation/i.test(r.file || ''),
+  })).filter(r => r.file);
+}
+function card(family, id, rows) {
+  const key = family + '/' + id;
+  const el = document.createElement('div');
+  el.className = 'inst';
+  const p = picks[key] || {};
+  if (p.pick) el.classList.add(p.pick);
+  const head = document.createElement('div');
+  head.className = 'head';
+  const name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = plain(id);
+  head.appendChild(name);
+  for (const [val, text] of [['yes', 'Sounds right'], ['no', 'Not right']]) {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.className = val + (p.pick === val ? ' on' : '');
+    b.onclick = () => {
+      const cur = picks[key] || (picks[key] = {});
+      cur.pick = cur.pick === val ? '' : val;
+      el.classList.remove('yes', 'no');
+      if (cur.pick) el.classList.add(cur.pick);
+      head.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.classList.contains(cur.pick || '-')));
+      save();
+    };
+    head.appendChild(b);
+  }
+  el.appendChild(head);
+  const takes = document.createElement('div');
+  takes.className = 'takes';
+  rows.sort((a, b) => (b.isDefault - a.isDefault) || a.file.localeCompare(b.file));
+  for (const r of rows) {
+    const t = document.createElement('div');
+    t.className = 'take';
+    const l = document.createElement('div');
+    l.className = 'label';
+    l.textContent = r.isDefault ? 'Default' : r.label;
+    const a = document.createElement('audio');
+    a.controls = true;
+    a.preload = 'metadata';
+    a.src = 'audio/' + family + '/' + r.file;
+    a.addEventListener('play', () => document.querySelectorAll('audio').forEach(o => { if (o !== a) o.pause(); }));
+    t.append(l, a);
+    takes.appendChild(t);
+  }
+  el.appendChild(takes);
+  const note = document.createElement('input');
+  note.className = 'note';
+  note.placeholder = 'Note';
+  note.value = p.note || '';
+  note.onchange = () => { (picks[key] || (picks[key] = {})).note = note.value; save(); };
+  el.appendChild(note);
+  return el;
+}
+async function load() {
+  try { picks = await (await fetch('/picks/' + PICKS)).json(); } catch (e) { picks = {}; }
+  const list = document.getElementById('list');
+  for (const [family, title] of FAMILIES) {
+    let data;
+    try {
+      const r = await fetch('audio/' + family + '/demo_list.json', { cache: 'no-store' });
+      if (!r.ok) continue;
+      data = await r.json();
+    } catch (e) { continue; }
+    const byInst = new Map();
+    for (const r of entries(data)) {
+      const id = r.file.replace(/_(phrase|variation_\d+)\.wav$/i, '');
+      if (!byInst.has(id)) byInst.set(id, []);
+      byInst.get(id).push(r);
+    }
+    if (!byInst.size) continue;
+    const h = document.createElement('h2');
+    h.textContent = title;
+    list.appendChild(h);
+    for (const [id, rows] of byInst) list.appendChild(card(family, id, rows));
+  }
+  count();
+}
+load();
+</script>
+</body>
+</html>

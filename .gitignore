@@ -63,3 +63,4 @@ editor/src-tauri/gen/
 /docs/pages/trailer/*.mp4
 /docs/pages/trailer-tests/*.mp4
 /docs/pages/trailer-cut/*.mp4
+/docs/pages/generated_instruments/audio/
