@@ -258,10 +258,13 @@ fn mid_side_db(x: &[Vec<f32>; 2]) -> (f64, f64) {
 struct Row(&'static str, &'static str, &'static str, f64, f64);
 
 const BASIC: [Row; 19] = [
-    // RBJ biquads in f64 against Pedalboard's f32 filters: the 80 Hz cut cascade shows the f32 noise
+    // biquads in f64 against Pedalboard's f32 filters: the 80 Hz cut cascade shows the f32 noise
     Row("eq lowcut 80Hz slope=24", "eq_a.py.f32", "", 0.001, -95.0),
-    Row("eq bell 3kHz 3dB q=2", "eq_b.py.f32", "", 0.001, -120.0),
-    Row("eq highshelf 8kHz -6dB", "eq_c.py.f32", "", 0.001, -120.0),
+    // differs: the eq's shapes follow the analog curve to the top of the band (`biquad::matched`);
+    // the Python eq is RBJ, which squashes the curve towards 24 kHz. The bell at 3 kHz differs by
+    // a few hundredths of a dB above 10 kHz, the shelf at 8 kHz by up to about 1 dB near 20 kHz.
+    Row("eq bell 3kHz 3dB q=2", "eq_b.py.f32", "eq_b.rs.f32", 0.02, -50.0),
+    Row("eq highshelf 8kHz -6dB", "eq_c.py.f32", "eq_c.rs.f32", 0.2, -25.0),
     // 1 ms look-ahead and a 32-frame peak against the Python effect's 32-frame blocks
     Row("comp", "comp_a.py.f32", "", 0.01, -70.0),
     // 10:1, the ratio where a lower-reading detector shows most (it was +0.84 dB, null -17.8 dB,
