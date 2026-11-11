@@ -77,6 +77,10 @@ export function targets(song: Song, track: string, effects: EffectInfo[], plugin
     { track, param: "polarity", fx: null, label: "Polarity", kind: "other", lo: 0, hi: 1, unit: "", steps: 1, editable: true },
     { track, param: "stereo_sep", fx: null, label: "Stereo", kind: "other", lo: -100, hi: 100, unit: "%", editable: true },
   );
+  // a send's level is a lane in dB, drawn like the fader
+  for (const r of Object.keys(t.sends || {})) {
+    out.push({ track, param: `send:${r}`, fx: null, label: `Send to ${r}`, kind: "volume", lo: SILENT_DB, hi: 6, unit: "dB", editable: true });
+  }
   return out;
 }
 
@@ -161,7 +165,7 @@ export function fromPos(t: Target, pos: number): number {
   pos = Math.min(1, Math.max(0, pos));
   if (t.kind === "volume") {
     const db = posToDb(pos);
-    return !isFinite(db) || db <= SILENT_DB ? SILENT_DB : Math.round(db * 10) / 10;
+    return !isFinite(db) || db <= SILENT_DB ? SILENT_DB : Math.min(t.hi, Math.round(db * 10) / 10);
   }
   if (t.kind === "pan") {
     const v = t.lo + pos * (t.hi - t.lo);
@@ -318,7 +322,7 @@ export function pointAt(points: Point[], xy: (p: Point) => [number, number], x: 
 
 // ------------------------------------------------------------------ the command
 /// The param as `automate` takes it.
-const paramWord = (t: Target) => (t.kind === "volume" ? "volume" : t.param);
+const paramWord = (t: Target) => (t.param === "volume_db" ? "volume" : t.param);
 
 /// `~0.5` or `~hold` after a point in the `automate` line; nothing for a straight line.
 const bendWord = (p: Point) => {

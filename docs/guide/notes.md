@@ -56,9 +56,10 @@ A drum kit instrument (`Drum kit`, `Drum machine kit`, `Brush kit`) plays one dr
 F#2 Closed hi-hat, A#2 Open hi-hat`). Note text is scale degrees, so give the clip
 `key="C major" octave=2`: then the degrees are fixed keys in any song key.
 
-Give the track a drum name (`drums`, `drum_kit`, `kick`, `hat`) or put it in a group named
-`drums`. The key check skips such a track; under any other name it reports every clap and hat
-as a note outside the key.
+The key check skips a track that loads a drum kit, the drum sampler, a percussion instrument or
+a synth drum preset (`Synth kick`, `Synth snare`), whatever its name. For a plugin or a synth
+sound of your own, give the track a drum name (`drums`, `kick`, `hat`) or put it in a group named
+`drums`; under any other name the check reports every clap and hat as a note outside the key.
 
 | Degree | Key | Usual drum |
 |---|---|---|

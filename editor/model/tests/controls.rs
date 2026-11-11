@@ -399,7 +399,7 @@ fn a_built_in_effect_lists_its_values_ranges_and_choices() {
     let out = e.run("fx keys show eq band 2");
     assert_eq!(out[0], "keys effect 1: eq lowcut 120Hz: 6 of 48 controls have band 2");
     assert!(out[1].starts_with("  \"b2_mode\" = "), "{out:?}");
-    e.fails("fx keys show", "fx <track> show <n|effect|instrument> [<words>]");
+    e.fails("fx keys show", "fx <track> show <n|effect|instrument> [changed] [<words>]");
     e.fails("fx keys show 9", "effect 9: the chain has 3");
     e.fails("fx keys show reverb", "effect 'reverb' is not in the chain");
     e.fails("fx lead show instrument", "lead has no instrument; put one on it with: track set lead instrument=\"<name>\"");
@@ -479,6 +479,52 @@ fn a_wrong_control_name_lists_the_closest_and_the_command_that_lists_all() {
     e.fails("fx lead set instrument \"A shape\"=sqare", "Synth A shape 'sqare': use one of sine, triangle, saw, square");
     e.fails("fx lead set instrument \"A on\"=maybe", "Synth A on 'maybe': use on or off");
     e.fails("fx lead set instrument \"Mod 1 target\"=lfo", "Synth Mod 1 target 'lfo': use one of none, pitch, A pitch");
+}
+
+#[test]
+fn changed_lists_only_the_controls_that_differ_from_the_start() {
+    let mut e = T::new("changed");
+    e.run("track set lead instrument=synth");
+    assert_eq!(e.run("fx lead show instrument changed"), ["lead instrument: Synth (built-in): no control differs from the defaults"]);
+    e.run("fx lead set instrument \"Filter 1 cutoff\"=800Hz \"A shape\"=square");
+    let out = e.run("fx lead show instrument changed");
+    let n = music_model::builtin::params("synth").len();
+    assert_eq!(out[0], format!("lead instrument: Synth (built-in): 2 of {n} controls differ from the defaults"));
+    assert_eq!(out[1], "  preset: none (preset=<name> loads one and takes back the values set)");
+    let rows: Vec<&String> = out.iter().filter(|l| l.starts_with("  \"")).collect();
+    assert_eq!(rows.len(), 2, "{out:?}");
+    assert!(rows.iter().any(|r| r.starts_with("  \"Filter 1 cutoff\" = 800 Hz [") && r.ends_with(", default 20000 Hz")), "{out:?}");
+    assert!(rows.iter().any(|r| r.starts_with("  \"A shape\" = square [")), "{out:?}");
+    assert_eq!(out.last().unwrap(), "set one with: fx lead set instrument \"<name>\"=<value>");
+    // with words: only the changed controls that have them
+    let out = e.run("fx lead show instrument changed filter");
+    assert_eq!(out[0], format!("lead instrument: Synth (built-in): 1 of {n} controls with filter differ from the defaults"));
+    assert_eq!(out.len(), 3, "{out:?}");
+    // a value set back to where it started is not changed
+    e.run("fx lead set instrument \"A shape\"=default");
+    assert!(e.run("fx lead show instrument changed")[0].contains(": 1 of "));
+    // a built-in effect against its defaults
+    e.run("fx lead add filter lp 2kHz");
+    let out = e.run("fx lead show 1 changed");
+    assert!(out[0].starts_with("lead effect 1: filter lp 2kHz: ") && out[0].ends_with("differ from the defaults"), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("  \"cutoff\" = 2kHz")), "{out:?}");
+}
+
+#[test]
+fn an_instrument_control_takes_its_own_unit() {
+    let mut e = T::new("units");
+    e.run("track set lead instrument=synth");
+    let out = e.run("automate lead \"Filter 1 cutoff\" 1:400Hz 3:1.2kHz 5:2000 fx=instrument");
+    assert!(out[0].ends_with("1:400, 3:1200, 5:2000"), "{out:?}");
+    let out = e.run("automate lead \"Amp attack\" 1:250ms 3:0.5s fx=instrument");
+    assert!(out[0].ends_with("1:250, 3:500"), "{out:?}");
+    let out = e.run("automate lead Gain 1:-6dB 3:-12db fx=instrument");
+    assert!(out[0].ends_with("1:-6, 3:-12"), "{out:?}");
+    e.run("fx lead set instrument \"Filter 2 cutoff\"=800Hz");
+    assert_eq!(e.set_value("lead", "Filter 2 cutoff"), Some(800.0));
+    // a unit the control doesn't have is refused and the line names the control's unit
+    e.fails("automate lead \"Filter 1 cutoff\" 1:400ms fx=instrument", "Synth Filter 1 cutoff '400ms': the control's unit is Hz");
+    e.fails("automate lead \"Filter 1 resonance\" 1:3dB fx=instrument", "Synth Filter 1 resonance '3dB': the control has no unit; give a plain number");
 }
 
 #[test]

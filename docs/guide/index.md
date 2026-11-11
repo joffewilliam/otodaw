@@ -1,7 +1,7 @@
 # Song agent guide
 
-You make songs in a DAW by sending command lines. You can't hear the song. `measure` and `levels`
-render it and say what is wrong, so run them after every section and fix what they list.
+You make songs in a DAW by sending command lines. You can't hear the song. After each batch that
+changes the sound, `run` renders the bars it changed and lists what is wrong. Fix what it lists.
 
 ## Run commands
 
@@ -22,9 +22,9 @@ render it and say what is wrong, so run them after every section and fix what th
 2. Set up: `song`, `genre show <id>`, `section` (topics `song`, `genres`).
 3. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
    `synth_recipes`, `synth_drums`).
-4. One section at a time (topics `notes`, `writing`, `patterns`): write it in one batch, run
-   `measure <section>` and `levels <section>`, fix what they list, then write the next. A song
-   written in one batch carries each fault into every section.
+4. One section at a time (topics `notes`, `writing`, `patterns`): write it in one batch, fix the
+   problems `run` lists after it, then write the next. A song written in one batch carries each
+   fault into every section.
 5. Make the sections differ and lead into each other (topics `arranging`, `automation`).
 6. Mix (topic `mixing`). Then `levels all` and `repeats all`, and fix what they list.
 7. Read topic `done`, then end the turn with `done "<summary>"`.

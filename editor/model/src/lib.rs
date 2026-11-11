@@ -11,6 +11,7 @@
 //! See docs/model.md.
 
 pub mod autoclip;
+pub mod batch_bars;
 pub mod builtin;
 pub mod changes;
 pub mod cli;

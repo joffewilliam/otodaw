@@ -299,6 +299,11 @@ Differs or can't be checked:
 - Swing: unclear on all three, so the 0.35 swing in [tempo] is not confirmed or ruled out.
 """
 
+[checks]
+# What done, levels and measure hold a deep house song against, where the defaults are wrong for
+# it. Keys left out keep their defaults.
+loop_bars_max = 32         # DJ-friendly intros and outros are 16-32 bars of beats; grooves run up to 32 bars ([arrangement])
+
 [references]
 listen = [
   { artist = "Mr. Fingers (Larry Heard)", track = "Can You Feel It", year = 1986, listen_for = "Hollow, muted Juno-60 bass; sparse 909 drums; three-chord synth line of tightly clustered notes; one-take, tape-made feel; no drop, just a steady hypnotic groove." },

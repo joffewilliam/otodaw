@@ -35,6 +35,10 @@ const FLAT_STEP: f32 = 3e-4;
 /// the loudest window.
 const CREST_DB: f64 = 5.5;
 const CREST_WITHIN_DB: f64 = 12.0;
+/// A window where one tone holds at least this share of the energy (a sine sub, a test tone) is
+/// not low crest: a pure tone's peaks are 3 dB over its average by nature. A square wave's
+/// fundamental holds 81%, so it still counts.
+const TONE_SHARE: f64 = 0.9;
 
 /// Phase: left against right below `PHASE_CORR`, the mids below `PHASE_MIDS_CORR`, at a level
 /// where it is heard (loudness above `PHASE_LOUD`).
@@ -92,6 +96,9 @@ pub struct Window {
     pub peak: (f64, f64, f64),
     /// The median of peak over RMS in FFT-sized frames, dB.
     pub frame_crest: f64,
+    /// The median, over the same frames, of the share of the energy the strongest tone holds
+    /// (its frequency and the two either side), 0 to 1.
+    pub tone: f64,
     /// Percent of samples in flat runs.
     pub flat: f64,
     /// Left against right, -1 to 1.
@@ -178,22 +185,37 @@ pub(crate) fn windows_of(n: usize, sr: u32, bars: Option<&Bars>) -> Vec<(usize, 
 }
 
 /// One channel's percent of samples in flat runs: at least three flat steps in a row, above half
-/// the file's top level.
+/// the file's top level, that the wave hits or leaves abruptly (a step of more than twice
+/// `FLAT_STEP` into or out of the run) or that hold one level (at least 8 steps within a quarter
+/// of `FLAT_STEP`). A smooth wave slows down near its peak too: a low sine at -12 dBFS takes
+/// steps below `FLAT_STEP` for a sixth of its samples, but it arrives there gently and keeps
+/// moving.
 fn flat_percent(x: &[f32], top: f32) -> f64 {
     if x.len() < 4 {
         return 0.0;
     }
     let hot = 0.5 * top.max(1e-6);
-    let mut run = 0usize;
+    let flat = |k: usize| (x[k] - x[k - 1]).abs() < FLAT_STEP && x[k].abs() > hot;
+    let step = |k: usize| if k >= 1 && k < x.len() { (x[k] - x[k - 1]).abs() } else { 0.0 };
     let mut count = 0usize;
-    for w in x.windows(2) {
-        if (w[1] - w[0]).abs() < FLAT_STEP && w[1].abs() > hot {
-            run += 1;
-            if run >= 3 {
-                count += 1;
-            }
-        } else {
-            run = 0;
+    let mut i = 1;
+    while i < x.len() {
+        if !flat(i) {
+            i += 1;
+            continue;
+        }
+        let first = i;
+        let (mut lo, mut hi) = (x[i - 1], x[i - 1]);
+        while i < x.len() && flat(i) {
+            lo = lo.min(x[i]);
+            hi = hi.max(x[i]);
+            i += 1;
+        }
+        let steps = i - first;
+        let abrupt = step(first - 1) > 2.0 * FLAT_STEP || step(i) > 2.0 * FLAT_STEP;
+        let level = steps >= 8 && hi - lo < FLAT_STEP / 4.0;
+        if steps >= 3 && (abrupt || level) {
+            count += steps - 2;
         }
     }
     100.0 * count as f64 / (x.len() - 3) as f64
@@ -212,6 +234,11 @@ impl Spectrum {
     /// What a spectrum divides by to read as a level: the window's own energy, times its length.
     pub(crate) fn window_power(&self) -> f64 {
         FFT as f64 * self.win_power
+    }
+
+    /// The power spectrum of the last `add`, before it was added.
+    pub(crate) fn last(&self) -> &[f64] {
+        &self.power
     }
 
     /// K weighting of bin `i`.
@@ -280,6 +307,17 @@ fn narrow_peak(p: &[f64], sr: u32) -> (f64, f64, f64) {
     best
 }
 
+/// The share of a frame's energy its strongest bin and the two either side hold (a Hann window
+/// spreads one tone over about three bins).
+fn tone_share(p: &[f64]) -> f64 {
+    let total: f64 = p.iter().sum();
+    let Some(k) = (1..p.len()).max_by(|a, b| p[*a].total_cmp(&p[*b])) else { return 0.0 };
+    if total <= 0.0 {
+        return 0.0;
+    }
+    p[k.saturating_sub(2)..(k + 3).min(p.len())].iter().sum::<f64>() / total
+}
+
 fn measure_window(l: &[f32], r: &[f32], sr: u32, top: f32, spec: &mut Spectrum) -> Option<Window> {
     let n = l.len().min(r.len());
     let frames = n / FFT;
@@ -290,10 +328,12 @@ fn measure_window(l: &[f32], r: &[f32], sr: u32, top: f32, spec: &mut Spectrum) 
     let (mut pm, mut ps) = (vec![0f64; bins], vec![0f64; bins]);
     let mut crest = Vec::with_capacity(frames);
     let mut frame_rms = Vec::with_capacity(frames);
+    let mut tones = Vec::with_capacity(frames);
     for f in 0..frames {
         let a = f * FFT;
         let (fl, fr) = (&l[a..a + FFT], &r[a..a + FFT]);
         spec.add(fl.iter().zip(fr).map(|(x, y)| ((x + y) / 2.0) as f64), &mut pm);
+        tones.push(tone_share(spec.last()));
         spec.add(fl.iter().zip(fr).map(|(x, y)| ((x - y) / 2.0) as f64), &mut ps);
         let (mut peak, mut e) = (0f64, 0f64);
         for (x, y) in fl.iter().zip(fr) {
@@ -325,9 +365,17 @@ fn measure_window(l: &[f32], r: &[f32], sr: u32, top: f32, spec: &mut Spectrum) 
     let (am, as_) = (band_sum(&pm, sr, 300.0, 6000.0), band_sum(&ps, sr, 300.0, 6000.0));
     let corr_mids = if am + as_ > 0.0 { (am - as_) / (am + as_) } else { 1.0 };
     let loud_frame = frame_rms.iter().cloned().fold(0.0, f64::max) * 0.1;
-    let mut active: Vec<f64> = crest.iter().zip(&frame_rms).filter(|(_, r)| **r > loud_frame.max(1e-5)).map(|(c, _)| *c).collect();
-    active.sort_by(f64::total_cmp);
-    let frame_crest = if active.is_empty() { 20.0 } else { active[active.len() / 2] };
+    let loud = |i: &usize| frame_rms[*i] > loud_frame.max(1e-5);
+    let median = |mut v: Vec<f64>, none: f64| {
+        v.sort_by(f64::total_cmp);
+        if v.is_empty() {
+            none
+        } else {
+            v[v.len() / 2]
+        }
+    };
+    let frame_crest = median((0..frames).filter(loud).map(|i| crest[i]).collect(), 20.0);
+    let tone = median((0..frames).filter(loud).map(|i| tones[i]).collect(), 0.0);
     let flat = (flat_percent(&l[..n], top) + flat_percent(&r[..n], top)) / 2.0;
     let e2 = band_sum(&total, sr, 2000.0, 6000.0);
     let harsh_over_mids = to_db(e2) - to_db(band_sum(&total, sr, 200.0, 2000.0));
@@ -342,6 +390,7 @@ fn measure_window(l: &[f32], r: &[f32], sr: u32, top: f32, spec: &mut Spectrum) 
         harsh_share,
         peak: narrow_peak(&total, sr),
         frame_crest,
+        tone,
         flat,
         corr,
         corr_mids,
@@ -417,7 +466,7 @@ pub fn judge(ws: &[Window], sr: u32) -> Vec<Problem> {
     add_runs(&mut out, ws, sr, "clipping", &hit(&|w| w.flat >= FLAT_PERCENT), |r| {
         format!("up to {:.1}% of the samples sit flat at the top of the wave", max_of(r, |w| w.flat))
     });
-    add_runs(&mut out, ws, sr, "low crest", &hit(&|w| w.frame_crest < CREST_DB && w.loudness > loudest - CREST_WITHIN_DB && w.rms > COUNTS_DB), |r| {
+    add_runs(&mut out, ws, sr, "low crest", &hit(&|w| w.frame_crest < CREST_DB && w.tone < TONE_SHARE && w.loudness > loudest - CREST_WITHIN_DB && w.rms > COUNTS_DB), |r| {
         format!("peaks are only {:.1} dB above the average level, close to a square wave", min_of(r, |w| w.frame_crest))
     });
     add_runs(&mut out, ws, sr, "phase", &hit(&|w| w.corr < PHASE_CORR && w.corr_mids < PHASE_MIDS_CORR && w.loudness > PHASE_LOUD), |r| {
@@ -621,7 +670,7 @@ pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, ste
             };
             let up = (gain - PUSHED_GAIN_DB / 2.0).round();
             let cause = format!(
-                "only {who} play{}, and the master raised the render {gain:.0} dB to reach full loudness, so every level in this report reads {gain:.0} dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about {up:.0} dB (track set {} vol=<its value + {up:.0}>) or add the parts that are missing",
+                "only {who} play{}, and the master raised the render {gain:.0} dB to reach full loudness, so every level in this report reads {gain:.0} dB high; in a render of part of the song, judge loudness from levels all; in a render of the whole song, raise each of them about {up:.0} dB (track set {} vol=<its value + {up:.0}>) or add the parts that are missing",
                 if playing.len() == 1 { "s" } else { "" },
                 names[0]
             );
@@ -896,6 +945,25 @@ mod tests {
     }
 
     #[test]
+    fn a_clean_sine_sub_is_neither_clipping_nor_low_crest() {
+        // a sine sub at -12 dBFS: it slows down at each peak, and a pure tone's peaks are 3 dB
+        // over its average by nature
+        for f in [30.0, 40.0, 55.0, 80.0] {
+            let x = sine(f, 0.25, SR as usize * 12);
+            let p = check(&x, &x, SR, None);
+            assert!(!kinds(&p).contains(&"clipping") && !kinds(&p).contains(&"low crest"), "{f} Hz: {p:?}");
+        }
+        // the same sub clipped a little below its peak is clipping
+        let clipped: Vec<f32> = sine(40.0, 0.25, SR as usize * 12).iter().map(|v| v.clamp(-0.22, 0.22)).collect();
+        let p = check(&clipped, &clipped, SR, None);
+        assert!(kinds(&p).contains(&"clipping"), "{p:?}");
+        // and pushed hard into a clip it is low crest as well
+        let squashed: Vec<f32> = sine(40.0, 0.25, SR as usize * 12).iter().map(|v| (v * 8.0).clamp(-0.25, 0.25)).collect();
+        let p = check(&squashed, &squashed, SR, None);
+        assert!(kinds(&p).contains(&"clipping") && kinds(&p).contains(&"low crest"), "{p:?}");
+    }
+
+    #[test]
     fn unrelated_left_and_right_at_a_loud_level_are_a_phase_problem() {
         let n = SR as usize * 16;
         let mut seed = 21u32;
@@ -969,7 +1037,7 @@ mod tests {
         let line = p.iter().find(|q| q.kind == "pushed loud").unwrap().line();
         assert_eq!(
             line,
-            "pushed loud: bars 1-8: only choir plays, and the master raised the render 20 dB to reach full loudness, so every level in this report reads 20 dB high; in a render of part of the song, judge loudness from levels render=all; in a render of the whole song, raise each of them about 16 dB (track set choir vol=<its value + 16>) or add the parts that are missing",
+            "pushed loud: bars 1-8: only choir plays, and the master raised the render 20 dB to reach full loudness, so every level in this report reads 20 dB high; in a render of part of the song, judge loudness from levels all; in a render of the whole song, raise each of them about 16 dB (track set choir vol=<its value + 16>) or add the parts that are missing",
             "{p:?}"
         );
         // the phase line names the stem to blame

@@ -1247,6 +1247,11 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                         "pan" => Target::Pan,
                         "polarity" => Target::Polarity,
                         "stereo_sep" => Target::StereoSep,
+                        p if p.starts_with(music_model::song::SEND_PARAM) => {
+                            let r = &p[music_model::song::SEND_PARAM.len()..];
+                            let k = t.sends.get_index_of(r).ok_or_else(|| format!("automation {}.{p}: the track has no send to {r}", t.name))?;
+                            Target::Send(k)
+                        }
                         p => return Err(format!("automation {}.{p}: a track automates volume_db or pan, or an effect parameter", t.name)),
                     };
                     n.automation.push(Lane { target, curve: c });

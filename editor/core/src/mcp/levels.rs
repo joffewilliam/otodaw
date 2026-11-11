@@ -190,7 +190,7 @@ pub fn has_render(song: &Path, settings: &crate::settings::Settings) -> bool {
 pub fn last_render_text(song: &Path, settings: &crate::settings::Settings) -> Result<String, String> {
     let lay = crate::project::Layout::of(song, settings);
     let Some((mix, stems)) = last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
-        return Err("This song has no render yet. Send levels with render: a bar range, a section or all.".into());
+        return Err("This song has no render yet. Send levels all, or levels with bars or a section (levels 9-16).".into());
     };
     let loaded = music_model::song::Song::load(song).ok();
     let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &lay.name, &mix));
@@ -202,6 +202,51 @@ pub fn last_render_text(song: &Path, settings: &crate::settings::Settings) -> Re
     let found = loaded.as_ref().map(|s| music_model::quality::levels_lines(s, &genres, &mix, stems.as_deref(), bars.as_ref())).unwrap_or_default();
     let faders = loaded.as_ref().map(music_model::quality::track_facts).unwrap_or_default();
     render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain, key.as_ref(), &found, &faders)
+}
+
+/// The problem lines `levels` prints for the song's last render, without the meters, the worst
+/// first: a track with notes and no sound, notes out of key, clipping, a track too loud, then the
+/// rest. `pushed loud` is left out of a render of part of the song: its advice is to judge
+/// loudness from the whole song. Reads and measures the render's files: call it off the async
+/// threads.
+pub fn last_render_problems(song: &Path, settings: &crate::settings::Settings) -> Result<Vec<String>, String> {
+    let lay = crate::project::Layout::of(song, settings);
+    let Some((mix, stems)) = last_render(&[lay.renders.clone(), lay.outputs.join(music_model::layout::MEASURED_RENDERS)]) else {
+        return Err("This song has no render yet.".into());
+    };
+    let loaded = music_model::song::Song::load(song).map_err(|e| e.to_string())?;
+    let bars = music_model::render_check::render_bars(&loaded, &lay.name, &mix);
+    let whole = bars.as_ref().is_some_and(|b| b.first == 1 && b.starts.len() as i64 - 1 >= loaded.info.bars);
+    let stated = music_model::render_check::stated_jobs(&loaded);
+    let plain: HashSet<String> = loaded.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect();
+    let d = decode_wav(&mix, f64::MAX)?;
+    let mut problems = mix_check::check(&d.left, &d.right, d.sr, bars.as_ref());
+    if let Some(s) = stems.as_deref() {
+        mix_check::add_stems(&mut problems, &d.left, &d.right, d.sr, s, bars.as_ref());
+        problems.extend(stem_balance::check_with(s, bars.as_ref(), &stated, &plain, &music_model::quality::track_facts(&loaded)).into_iter().map(|f| f.problem));
+    }
+    let mut ranked: Vec<(u8, String)> = problems.iter().filter(|p| whole || p.kind != "pushed loud").map(|p| (rank(p.kind), p.line())).collect();
+    let genres = settings.code.join("docs").join("music_research").join("genres");
+    ranked.extend(music_model::quality::levels_lines(&loaded, &genres, &mix, stems.as_deref(), bars.as_ref()).into_iter().map(|l| (7, l)));
+    let key = KeyCheck::load(&lay.outputs.join(music_model::render_check::KEY_CHECK_FILE));
+    let mix_name = mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if let Some(k) = key.filter(|k| k.checked && stems.is_some() && k.mix == mix_name) {
+        ranked.extend(k.problems.iter().map(|p| (if p.line.starts_with("no sound") { 0 } else { 1 }, p.line.clone())));
+    }
+    ranked.sort_by_key(|x| x.0);
+    Ok(ranked.into_iter().map(|x| x.1).collect())
+}
+
+/// Where a kind of mix problem goes in the list: lower first.
+fn rank(kind: &str) -> u8 {
+    match kind {
+        "clipping" => 2,
+        "too loud" => 3,
+        "low crest" | "phase" => 5,
+        "harsh" | "resonance" => 6,
+        "pushed loud" => 8,
+        _ => 4,
+    }
 }
 
 /// The text for a render: the mix as `master`, the problems `mix_check` finds, the key lines and
@@ -309,7 +354,7 @@ mod tests {
         w.finalize().unwrap();
         let text = render_text(&p, None, None, &HashMap::new(), &HashSet::new(), None, &[], &[]).unwrap();
         assert!(text.lines().any(|l| l == "no problems found"), "{text}");
-        assert!(text.lines().any(|l| l == "key: not checked on this render; send levels with render: a bar range, a section or all"), "{text}");
+        assert!(text.lines().any(|l| l == "key: not checked on this render; send levels all, or levels with bars or a section (levels 9-16)"), "{text}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

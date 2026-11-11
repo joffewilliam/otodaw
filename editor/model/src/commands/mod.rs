@@ -276,9 +276,19 @@ pub struct Args {
 /// -> (kv, flags, positional). key=value tokens go to kv; listed flag words go to flags.
 /// keys: allowed kv keys (None = any).
 pub fn split_args(args: &[String], flags: &[&str], keys: Option<&[&str]>) -> CR<Args> {
+    split_args_at(args, 0, flags, keys)
+}
+
+/// `split_args` where the first `lead` words are always positional: a track or pattern named like
+/// a flag (`loop`, `mute`) in the place of a name is the name.
+pub fn split_args_at(args: &[String], lead: usize, flags: &[&str], keys: Option<&[&str]>) -> CR<Args> {
     let r = rx!(r"(?s)\A([A-Za-z_][A-Za-z0-9_]*)=(.*)\z");
     let mut out = Args { kv: indexmap::IndexMap::new(), fl: BTreeSet::new(), pos: vec![] };
     for a in args {
+        if out.pos.len() < lead && !r.is_match(a) {
+            out.pos.push(a.clone());
+            continue;
+        }
         if let Some(c) = r.captures(a) {
             let k = c.get(1).unwrap().as_str().to_ascii_lowercase();
             if let Some(ks) = keys {

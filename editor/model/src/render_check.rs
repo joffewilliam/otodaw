@@ -73,6 +73,8 @@ pub struct TurnScope {
     pub pitch_all: bool,
     /// When this turn last made one of those changes.
     pub last_pitch_change: Option<String>,
+    /// A `done` of this turn stopped, and the song has not changed since.
+    pub unchanged_since_stop: bool,
 }
 
 /// Clip fields that leave the pitch alone, as the changes log names them.
@@ -124,9 +126,13 @@ pub fn turn_scope(log: &ChangesLog, who: &str) -> TurnScope {
     for r in log.turn_rows(who) {
         if let Some(kinds) = r.mark.as_deref().and_then(|m| m.strip_prefix(DONE_STOPPED)) {
             t.shown.extend(kinds.trim_start_matches(": ").split('|').filter(|k| !k.is_empty()).map(str::to_string));
+            t.unchanged_since_stop = true;
         }
         if r.mark.is_some() {
             continue;
+        }
+        if !r.changed.is_empty() {
+            t.unchanged_since_stop = false;
         }
         if !r.changed.is_empty() && t.last_change.as_deref() < Some(r.time.as_str()) {
             t.last_change = Some(r.time.clone());
@@ -218,9 +224,9 @@ fn turn_mix_lines(song: &Song, name: &str, renders: &[PathBuf], t: &TurnScope) -
 }
 
 /// What `done` says when a turn added sound and nothing was rendered with stems since.
-pub const NO_RENDER: &str = "no stems newer than this turn's changes: send levels render=all (or render all stems), then done";
+pub const NO_RENDER: &str = "no stems newer than this turn's changes: send levels all (or render all stems), then done";
 /// The same for a turn that built the song: the whole song has to be in the render.
-pub const NO_WHOLE_RENDER: &str = "no render of the whole song with stems newer than this turn's changes, so the song is not checked: send levels render=all (or render all stems), then done";
+pub const NO_WHOLE_RENDER: &str = "no render of the whole song with stems newer than this turn's changes, so the song is not checked: send levels all (or render all stems), then done";
 
 /// The render was written after the turn's last change.
 fn newer(when: &std::time::SystemTime, t: &TurnScope) -> bool {
@@ -329,7 +335,7 @@ impl KeyCheck {
     pub fn render_lines(check: Option<&KeyCheck>, mix: &str, has_stems: bool, written: &str) -> Vec<String> {
         let fits = |c: &&KeyCheck| c.checked && if c.mix.is_empty() { c.time.as_str() >= written } else { has_stems && c.mix == mix };
         match check.filter(fits) {
-            None => vec!["key: not checked on this render; send levels with render: a bar range, a section or all".to_string()],
+            None => vec!["key: not checked on this render; send levels all, or levels with bars or a section (levels 9-16)".to_string()],
             Some(c) => {
                 let mut out = c.lines.clone();
                 if !c.problems.is_empty() {
@@ -342,14 +348,38 @@ impl KeyCheck {
     }
 }
 
-/// Whether a track's notes are pitches. False for a drum sampler (its notes are pads) and for a
-/// track named as drums (a drum plugin's notes choose the drum).
+/// Whether a track's notes are pitches. The instrument it loads decides when it can: a drum
+/// sampler, a drum kit, a percussion instrument or a synth drum preset plays drums (its notes
+/// choose the drum); an instrument file that plays pitches, pitches. Otherwise a track named as
+/// drums plays drums (a drum plugin's notes choose the drum).
 pub fn plays_pitches(song: &Song, track: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == track) else { return true };
-    if song.instrument(track).is_some_and(|p| p.id == "builtin:drums") {
-        return false;
+    match loads_drums(song, track) {
+        Some(drums) => !drums,
+        None => !crate::theory::names_drum(&[&t.name, &t.group]),
     }
-    !crate::theory::names_drum(&[&t.name, &t.group])
+}
+
+/// Whether the instrument a track loads plays drums, when the instrument says: Some(true) for the
+/// drum sampler, a drum kit file, a generated percussion instrument and a synth preset of the
+/// Drums group; Some(false) for an instrument file or a generated instrument that plays pitches.
+/// None for the rest (a plugin, the synth with another preset or none, no instrument).
+pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
+    let p = song.instrument(track)?;
+    if p.id == "builtin:drums" {
+        return Some(true);
+    }
+    if let Some(g) = crate::builtin::generated(&p.id) {
+        return Some(g.family == "percussion");
+    }
+    if crate::builtin::file_id(&p.id).is_some() {
+        let lib = crate::instfile::library();
+        return lib.of_plugin(&p.id).map(|d| d.kind == crate::instfile::Kind::Kit);
+    }
+    if p.id == "builtin:synth" && instruments::synth::presets::info(&p.preset).is_some_and(|i| i.group == "Drums") {
+        return Some(true);
+    }
+    None
 }
 
 /// The notes of a track's note clips that are outside the key they read against.
@@ -478,7 +508,7 @@ pub fn key_lines(song: &Song, t: &TurnScope, check: Option<&KeyCheck>) -> Vec<St
     match check.filter(|c| t.last_pitch_change.as_deref().is_none_or(|at| c.time.as_str() >= at) && c.first <= lo && c.last >= hi) {
         Some(c) => out.extend(c.problems.iter().filter(|p| tracks.contains(&p.track)).map(|p| p.line.clone())),
         None => out.push(format!(
-            "key not checked since this turn's changes to {} ({}): send levels render=all (or measure all), then done",
+            "key not checked since this turn's changes to {} ({}): send levels all (or measure all), then done",
             tracks.iter().cloned().collect::<Vec<_>>().join(", "),
             bars_text(lo, hi)
         )),
@@ -503,9 +533,12 @@ mod tests {
         log.mark("claude", &stopped_mark(&["no render of".to_string(), "too loud".to_string()].into()));
         let t = turn_scope(&log, "claude");
         assert_eq!(t.shown.iter().map(String::as_str).collect::<Vec<_>>(), ["no render of", "too loud"]);
+        // nothing changed since the stop
+        assert!(t.unchanged_since_stop);
         // a done that went through starts a new turn
         log.mark("claude", "done");
         assert!(turn_scope(&log, "claude").shown.is_empty());
+        assert!(!turn_scope(&log, "claude").unchanged_since_stop);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -660,7 +693,7 @@ mod tests {
         assert_eq!(KeyCheck::render_lines(Some(&k), "t_all.wav", true, at), shown);
         // another render, one of the same name without stems, no check at all, or a renderer
         // with no key check: one line says so
-        let not = vec!["key: not checked on this render; send levels with render: a bar range, a section or all".to_string()];
+        let not = vec!["key: not checked on this render; send levels all, or levels with bars or a section (levels 9-16)".to_string()];
         assert_eq!(KeyCheck::render_lines(Some(&k), "t_b1-4.wav", true, at), not);
         assert_eq!(KeyCheck::render_lines(Some(&k), "t_all.wav", false, at), not);
         assert_eq!(KeyCheck::render_lines(None, "t_all.wav", true, at), not);
@@ -740,7 +773,7 @@ mod tests {
         // a turn that changed no pitch has no key lines, whatever the check holds
         assert!(key_lines(&s, &TurnScope { touched: set_of(&["vox"]), ..TurnScope::default() }, Some(&check(after, 1, 16))).is_empty());
         // no check, an old one, or one that leaves out bars the track plays: it is asked for
-        let ask = "key not checked since this turn's changes to vox (bars 3-8): send levels render=all (or measure all), then done";
+        let ask = "key not checked since this turn's changes to vox (bars 3-8): send levels all (or measure all), then done";
         assert_eq!(key_lines(&s, &pitch_scope(at, &["vox"]), None), vec![ask]);
         assert_eq!(key_lines(&s, &pitch_scope(at, &["vox"]), Some(&check(before, 1, 16))), vec![ask]);
         assert_eq!(key_lines(&s, &pitch_scope(at, &["vox"]), Some(&check(after, 1, 4))), vec![ask]);

@@ -801,6 +801,36 @@ fn ungroup_takes_tracks_out() {
 }
 
 #[test]
+fn a_send_level_has_its_own_lane() {
+    let mut e = T::new("automate_send").basic(8);
+    e.run("return verb reverb size=60% wet=100%");
+    e.fails("automate pad send verb 1:-30 5:-6", "pad has no send to verb; add one first: send pad verb -12dB");
+    e.run("send pad verb -12");
+    let out = e.run("automate pad send verb 1:-30dB 4.9:-30~hold 5:-6");
+    assert_eq!(out, v(&["automated pad send:verb: 1:-30, 4.9:-30~hold, 5:-6"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[automation]]\ntrack = \"pad\"\nparam = \"send:verb\"\npoints = "), "{text}");
+    assert_eq!(e.song().dumps(), text);
+    // the written form works too, and an LFO centres on the send's level
+    let out = e.run("automate pad send:verb lfo sine 1 depth=6dB");
+    assert_eq!(out, v(&["automated pad send:verb: lfo sine 1 depth=6 center=-12"]));
+    e.fails("automate pad send verb 1:10", "outside -120 .. 6");
+    e.fails("automate pad send verb 1:-6 fx=1", "a send's level is the track's: leave out fx=");
+    // an automation clip on the send
+    e.run("automate clip new pad send:verb 5 9 5:-20 9:-6");
+    // renaming the return renames the lanes
+    e.run("track rename verb room");
+    let s = e.song();
+    assert_eq!(s.automation[0].param, "send:room");
+    assert_eq!(s.automation_clips[0].param, "send:room");
+    // the send going removes its lane and its clips
+    e.run("send pad room off");
+    let s = e.song();
+    assert!(s.automation.is_empty() && s.automation_clips.is_empty(), "{:?}", s.automation);
+    assert!(e.run("help automate").join("\n").contains("send <return>"));
+}
+
+#[test]
 fn automate_lfo_lanes() {
     let mut e = T::new("automate_lfo").basic(8);
     e.run("fx bass_a add filter lp 3kHz");
@@ -1599,6 +1629,70 @@ fn pattern() {
     e.fails("pattern kick 1-8 nosuch \"x x x x\"", "no sample");
 }
 
+#[test]
+fn tracks_named_like_option_words_parse() {
+    let mut e = T::new("option_words").basic(8);
+    e.run("track add loop");
+    e.run("track add mute");
+    // the track's place takes the name, and the same word later is still the option
+    e.run("pattern loop 1-2 hit \"x - - -\" loop");
+    assert_eq!(e.clips("loop").len(), 2);
+    assert!(e.clips("loop").iter().all(|c| c.r#loop));
+    e.run("clip set loop 1 gain=-3 mute");
+    let c = e.clips("loop");
+    assert!(c[0].gain_db.v == -3.0 && c[0].mute, "{:?}", c[0]);
+    e.run("clip move loop 2 to 4");
+    assert_eq!(e.clips("loop").iter().map(|c| c.bars[0]).collect::<Vec<_>>(), [1, 4]);
+    e.run("clip mute 1-2 hit");
+    e.run("clip set mute 1 gain=-6");
+    assert_eq!(e.clips("mute")[0].gain_db.v, -6.0);
+    e.run("automate mute volume 1:0 5:-6");
+    assert_eq!(e.song().automation[0].track, "mute");
+    e.run("sidechain loop from kick depth=6dB");
+    assert!(!e.song().track("loop").unwrap().sidechain.is_empty());
+    e.run("sidechain loop off");
+    assert!(e.song().track("loop").unwrap().sidechain.is_empty());
+    e.run("pattern new beat");
+    e.run("pattern row beat loop sample=hit \"x - - - - - - - - - - - - - - -\"");
+    e.run("pattern row beat mute sample=hit \"- - - - x - - - - - - - - - - -\"");
+    assert_eq!(e.song().patterns[0].rows.iter().map(|r| r.track.as_str()).collect::<Vec<_>>(), ["loop", "mute"]);
+    e.run("pattern row beat loop remove");
+    assert_eq!(e.song().patterns[0].rows.len(), 1);
+}
+
+#[test]
+fn a_one_line_pattern_takes_the_marks_of_a_named_row() {
+    let mut e = T::new("one_line_marks").basic(8);
+    e.run("pattern kick 1 hit \"x@80 xp-40 x@64t7f800q4 x\" gain=-3");
+    let k = e.clips("kick");
+    let got: Vec<_> = k.iter().map(|c| (c.gain_db.v, c.pan.v, c.pitch.v, c.filter_hz.v, c.filter_q.v)).collect();
+    let q = k[0].filter_q.v; // the default resonance, as a clip with no filter writes it
+    let g80 = music_model::pattern::gain_of(80);
+    let g64 = music_model::pattern::gain_of(64);
+    assert_eq!(
+        got,
+        [
+            (((-3.0 + g80) * 100.0).round() / 100.0, 0.0, 0.0, k[0].filter_hz.v, q),
+            (-3.0, -0.4, 0.0, k[0].filter_hz.v, q),
+            (((-3.0 + g64) * 100.0).round() / 100.0, 0.0, 7.0, 800.0, 4.0),
+            (-3.0, 0.0, 0.0, k[0].filter_hz.v, q)
+        ]
+    );
+    // the same marks as a named row's step at the same velocity: the same clip gain
+    e.run("pattern new beat");
+    e.run("pattern row beat kick sample=hit \"x@80 - - - - - - - - - - - - - - -\"");
+    e.run("pattern place beat 5");
+    let placed = e.clips("kick").into_iter().find(|c| c.bars[0] == 5).unwrap();
+    assert_eq!(placed.gain_db.v, g80);
+    // slices and other samples take them after an @
+    e.run("pattern bass_a 1 bass \"0@100 1@50p30 - -\"");
+    let b = e.clips("bass_a");
+    let b1: Vec<_> = b.iter().filter(|c| c.bars[0] == 1).map(|c| (c.sample.as_str(), c.gain_db.v, c.pan.v)).collect();
+    assert_eq!(b1, [("bass.0", music_model::pattern::gain_of(100), 0.0), ("bass.1", music_model::pattern::gain_of(50), 0.3)]);
+    e.fails("pattern kick 1 hit \"x@200 - - -\"", "bad step 'x@200'");
+    e.fails("pattern kick 1 hit \"xp-140 - - -\"", "pan is -100 to 100");
+}
+
 // ---------------------------------------------------------------- named patterns (the channel rack)
 fn rack(name: &str) -> T {
     let mut e = T::new(name).basic(8);
@@ -2321,6 +2415,7 @@ fn changes_and_hand_edits() {
     let mut e = T::new("changes").basic(8);
     e.run("pattern kick 1-2 hit \"x - - -\"");
     e.fails("done \"first pass\"", "no render of the whole song");
+    e.run("track set bass_a vol=-1");
     e.run("done \"first pass\"");
     let mut user = e.other("user");
     u(&mut user, "track set kick vol=-6dB");
@@ -2545,8 +2640,13 @@ fn song_with_raw_track() -> T {
 fn done_stops_once_then_goes_through_and_says_what_is_left() {
     let mut e = song_with_raw_track();
     let text = e.fails("done \"first go\"", "no render of the whole song");
-    assert!(text.starts_with("not done yet; fix these or say why in the next done's summary (each kind of line stops done once):\n- ") && text.contains("\n- no render of the whole song with stems"), "{text}");
-    assert!(!text.contains("no effects"), "a track without an effect is not a problem by itself: {text}");
+    assert!(text.starts_with(&format!("not done yet; {}:\n- ", music_model::quality::ONCE_HOW)) && text.contains("\n- no render of the whole song with stems"), "{text}");
+    assert!(!text.contains("no effects") && !text.contains("say why"), "a track without an effect is not a problem by itself: {text}");
+    // the same done again, with nothing changed: refused, with the same lines
+    let again = e.fails("done \"first go\"", "not done: the song has not changed since done stopped for these; do what each line says, then done:\n- ");
+    assert!(again.contains("\n- no render of the whole song") && !again.contains("say why"), "{again}");
+    // a change to the song: the lines it stopped for once don't stop it again
+    e.run("track set pad vol=-1");
     let out = e.run("done \"first go\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");
     assert!(out.iter().any(|l| l.starts_with("still unresolved: no render of the whole song")), "{out:?}");
@@ -2596,8 +2696,10 @@ fn measure_and_a_render_with_stems_keep_their_key_check() {
 fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
     let mut e = song_with_sour_track();
     // nothing measured since the clips went in
-    let text = e.fails("done \"built\"", "key not checked since this turn's changes to kick, sour (bars 1-2): send levels render=all (or measure all), then done");
+    let text = e.fails("done \"built\"", "key not checked since this turn's changes to kick, sour (bars 1-2): send levels all (or measure all), then done");
     assert!(!text.contains("out of key"), "{text}");
+    e.fails("done \"built\"", "the song has not changed since done stopped");
+    e.run("track set kick vol=-1");
     let out = e.run("done \"built\"");
     assert!(out.iter().any(|l| l.starts_with("still unresolved: key not checked since")), "{out:?}");
 
@@ -2606,6 +2708,8 @@ fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
     e.run("measure all");
     let text = e.fails("done \"moved\"", "out of key: bars 1-2: sour: it sounds C#, not in C minor");
     assert!(!text.contains("key not checked"), "{text}");
+    e.fails("done \"moved\"", "the song has not changed since done stopped for these");
+    e.run("track set kick vol=-1.5");
     let out = e.run("done \"moved\"");
     assert!(out[0].starts_with("turn done:"), "{out:?}");
     assert!(out.iter().any(|l| l.starts_with("still unresolved: out of key: bars 1-2: sour")), "{out:?}");
@@ -2615,12 +2719,14 @@ fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     e.run("clip set sour 1 transpose=2");
     e.fails("done \"again\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("track set kick vol=-2");
     e.run("done \"again\"");
 
     // a check of other bars does not cover the track
     e.run("clip set sour 1 transpose=0");
     e.run("measure 5-8");
     e.fails("done \"part\"", "key not checked since this turn's changes to sour (bars 1-2)");
+    e.run("track set kick vol=-3");
     e.run("done \"part\"");
 
     // a turn that changes no pitch is not asked for anything, and one that changes only the
@@ -2634,6 +2740,24 @@ fn done_stops_until_the_key_is_checked_and_while_a_key_problem_is_left() {
     assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
 }
 
+/// A stop for a missing render or key check is met by the render alone: the song needn't change.
+#[test]
+fn done_after_a_stop_for_a_check_goes_through_once_the_check_ran() {
+    let mut e = song_with_sour_track();
+    e.run("measure all");
+    e.fails("done \"built\"", "out of key");
+    e.run("track set sour vol=-1");
+    e.run("done \"built\"");
+    e.run("clip pad 3-4 pad");
+    e.fails("done \"pad\"", "no stems newer than this turn's changes: send levels all");
+    e.fails("done \"pad\"", "the song has not changed since done stopped for these");
+    e.run("render all nomp3 stems");
+    // the stand-in renderer writes no stems: an empty stems folder beside the mix
+    std::fs::create_dir_all(e.s.layout().outputs.join(music_model::layout::MEASURED_RENDERS).join("t_all_stems")).unwrap();
+    let out = e.run("done \"pad\"");
+    assert!(out[0].starts_with("turn done:") && !out.iter().any(|l| l.contains("unresolved")), "{out:?}");
+}
+
 #[test]
 fn done_lists_the_notes_a_turn_left_outside_the_key() {
     let mut e = T::new("outsidedone").basic(8);
@@ -2642,9 +2766,16 @@ fn done_lists_the_notes_a_turn_left_outside_the_key() {
     e.run("measure all");
     let text = e.fails("done \"line\"", "notes outside the key: bars 1-2: pad: E1 at 1:3 in the clip at bar 1 is not in C minor");
     assert!(text.contains("roll pad 1 ...") && text.contains("keep them if they are meant"), "{text}");
-    // the notes are meant: the next done goes through and still names them
+    e.run("track set pad vol=-1");
     let out = e.run("done \"line\"");
     assert!(out.iter().any(|l| l.starts_with("still unresolved: notes outside the key: bars 1-2: pad")), "{out:?}");
+    // the next turn writes other notes outside the key and means them: the done after the stop
+    // goes through with nothing changed, and still names them
+    e.run("clip set pad 1 notes=\"1 . n6 . | 5 . . .\"");
+    e.run("measure all");
+    e.fails("done \"meant\"", "notes outside the key: bars 1-2: pad");
+    let out = e.run("done \"meant\"");
+    assert!(out[0].starts_with("turn done:") && out.iter().any(|l| l.starts_with("still unresolved: notes outside the key: bars 1-2: pad")), "{out:?}");
     // fixed notes leave nothing
     e.run("clip set pad 1 notes=\"1 . 3 . | 5 . . .\"");
     e.run("measure all");
@@ -2667,6 +2798,7 @@ fn a_small_edit_on_an_old_song_is_not_stopped() {
     let mut e = song_with_raw_track();
     // the song is old: a turn built it and finished
     e.fails("done \"built\"", "no render of the whole song");
+    e.run("track set kick vol=-1");
     e.run("done \"built\"");
     // make the hat quieter: no new sound, no render, nothing to do
     e.run("track set pad vol=-3");
@@ -4815,6 +4947,7 @@ fn repeats_compares_step_hits_by_slice_and_place() {
 fn done_refuses_a_song_that_mostly_repeats_until_it_changes() {
     let mut e = repeats_song("rep_done");
     e.fails("done \"built\"", "no render of the whole song");
+    e.run("track set lead vol=-1");
     e.run("done \"built\"");
     e.run("clip remove lead 1-8");
     let quiet = e.run("done \"first pass\"");
@@ -4824,7 +4957,7 @@ fn done_refuses_a_song_that_mostly_repeats_until_it_changes() {
     e.run("clip copy shaker 9-24 to 25");
     let text = e.fails("done \"second pass\"", "1. only repeats: 6 of the song's 32 sounding bars are new");
     assert!(text.starts_with("not done: 1 thing to fix first, the worst first; done goes through when it is gone:"), "{text}");
-    assert!(text.contains("fix these too, or say why in the done summary:\n- "), "{text}");
+    assert!(text.contains(&format!("fix these too; {}:\n- ", music_model::quality::ONCE_HOW)), "{text}");
     // saying done again changes nothing
     e.fails("done \"second pass\"", "1. only repeats");
     // the copies go: what is left stopped done once already, so it goes through

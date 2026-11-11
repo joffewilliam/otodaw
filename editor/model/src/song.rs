@@ -15,6 +15,13 @@ use std::sync::OnceLock;
 
 pub const KINDS: [&str; 3] = ["track", "group", "return"];
 pub const TRACK_PARAMS: [&str; 4] = ["volume_db", "pan", "polarity", "stereo_sep"];
+/// A lane on a send's level, in dB: `send:<return>` is the param, with no fx.
+pub const SEND_PARAM: &str = "send:";
+
+/// The lane param of the send to `to`.
+pub fn send_param(to: &str) -> String {
+    format!("{SEND_PARAM}{to}")
+}
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
@@ -2261,13 +2268,22 @@ impl Song {
                 c.track = new.into();
             }
         }
+        let (old_send, new_send) = (send_param(name), send_param(new));
         for a in self.automation.iter_mut() {
             if a.track == name {
                 a.track = new.into();
             }
+            if a.fx.is_none() && a.param == old_send {
+                a.param = new_send.clone();
+            }
         }
-        for c in self.automation_clips.iter_mut().filter(|c| c.track == name) {
-            c.track = new.into();
+        for c in self.automation_clips.iter_mut() {
+            if c.track == name {
+                c.track = new.into();
+            }
+            if c.fx.is_none() && c.param == old_send {
+                c.param = new_send.clone();
+            }
         }
         for p in self.patterns.iter_mut() {
             for r in p.rows.iter_mut().filter(|r| r.track == name) {
@@ -3529,11 +3545,16 @@ impl Song {
             }
             match &a.fx {
                 None => {
-                    if !TRACK_PARAMS.contains(&a.param.as_str()) {
-                        return fail(&w, &format!("track param '{}': use {}, or set fx", a.param, TRACK_PARAMS.join(", ")));
+                    if let Some(r) = a.param.strip_prefix(SEND_PARAM) {
+                        if !self.track(&a.track)?.sends.contains_key(r) {
+                            return fail(&w, &format!("{} has no send to {r}", a.track));
+                        }
+                    } else if !TRACK_PARAMS.contains(&a.param.as_str()) {
+                        return fail(&w, &format!("track param '{}': use {}, send:<return>, or set fx", a.param, TRACK_PARAMS.join(", ")));
                     }
                     let (lo, hi) = match a.param.as_str() {
                         "volume_db" => (-120, 12),
+                        p if p.starts_with(SEND_PARAM) => (-120, 6),
                         "polarity" => (0, 1),
                         "stereo_sep" => (-100, 100),
                         _ => (-1, 1),

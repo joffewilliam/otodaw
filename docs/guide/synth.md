@@ -16,6 +16,7 @@ has complete sounds to start from.
 | `track set <t> instrument=synth` | The synth with no preset: one saw, filter open. |
 | `fx <t> show instrument` | Every control: `"Filter 1 cutoff" = 900 Hz [20..20000]` is the exact name, the value now, and the range or the choices. |
 | `fx <t> show instrument <words>` | One section or word: `filter 1`, `osc a`, `lfo`, `mod`, `envelope 2`. A value that differs from the preset's shows the preset's value beside it. |
+| `fx <t> show instrument changed` | Only the controls that differ from the preset, or from the defaults with no preset: what your sound changed. Words may follow. |
 | `fx <t> set instrument "<control>"=<value> ...` | Sets controls: a number in range, a choice (`"A shape"=square`), `on`, `off`, or `default` for the preset's value. Many in one line. |
 | `fx <t> set instrument preset="<name>"` | Another preset; the values set before it go. `preset=none` clears it. |
 | `automate <t> "<control>" <bar:value> ... fx=instrument` | Moves a control over the song (topic `automation`). |

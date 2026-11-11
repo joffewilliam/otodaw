@@ -744,6 +744,59 @@ measure 1"})).await;
     c.cancel().await.unwrap();
 }
 
+/// How long the check after a batch takes on a 6-track, 64-bar house song (kit, organ bass, piano,
+/// organ stabs, two returns) for 8, 16 and 64 changed bars, with no limit on the bars it renders.
+/// Needs the instrument recordings: `MUSIC_INSTRUMENTS` or D:/music/instruments. Prints the times:
+/// `cargo test --release -p music-editor-core --lib mcp::tests::check_after_batch_timing -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "renders a 64-bar song with the instrument recordings"]
+async fn check_after_batch_timing() {
+    let s = Scratch::without_python_check("timing");
+    let folder = std::env::var("MUSIC_INSTRUMENTS").unwrap_or_else(|_| "D:/music/instruments".into());
+    assert!(Path::new(&folder).is_dir(), "no instrument folder at {folder}");
+    let mut text = std::fs::read_to_string(&s.file).unwrap();
+    text.push_str(&format!("instrument_folders = [{}]\n", toml_path(Path::new(&folder))));
+    std::fs::write(&s.file, text).unwrap();
+    let settings = Settings::load_from(&s.file, &code()).unwrap();
+    let song = std::fs::read_to_string(code().join("editor/core/tests/data/house_6_tracks.song.toml")).unwrap().replacen("name = \"untitled_1\"", &format!("name = \"{SONG}\""), 1);
+    std::fs::write(s.dir.join("songs").join(format!("{SONG}.song.toml")), song).unwrap();
+
+    let ss = Arc::new(Sessions::start(crate::session::model_settings(&settings, &s.file), crate::session::Audio::rust(&settings), None).unwrap());
+    let (srv, _) = start_with(&s, ss.clone(), std::time::Duration::from_secs(600));
+    let times: Arc<Mutex<Vec<(usize, f64)>>> = Default::default();
+    let most = Arc::new(std::sync::atomic::AtomicI64::new(1000));
+    let (t2, set2, m2) = (times.clone(), settings.clone(), most.clone());
+    ss.set_after_batch(Arc::new(move |sess, bars| {
+        let at = std::time::Instant::now();
+        let out = in_batch::check_bars(&set2, sess, bars, m2.load(Ordering::SeqCst));
+        t2.lock().unwrap().push((bars.len(), at.elapsed().as_secs_f64()));
+        out
+    }));
+    let (c, _g) = connect_as(&srv, "claude").await;
+    let (t, err) = call(&c, "open_song", json!({"name": SONG})).await;
+    assert!(!err, "{t}");
+    // the first render loads the recordings; the agent's later batches find them loaded
+    let (t, err) = call(&c, "run", json!({"commands": "render 1-2 nomp3"})).await;
+    assert!(!err, "{t}");
+    for (want, cmd, limit) in [
+        (8, "clip bass 1-8 notes \"1 - - 1 - - 1 - | 1 - - 1 - 5, - -\"", 1000),
+        (16, "clip bass 33-48 notes \"1 - - 1 - - 1 - | 1 - - 1 - 5, - -\"", 1000),
+        (64, "fx room add plate decay=0.6", 1000),
+        // what an agent gets: the first in_batch::AUTO_BARS of them
+        (64, "fx room add plate decay=0.5", in_batch::AUTO_BARS),
+    ] {
+        most.store(limit, Ordering::SeqCst);
+        let at = std::time::Instant::now();
+        let (t, err) = call(&c, "run", json!({"commands": cmd})).await;
+        let whole = at.elapsed().as_secs_f64();
+        assert!(!err, "{t}");
+        let (bars, check) = *times.lock().unwrap().last().expect("no check ran");
+        assert_eq!(bars, want, "{t}");
+        println!("{want} bars changed, at most {limit} measured: check {check:.1} s, whole run {whole:.1} s\n{t}\n");
+    }
+    c.cancel().await.unwrap();
+}
+
 #[test]
 fn bar_and_loop_text_follow_tempo_and_signature_changes() {
     use music_model::timing::{SigMark, TempoMark, Timing};
@@ -1055,7 +1108,7 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     // levels_render_and_measure does that with the real renderer)
     let song = s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1;
     assert!(!levels::has_render(&song, &s.settings));
-    assert_eq!(levels::last_render_text(&song, &s.settings).unwrap_err(), "This song has no render yet. Send levels with render: a bar range, a section or all.");
+    assert_eq!(levels::last_render_text(&song, &s.settings).unwrap_err(), "This song has no render yet. Send levels all, or levels with bars or a section (levels 9-16).");
     // the mix and a stems folder beside it
     a_render_of_two_sines(&s);
     assert!(levels::has_render(&song, &s.settings));
@@ -1063,9 +1116,8 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     assert!(!err, "{t}");
     assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
     assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
-    // a steady sine is one long square-like stretch: the problem is listed, with its bars
-    let low = t.lines().find(|l| l.starts_with("low crest: ")).unwrap_or_else(|| panic!("{t}"));
-    assert!(low.starts_with("low crest: bar") && low.contains("peaks are only"), "{t}");
+    // a clean sine is neither clipped nor squashed, though its peaks are only 3 dB over its average
+    assert!(!t.contains("low crest: ") && !t.contains("clipping: "), "{t}");
 }
 
 /// A render of the test song as `levels` finds it: the mix (a 1 kHz sine at -6 dBFS) and one stem
@@ -1609,4 +1661,30 @@ async fn gap_tools_that_change_things_refuse_outside_a_turn_and_during_a_recordi
     let (t, err) = call(&c, "save_as", json!({"name": "n1"})).await;
     assert!(err && t.contains("A recording is going"), "{t}");
     assert!(!s.settings.projects.join("n1").exists());
+}
+
+/// A batch that changes the sound of some bars ends with the problem lines of a render of those
+/// bars, or one line when there are none. A batch that changes no sound, or that ends with its own
+/// `levels` of those bars, gets no check; one that fails carries its bars to the next batch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_that_changes_the_sound_is_measured() {
+    let (_s, _srv, _host, c, _g, _turn) = with_turn("after_batch").await;
+    // bass_a plays bars 7-8 in the clip at bar 7
+    let (t, err) = call(&c, "run", json!({"commands": "clip set bass_a 7 gain=-2"})).await;
+    assert!(!err, "{t}");
+    let check = t.lines().find(|l| l.starts_with("measured bars 7-8, the bars that changed: ")).unwrap_or_else(|| panic!("{t}"));
+    assert!(check.ends_with(": no problems found") || check.contains(" the worst first:"), "{t}");
+    let shown = t.lines().filter(|l| l.starts_with("- ")).count();
+    assert!(shown <= in_batch::AUTO_LINES, "{t}");
+    // a fader and a list change no sound
+    let (t, err) = call(&c, "run", json!({"commands": "track set bass_a vol=-4\ntrack"})).await;
+    assert!(!err && !t.contains("measured bars"), "{t}");
+    // a batch that measures its own change is not measured again
+    let (t, err) = call(&c, "run", json!({"commands": "clip set bass_a 7 gain=-3\nlevels 7-8"})).await;
+    assert!(!err && t.contains("master: peak") && !t.contains("measured bars"), "{t}");
+    // a batch that stops keeps what it changed before the stop for the next batch
+    let (t, err) = call(&c, "run", json!({"commands": "clip set bass_a 7 gain=-1\nclip set nosuchtrack 1 gain=-1"})).await;
+    assert!(err && !t.contains("measured bars"), "{t}");
+    let (t, err) = call(&c, "run", json!({"commands": "track"})).await;
+    assert!(!err && t.contains("measured bars 7-8, the bars that changed: "), "{t}");
 }

@@ -7,9 +7,14 @@ and reports on them. It is a line of a batch or a tool call; both give the same 
 
 | Line in a batch | Does |
 |---|---|
-| `levels verse`, `levels 9-16` | Renders that section or those bars and reports. Use it after each section. |
+| `levels verse`, `levels 9-16` | Renders that section or those bars and reports. |
 | `levels all` | The whole song. `done` needs this one, newer than your last change. `levels render=all` is the same. |
 | `levels` | Reports on the last render again. |
+
+You don't need `levels` after each section. After a batch that changes notes, clips, patterns,
+instruments, effects, sends or automation, `run` renders the bars it changed (the first 32 of
+them) with stems and ends with their problem lines, the worst first, 8 at most. A batch that ends
+with its own `levels` of those bars gets no second check. `levels <bars>` gives the whole report.
 
 As a tool, `levels` takes `render` (bars, a section or `all`), or `source=live` with `seconds`
 to read the meters while the song plays.
@@ -56,8 +61,8 @@ render the bars again with `levels <bars>`, and repeat until the line goes.
 |---|---|---|
 | `harsh` | 2-6 kHz carries more than 200 Hz-2 kHz and most of the energy. | Cut 2-6 kHz on that track: `eq <track> add bell 3.5kHz -4dB q=1` (a track with no eq needs `fx <track> add eq lowcut 30Hz` first), or turn it down with `track set <t> vol=`. |
 | `resonance` | One narrow peak at the same frequency stays far above the frequencies around it. | Cut that frequency: `eq <track> add notch <Hz>` or `eq <track> add bell <Hz> -6dB q=8`. |
-| `clipping` | Samples sit flat at the top of the wave. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
-| `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
+| `clipping` | Samples sit flat at the top of the wave, cut off rather than rounded. | Turn down what makes the mix too hot with `track set <t> vol=`. Don't leave it to the master. |
+| `low crest` | Peaks are close to the average level for a long stretch, as in a square wave. A pure tone such as a sine sub is not listed. | Turn the track down, or take off its distortion or limiter with `fx <track> remove <n>`. `fx <track>` lists its chain. |
 | `phase` | Left and right barely match in a loud part. | Narrow the track: `track set <t> stereo=-50`, or `fx <track> add midside side=-6dB`. |
 | `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
 | `silent`, `no change`, `build doesn't rise`, `drop not bigger`, `rumble` | What the render shows over its bars. | The line says the change. Topic `done` lists the limits. |

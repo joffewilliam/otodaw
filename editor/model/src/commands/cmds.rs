@@ -124,15 +124,20 @@ fn c_genre(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let text = py::read_text(&genre_file(s, id)?).map_err(|e| CmdError::Bad(e.to_string()))?;
             let part = part.trim_matches(['[', ']']).to_lowercase();
             if part == "all" {
-                return Ok(text.lines().map(String::from).collect());
+                return Ok(crate::genres::all_part(&text, id, 1).map_err(CmdError::Bad)?.lines().map(String::from).collect());
             }
             match crate::genres::part(&text, &part) {
                 Some(t) => Ok(t.lines().map(String::from).collect()),
                 None => bad(format!("genre {id} has no part '{part}'; parts: {}, all (genre show {id} <part>)", crate::genres::parts(&text).join(", "))),
             }
         }
+        ["show", id, all, n] if all.eq_ignore_ascii_case("all") => {
+            let text = py::read_text(&genre_file(s, id)?).map_err(|e| CmdError::Bad(e.to_string()))?;
+            let Ok(n) = n.parse::<usize>() else { return bad(format!("genre show {id} all <n>: n is the part, a number")) };
+            Ok(crate::genres::all_part(&text, id, n).map_err(CmdError::Bad)?.lines().map(String::from).collect())
+        }
         ["check", id] => Ok(vec![format!("{id}: ok, {}", genre_file(s, id)?.display())]),
-        _ => bad("use: genre, genre show <id>, genre show <id> <part>, genre template or genre check <id>"),
+        _ => bad("use: genre, genre show <id>, genre show <id> <part>, genre show <id> all [<n>], genre template or genre check <id>"),
     }
 }
 
@@ -1555,6 +1560,10 @@ fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         }
         sends.shift_remove(to);
         pre.shift_remove(to);
+        // a lane on the send goes with it
+        let lane = crate::song::send_param(to);
+        song.automation.retain(|l| !(l.track == *me && l.fx.is_none() && l.param == lane));
+        song.automation_clips.retain(|c| !(c.track == *me && c.fx.is_none() && c.param == lane));
     } else {
         // `pre` or `post` alone changes the mode of the send there is; a level sets (or adds) it
         let (db, word) = if mode(&a[2]) {
@@ -1595,7 +1604,7 @@ fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 
 fn c_sidechain(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let mut x = split_args(a, &["off"], Some(&["depth", "release", "attack", "from"]))?;
+    let mut x = split_args_at(a, 1, &["off"], Some(&["depth", "release", "attack", "from"]))?;
     if x.fl.contains("off") {
         for t in &x.pos {
             song.set_track(t, |t| t.sidechain = IndexMap::new())?;
@@ -2175,8 +2184,16 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.len() > 1 && py::lower(&a[0]) == "clip" && super::autoclip::WORDS.contains(&py::lower(&a[1]).as_str()) {
         return super::autoclip::c_automate_clip(s, &a[1..]);
     }
+    // `send <return>` is one parameter: the level of the send to that return
+    let joined: Vec<String>;
+    let a = if a.len() > 2 && py::lower(&a[1]) == "send" {
+        joined = [a[0].clone(), crate::song::send_param(&a[2])].into_iter().chain(a[3..].iter().cloned()).collect();
+        &joined[..]
+    } else {
+        a
+    };
     let is_lfo = a.len() > 2 && py::lower(&a[2]) == "lfo";
-    let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args(a, &["off"], Some(&["fx"]))? };
+    let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args_at(a, 1, &["off"], Some(&["fx"]))? };
     let lt = if is_lfo { Some(lfo_text(&x)?) } else { None };
     if x.pos.len() < 2 {
         return bad("automate <track> <param> <bar:value> ...");
@@ -2193,7 +2210,16 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let chain = song.track(&track)?.fx.clone();
     let mut fxsel: Option<i64> = None;
     let mut p: Option<&'static fx::P> = None;
-    if ["volume", "vol", "volume_db"].contains(&param.as_str()) {
+    let send = send_of(&x.pos[1]);
+    if let Some(r) = &send {
+        if x.kv.contains_key("fx") {
+            return bad("a send's level is the track's: leave out fx=");
+        }
+        if !song.track(&track)?.sends.contains_key(r) {
+            return bad(format!("{track} has no send to {r}; add one first: send {track} {r} -12dB"));
+        }
+        param = crate::song::send_param(r);
+    } else if ["volume", "vol", "volume_db"].contains(&param.as_str()) {
         param = st("volume_db");
     } else if param == "stereo" || param == "stereo_sep" {
         param = st("stereo_sep");
@@ -2210,7 +2236,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let parse = |v: &str| -> CR<f64> {
             match p {
                 None if param == "pan" => track_pan(v),
-                None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None),
+                None => num(v, &param, if param == "volume_db" || send.is_some() { &["db"] } else { &[] }, None, None),
                 Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                     fx::Val::F(f) => Ok(f),
                     fx::Val::S(st) => bad(format!("could not convert string to float: {}", py::repr_s(&st))),
@@ -2224,6 +2250,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 _ => 0.0,
             },
             _ if param == "volume_db" => t.volume_db.v,
+            _ if send.is_some() => send.as_ref().and_then(|r| t.sends.get(r)).map_or(0.0, |v| v.v),
             _ if param == "polarity" => t.polarity as i64 as f64,
             _ if param == "stereo_sep" => t.stereo_sep.v,
             _ => t.pan.v,
@@ -2253,7 +2280,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let v = &m[2];
         let val = match p {
             None if param == "pan" => track_pan(v)?,
-            None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None)?,
+            None => num(v, &param, if param == "volume_db" || send.is_some() { &["db"] } else { &[] }, None, None)?,
             Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                 fx::Val::F(f) => f,
                 fx::Val::S(st) => return bad(format!("could not convert string to float: {}", py::repr_s(&st))),
@@ -2272,6 +2299,12 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         .collect::<Vec<_>>()
         .join(", ");
     Ok(vec![format!("automated {track} {param}{where_}: {shown}")])
+}
+
+/// The return a `send:<return>` parameter names, as the song names it (any case of `send:`).
+pub(super) fn send_of(param: &str) -> Option<String> {
+    let p = py::strip(param);
+    (p.len() > crate::song::SEND_PARAM.len() && p[..crate::song::SEND_PARAM.len()].eq_ignore_ascii_case(crate::song::SEND_PARAM)).then(|| p[crate::song::SEND_PARAM.len()..].to_string())
 }
 
 /// The place in the chain of the effect a built-in `automate` lane means: `fx=<n>`, or the one
@@ -3051,7 +3084,7 @@ pub(super) fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_b
 
 fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let x = split_args(a, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
+    let x = split_args_at(a, 1, &NoteChange::FLAGS, Some(&NoteChange::KEYS))?;
     let pos = &x.pos;
     if pos.len() != 4 || pos[2] != "to" {
         return bad(format!("clip {} <track|*> <bars> to <bar[:beat]> [track=] [clip=]", if keep { "copy" } else { "move" }));
@@ -3172,7 +3205,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let settings = s.env.settings.clone();
     let song = s.need_mut()?;
     let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "transpose", "octave", "glide", "vel", "velocity", "release", "name", "color", "clip", "swing", "accent", "key"];
-    let mut x = split_args(a, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
+    let mut x = split_args_at(a, 1, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
     if x.pos.len() != 2 {
         return bad("clip set <track> <bar[:beat]> <option>=<value> ...");
     }
@@ -3876,7 +3909,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return super::patterns::run(s, a);
     }
     let song = s.need_mut()?;
-    let x = split_args(a, &["loop", "add", "reverse"], Some(&["gain", "step", "start", "fade_in", "fade_out", "swing"]))?;
+    let x = split_args_at(a, 1, &["loop", "add", "reverse"], Some(&["gain", "step", "start", "fade_in", "fade_out", "swing"]))?;
     if x.pos.len() < 4 {
         return bad("pattern <track> <bars> <sample> \"<steps>\"");
     }
@@ -3958,7 +3991,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let (_, l, n) = &steps[k % steps.len()];
         if n % 2 == 1 { (swing - 50.0) / 100.0 * 2.0 * l } else { 0.0 }
     };
-    let mut hits: Vec<(String, f64, f64)> = vec![];
+    let mut hits: Vec<(String, f64, f64, crate::pattern::Step)> = vec![];
     let (mut pos_b, mut k, mut cur): (f64, usize, Option<usize>) = (0.0, 0, None);
     let digits = rx!(r"\A\d+\z");
     while pos_b < total - 1e-9 {
@@ -3973,16 +4006,23 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         } else if tok == "-" {
             cur = None;
         } else {
-            let name = if tok == "x" {
+            // the hit's word, then its velocity and marks as in a named pattern's row: `x@80p-40`,
+            // `3@60`, `clap2@90t7`; `x` takes marks with no velocity too (`xp-40`)
+            let (word, step) = match tok.split_once('@') {
+                Some((w, m)) => (w.to_string(), crate::pattern::hit_marks(&format!("@{m}"), tok).map_err(CmdError::Bad)?),
+                None if tok.len() > 1 && tok.starts_with('x') && song.sample(tok).is_err() => ("x".to_string(), crate::pattern::hit_marks(&tok[1..], tok).map_err(CmdError::Bad)?),
+                None => (tok.clone(), crate::pattern::Step::hit(127)),
+            };
+            let name = if word == "x" {
                 base.clone()
-            } else if digits.is_match(tok) {
-                format!("{base}.{tok}")
+            } else if digits.is_match(&word) {
+                format!("{base}.{word}")
             } else {
-                tok.clone()
+                word
             };
             song.sample(&name)?;
             if late(k) < l {
-                hits.push((name, pos_b + late(k), l + edge - late(k)));
+                hits.push((name, pos_b + late(k), l + edge - late(k), step));
                 cur = Some(hits.len() - 1);
             } else {
                 cur = None;
@@ -4020,7 +4060,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     // beats from the first bar -> (bar, beat in the bar, bar where a span of l beats ends)
     let origin = tm.beat_at(first as f64);
-    for (name, o, l) in &hits {
+    for (name, o, l, h) in &hits {
         let (bar, beat, end) = if tm.steady() {
             let bar = first + py::float_floordiv(*o, 4.0) as i64;
             (bar, 1.0 + (o - 4.0 * (bar - first) as f64), first + ((o + l - 1e-9) / 4.0).floor() as i64)
@@ -4031,7 +4071,15 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let mut c = Clip::new(&track, [bar, end.max(bar)], name);
         c.beat = Num::f(py::round(beat, 6));
         c.beats = Some(Num::f(py::round(*l, 6)));
-        c.gain_db = Num::f(gain);
+        c.gain_db = Num::f(if h.vel == crate::pattern::FULL { gain } else { py::round(gain + crate::pattern::gain_of(h.vel), 2) });
+        c.pan = Num::f(py::round(h.pan as f64 / 100.0, 6));
+        c.pitch = Num::f(py::round(h.pitch as f64 / 100.0, 6));
+        if h.cut != 0 {
+            c.filter_hz = Num::f(h.cut as f64);
+            if h.res != 0 {
+                c.filter_q = Num::f(h.res as f64 / 10.0);
+            }
+        }
         apply_clip(&mut c, &extra);
         song.clips.push(c);
     }
@@ -4874,6 +4922,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut once: Vec<String> = vec![];
     let mut notes: Vec<String> = vec![];
     let mut shown = std::collections::BTreeSet::new();
+    let mut unchanged = false;
     if s.who != USER && !s.dry {
         if let Ok(song) = s.need() {
             use crate::quality;
@@ -4881,6 +4930,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             use engine::song_sound::Tier;
             let scope = render_check::turn_scope(&s.changes_log(), &s.who);
             shown = scope.shown.clone();
+            unchanged = scope.unchanged_since_stop;
             let key = render_check::KeyCheck::load(&s.layout().outputs.join(render_check::KEY_CHECK_FILE));
             once = render_check::turn_lines(song, &s.name, &renders, &scope, key.as_ref());
             // a turn that built the song answers for all of it
@@ -4897,7 +4947,7 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                                 quality::song_findings(song, &checks, &heard, brief.as_ref())
                             }
                             Err(e) => {
-                                once.push(format!("the last render can't be read ({e}): send levels render=all, then done"));
+                                once.push(format!("the last render can't be read ({e}): send levels all, then done"));
                                 vec![]
                             }
                         }
@@ -4945,6 +4995,11 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             s.changes_log().mark(&s.who, &crate::render_check::stopped_mark(&shown));
         }
         return bad(crate::quality::refusal(&must, &once));
+    }
+    // the lines stopped done once already: a done with nothing changed since doesn't get past them
+    let to_fix: Vec<String> = once.iter().filter(|l| !crate::quality::KEEP_IF_MEANT.iter().any(|k| l.starts_with(k))).cloned().collect();
+    if unchanged && !to_fix.is_empty() {
+        return bad(crate::quality::unchanged_refusal(&to_fix));
     }
     s.changes_log().mark(&s.who, "done");
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
@@ -5147,13 +5202,13 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("eq", ["eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]", "eq <track> set <band> [mode=] [freq=] [gain=] [q=] [slope=] [fx=<n>]", "eq <track> on|off|remove <band> [fx=<n>]", "eq <track> [fx=<n>]"],
         ["eq bass add lowcut 40Hz slope=48", "eq lead add bell 2.5kHz -3dB q=2", "eq lead set 2 freq=3kHz gain=-4dB", "eq lead off 2", "eq lead remove 2", "eq lead"],
         "The bands of a track's eq: up to 8 in one effect. add puts a band in the first free place and switches it on. Mode is lowcut, highcut, bell, lowshelf, highshelf or notch; a cut has a slope of 12, 24, 36 or 48 dB per octave and no gain or q; a notch has no gain. set changes the values you give and keeps the rest. on and off switch a band; remove takes it out. A band is in use when it is on or any of its values is not the default. The eq is the track's only eq, or the one named by fx=<n>; band 1 is the eq's first band. Every change is one undo step. Each value of a band can be automated, but mode and slope: automate <track> b2_freq ... fx=<n> (band 1: freq). Rust only.", true, false, c_eq),
-    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> show <n|effect|instrument> [<words>]", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> key <n|effect|instrument> <key track|off>", "fx <track> clear", "fx <track>", "fx list"],
-        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"<plugin name>\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4", "fx lead show instrument", "fx lead show instrument filter", "fx lead set instrument \"Mod 1 source\"=\"LFO 1\" \"Mod 1 target\"=pitch \"Mod 1 amount\"=0.05", "fx bass_a show 2", "fx pad key comp kick"],
-        "Effects on a track, in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum, tremolo, autopan, midside, stepgate, tape, multiband, splitter, pitchfix. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file. show lists every control of an effect in the chain or of the track's instrument (the synth, a generated or recorded instrument, the drum sampler, the sampler, a plugin): the exact name, the value now, the range or the choices, and the preset's or default value when the value differs. Words after it keep the controls with those words in their name or section (show instrument filter, show instrument lfo 2, show instrument mod). On a built-in instrument set takes a choice by its name (\"A shape\"=square, \"Mod 1 source\"=\"LFO 1 x mod wheel\"), a switch as on or off, and a name with _ for spaces or a part of the name only one control has.", true, false, c_fx),
-    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off",
+    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> show <n|effect|instrument> [changed] [<words>]", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> key <n|effect|instrument> <key track|off>", "fx <track> clear", "fx <track>", "fx list"],
+        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"<plugin name>\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4", "fx lead show instrument", "fx lead show instrument filter", "fx lead show instrument changed", "fx lead set instrument \"Mod 1 source\"=\"LFO 1\" \"Mod 1 target\"=pitch \"Mod 1 amount\"=0.05", "fx bass_a show 2", "fx pad key comp kick"],
+        "Effects on a track, in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum, tremolo, autopan, midside, stepgate, tape, multiband, splitter, pitchfix. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file. show lists every control of an effect in the chain or of the track's instrument (the synth, a generated or recorded instrument, the drum sampler, the sampler, a plugin): the exact name, the value now, the range or the choices, and the preset's or default value when the value differs. Words after it keep the controls with those words in their name or section (show instrument filter, show instrument lfo 2, show instrument mod). changed keeps only the controls that differ from the preset or the defaults (show instrument changed). On a built-in instrument set takes a choice by its name (\"A shape\"=square, \"Mod 1 source\"=\"LFO 1 x mod wheel\"), a switch as on or off, and a name with _ for spaces or a part of the name only one control has.", true, false, c_fx),
+    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off", "automate <track> send <return> <bar:value> ...",
         "automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]", "automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]", "automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip points <track> <param> <bar> [<position:value> ...] [clip=<index>] [fx=<n>|instrument]", "automate clip list [<track>]"],
-        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90", "automate clip new lead volume 5 9", "automate clip new lead volume 5 9 5:-20 9:-40", "automate clip move lead volume 5 to 9", "automate clip copy lead volume 5 to 13 track=pad", "automate clip stretch lead volume 5 to 11", "automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. points gives the clip a new point list, position:value with positions in bars from its point 0; with none it shows them. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.", true, false, c_automate),
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90", "automate vox send room 1:-30 16.9:-30~hold 17:-8", "automate clip new lead volume 5 9", "automate clip new lead volume 5 9 5:-20 9:-40", "automate clip move lead volume 5 to 9", "automate clip copy lead volume 5 to 13 track=pad", "automate clip stretch lead volume 5 to 11", "automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's, send <return> (or send:<return>) the level in dB of the track's send to that return; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain, n% of its range, or in the parameter's own unit (400Hz, 1.2kHz, 250ms). Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. points gives the clip a new point list, position:value with positions in bars from its point 0; with none it shows them. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=<1-127>|<percent>%] [release=30ms] [swing=<50-80>|none] [accent=\"1 .6\"|none] [key=\"E major\"|none]",
                   "clip remove <track|*> [<bars>] [<sample>] [cut] [clip=<index,...>]", "clip <track> [<bars>]",
@@ -5175,9 +5230,9 @@ pub static COMMANDS: &[Cmd] = &[
                       "pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]",
                       "pattern unique <track> <bar[:beat]> [clip=<index>] [name=<new name>]",
                       "pattern place <name> <bar> [times=1]", "pattern unplace <name> <bar>", "pattern remove <name> [clips]", "pattern [list]"],
-        ["pattern kick 9-16 kick \"x . . . x . . .\"", "pattern clap 9-16 clap \"- - - - x - - -\"", "pattern bass_a 9-16 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop", "pattern hats 9-16 hat \"x x x x x x x x x x x x x x x x\" gain=-3",
+        ["pattern kick 9-16 kick \"x . . . x . . .\"", "pattern clap 9-16 clap \"- - - - x - - -\"", "pattern bass_a 9-16 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop", "pattern hats 9-16 hat \"x x x x x x x x x x x x x x x x\" gain=-3", "pattern hats 9-16 hat \"x@100 x@50 x@80p-30 x@50p30\"",
          "pattern new beat bars=1 swing=58", "pattern row beat kick sample=kick \"x - - - x - - - x - - - x - - -\"", "pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"", "pattern place beat 1 times=8", "pattern set beat swing=62", "pattern notes verse bass sample=bass \"1 . - 5, | 1 - 3 .\" octave=2", "pattern clip verse lane 9-16 loop", "pattern trim lane 9 left=2", "pattern unique lane 13", "roll bass pattern:verse add 5 2 0.5"],
-        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), f800 filters that hit alone through a low-pass at 800 Hz (20 to 19999) and q4 sets its resonance (0.5 to 12, needs an f), as in x@80p-40t7f800q4), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step; a row with swing=<50-80> on pattern row uses its own swing instead (swing=none goes back to the pattern's). sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
+        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), f800 filters that hit alone through a low-pass at 800 Hz (20 to 19999) and q4 sets its resonance (0.5 to 12, needs an f), as in x@80p-40t7f800q4), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step; a row with swing=<50-80> on pattern row uses its own swing instead (swing=none goes back to the pattern's). sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. A hit takes the velocity and marks of a row's step after an @: x@80, 3@60p-40, clap2@90t7 (x takes marks without one too: xp-40); the velocity adds to gain=. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
     cmd!("roll", ["roll <track> <bar[:beat]> [clip=<index>]",
                   "roll <track> pattern:<name> <action> ...",
                   "roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [release=1-127] [mute] [slide]",
@@ -5239,8 +5294,8 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
         "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
-        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say in it which track plays each part the user asked for, what changes between the sections, which sounds you shaped, what is still wrong, and why you changed anything the user edited. done checks the turn first and refuses with a numbered list, the worst first: fix what a line names, render again with levels all, then run done again. A turn that built the song needs a render of the whole song newer than its last change. Some lines stop done only once; running done again with nothing fixed leaves that fault in the song. The guide topic done lists every line and its fix.", false, true, c_done),
-    cmd!("genre", ["genre", "genre show <id> [<part>|all]", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre show deep_house bass", "genre check dubstep"],
-        "List the genres, show one, or write a new one. genre show <id> is the genre in short: what it is, its tempo and keys, the layers and their roles, the sections, the numbers measure checks a render against and the rules that always hold. Its last line names the parts of the file: genre show <id> <part> gives one whole (the drum patterns are in drums, the bass and lead recipes in bass and melody), all gives the whole file. genre template gives the format and the folder for a new genre, genre check tests the file.", false, false, c_genre),
+        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say in it which track plays each part the user asked for, what changes between the sections, which sounds you shaped, what is still wrong, and why you changed anything the user edited. done checks the turn first and refuses with a numbered list, the worst first: fix what a line names, render again with levels all, then run done again. A turn that built the song needs a render of the whole song newer than its last change. Some lines stop done only once, and a done with no change to the song since that stop is refused again. The guide topic done lists every line and its fix.", false, true, c_done),
+    cmd!("genre", ["genre", "genre show <id> [<part>|all]", "genre show <id> all <n>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre show deep_house bass", "genre check dubstep"],
+        "List the genres, show one, or write a new one. genre show <id> is the genre in short: what it is, its tempo and keys, the layers and their roles, the sections, the numbers measure checks a render against and the rules that always hold. Its last line names the parts of the file: genre show <id> <part> gives one whole (the drum patterns are in drums, the bass and lead recipes in bass and melody), all gives the whole file; a file too long for one reply comes in parts of up to 20,000 characters, cut between its sections: all is part 1, all 2 the next, and each part ends with the line that gives the next. genre template gives the format and the folder for a new genre, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command> [<word>|all]]"], ["help", "help pattern", "help clip set", "help clip vel", "help track all"], "List the commands, or show one. A command with a long help shows its short form: every usage line and three examples. help <command> <word> then gives what the help says about one of its forms or options (its usage lines, the sentences and the examples that name the word), and help <command> all gives everything.", false, false, c_help),
 ];

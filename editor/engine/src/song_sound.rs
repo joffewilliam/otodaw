@@ -769,18 +769,19 @@ fn movement(h: &Heard, parts: &[Part], tracks: &[TrackFacts], lim: &Limits, out:
                 let (a, b) = (h.first + groups[i].a as i64, h.first + groups[j - 1].b as i64 - 1);
                 let mid = a + lim.same_bars_max.min(bars / 2);
                 let (held, drum) = examples(h, &groups[i].plays);
+                // the musical changes first; a ramp moves the sound without changing what plays
                 let mut fix = vec![];
-                if let Some(t) = &held {
-                    fix.push(format!("a ramp that is heard (automate {t} volume {a}:-6 {b}:0, or an eq cut that opens: topic automation)"));
-                }
                 if let Some(t) = groups[i].plays.iter().map(|s| h.stems[*s].name.clone()).find(|n| Some(n) != held.as_ref() && Some(n) != drum.as_ref()).or(held.clone()) {
                     fix.push(format!("a track that leaves or comes in halfway (clip remove {t} {}-{})", mid, (mid + 3).min(b)));
                 }
                 if let Some(t) = &drum {
                     fix.push(format!("a fill on {t} in bar {}", mid - 1));
                 }
+                if let Some(t) = &held {
+                    fix.push(format!("a ramp that is heard (automate {t} volume {a}:-6 {b}:0, or an eq cut that opens: topic automation)"));
+                }
                 if fix.is_empty() {
-                    fix.push("a volume or filter ramp (topic automation), a track that leaves or comes in halfway, or a fill".to_string());
+                    fix.push("a track that leaves or comes in halfway, a fill, or a volume or filter ramp (topic automation)".to_string());
                 }
                 let who = if groups[i].plays.is_empty() { String::new() } else { format!(" and the same {} tracks ({})", groups[i].plays.len(), track_list(h, &groups[i].plays)) };
                 out.push(Finding::new(
@@ -823,13 +824,13 @@ fn movement(h: &Heard, parts: &[Part], tracks: &[TrackFacts], lim: &Limits, out:
             let all: Vec<usize> = (0..h.stems.len()).filter(|s| x.plays.contains(s) || y.plays.contains(s)).collect();
             let (held, drum) = examples(h, &all);
             let mut fix = vec![];
-            if let Some(t) = &held {
-                fix.push(format!("ramp {t} up (automate {t} volume {a}:-9 {b}:0) or open an eq cut on it over the bars (topic automation)"));
-            }
             if let Some(t) = &drum {
                 fix.push(format!("write {t} twice as fast in bars {}-{b}", (b - 1).max(a)));
             }
             fix.push("add a riser or a layer that enters halfway".to_string());
+            if let Some(t) = &held {
+                fix.push(format!("ramp {t} up (automate {t} volume {a}:-9 {b}:0) or open an eq cut on it over the bars (topic automation)"));
+            }
             out.push(Finding::new(
                 "build doesn't rise",
                 Tier::Once,

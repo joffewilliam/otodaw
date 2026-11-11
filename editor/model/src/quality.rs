@@ -164,7 +164,10 @@ fn is_drum(song: &Song, name: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == name) else { return false };
     // an orchestra's drums: timpani, taiko, bass drum
     let l = format!("{} {}", t.name, t.group).to_lowercase();
-    crate::theory::names_drum(&[&t.name, &t.group]) || ["timp", "taiko", "cassa", "tympani"].iter().any(|w| l.contains(w)) || ["kick", "drum", "hat"].contains(&t.job.as_str()) || song.instrument(name).is_some_and(|p| p.id == "builtin:drums")
+    crate::theory::names_drum(&[&t.name, &t.group])
+        || ["timp", "taiko", "cassa", "tympani"].iter().any(|w| l.contains(w))
+        || ["kick", "drum", "hat"].contains(&t.job.as_str())
+        || crate::render_check::loads_drums(song, name) == Some(true)
 }
 
 /// The longest stretch of bars in which every track only plays what it played 1, 2, 4 or 8 bars
@@ -228,7 +231,7 @@ pub fn repetition(song: &Song, c: &Checks, heard: Option<&Heard>) -> Vec<Finding
                 fix.push(format!("write a fill on {t} in bar {} (clip split {t} {}, then its own steps or notes)", half - 1, half - 1));
             }
             if let Some(t) = tuned.first() {
-                fix.push(format!("or move the sound: automate {t} volume {a}:-6 {b}:0, or an eq cut that opens (topic automation), then render again"));
+                fix.push(format!("in a build or a fade, a volume ramp also counts (automate {t} volume {a}:-6 {b}:0, topic automation)"));
             }
             out.push(Finding::new(
                 "only repeats",
@@ -290,7 +293,7 @@ pub fn repetition(song: &Song, c: &Checks, heard: Option<&Heard>) -> Vec<Finding
                 Tier::Once,
                 8.0 + same.len() as f64,
                 format!(
-                    "{}{more}; write each a second version for the later sections ({fix}), or automate its filter or volume so the loop moves (topic automation); for a loop that is meant to stay as it is, say so in the done summary",
+                    "{}{more}; write each a second version for the later sections ({fix}); a part meant to repeat, such as an ostinato, can instead move with its filter or volume automated (topic automation)",
                     same.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
                 ),
             ));
@@ -551,7 +554,7 @@ pub fn asked(song: &Song, brief: &Brief, summary: &str) -> (Vec<Finding>, String
                 Tier::Once,
                 7.0,
                 format!(
-                    "the user asked for {name} and {} plays in only {} of the song's {sounding} sounding bars ({}); let it play in more of the song, or say why in the done summary",
+                    "the user asked for {name} and {} plays in only {} of the song's {sounding} sounding bars ({}); let it play in more of the song: new clips in the sections it misses",
                     on.join(", "),
                     bars.len(),
                     bars_text(bars[0], *bars.last().unwrap())
@@ -609,13 +612,16 @@ pub fn notes(song: &Song) -> Vec<Finding> {
     out
 }
 
+/// How to get past lines that stop `done` once.
+pub const ONCE_HOW: &str = "do what each line says, then done (each kind of line stops done once; a done with no change to the song since is refused again)";
+
 /// What `done` prints when it refuses: the lines that have to be fixed, then the ones that stop
 /// it once, the worst first, at most `SHOWN` of them, and where the rest are.
 pub fn refusal(must: &[String], once: &[String]) -> String {
     let mut lines = vec![];
     let total = must.len() + once.len();
     let head = if must.is_empty() {
-        "not done yet; fix these or say why in the next done's summary (each kind of line stops done once):".to_string()
+        format!("not done yet; {ONCE_HOW}:")
     } else {
         format!("not done: {} thing{} to fix first, the worst first; done goes through when {} gone:", must.len(), if must.len() == 1 { "" } else { "s" }, if must.len() == 1 { "it is" } else { "they are" })
     };
@@ -626,7 +632,7 @@ pub fn refusal(must: &[String], once: &[String]) -> String {
     }
     left -= must.len().min(left);
     if !must.is_empty() && !once.is_empty() && left > 0 {
-        lines.push("fix these too, or say why in the done summary:".to_string());
+        lines.push(format!("fix these too; {ONCE_HOW}:"));
     }
     for l in once.iter().take(left) {
         lines.push(format!("- {l}"));
@@ -634,6 +640,20 @@ pub fn refusal(must: &[String], once: &[String]) -> String {
     let shown = must.len().min(SHOWN) + once.len().min(left);
     if shown < total {
         lines.push(format!("and {} more: levels lists what the render shows, repeats all the repeated bars", total - shown));
+    }
+    lines.join("\n")
+}
+
+/// Lines that can be right to leave as they are (notes outside the key that are meant): a second
+/// `done` goes past them with no change to the song.
+pub const KEEP_IF_MEANT: [&str; 1] = ["notes outside the key"];
+
+/// What `done` prints when it stopped for these lines before and the song has not changed since.
+pub fn unchanged_refusal(once: &[String]) -> String {
+    let mut lines = vec!["not done: the song has not changed since done stopped for these; do what each line says, then done:".to_string()];
+    lines.extend(once.iter().take(SHOWN).map(|l| format!("- {l}")));
+    if once.len() > SHOWN {
+        lines.push(format!("and {} more: levels lists what the render shows, repeats all the repeated bars", once.len() - SHOWN));
     }
     lines.join("\n")
 }
@@ -715,6 +735,8 @@ mod tests {
         let l = &f[0].line;
         assert!(l.starts_with("only repeats: bars 9-48: for 40 bars every track plays the same 4 bars over again (pad, bass, lead); change something at least every 16 bars: "), "{l}");
         assert!(l.contains("clip split pad ") && l.contains("clip remove bass ") && l.contains("automate pad volume 9:-6 48:0"), "{l}");
+        // the musical fixes come first; the ramp is for a build or a fade
+        assert!(l.find("clip split pad ").unwrap() < l.find("automate ").unwrap() && l.contains("in a build or a fade"), "{l}");
     }
 
     #[test]
@@ -778,6 +800,28 @@ mod tests {
         let c = Checks::of("ambient", "[drums]\nnotes = \"none\"\n[bass]\na = 1\n[checks]\nbass = false\nsame_bars_max = 0\nmono = true\n");
         assert_eq!(c.limits.bands, Limits::default().bands);
         assert!(!c.drums && !c.bass && c.limits.same_bars_max == 0 && c.limits.corr_max == 1.0);
+    }
+
+    #[test]
+    fn the_shipped_loop_genres_allow_longer_loops() {
+        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres");
+        let read = |id: &str| Checks::of(id, &std::fs::read_to_string(d.join(format!("{id}.toml"))).unwrap());
+        let (lofi, deep) = (read("lofi_hip_hop"), read("deep_house"));
+        assert_eq!((lofi.loop_bars_max, lofi.new_bars_min), (32, 10.0));
+        assert_eq!((deep.loop_bars_max, deep.new_bars_min), (32, Checks::default().new_bars_min));
+        // the rest stays as the defaults and the rest of the file give it
+        for c in [&lofi, &deep] {
+            assert!(c.drums && c.bass && c.limits.same_bars_max == Limits::default().same_bars_max, "{}", c.genre);
+        }
+        // 32 bars of one loop, then a bass joins for 32 more: too long a loop under the defaults,
+        // not in these genres
+        let s = build(64, "", &[("pad", "", looped(1, 16, A)), ("bass", "", looped(33, 8, B))]);
+        let long_loop = |c: &Checks| repetition(&s, c, None).iter().any(|f| f.line.contains("every track plays the same"));
+        assert!(long_loop(&Checks::default()));
+        assert!(!long_loop(&deep) && !long_loop(&lofi));
+        // 8 of the 64 bars are new: too few for deep house's 20%, enough for lofi's 10%
+        assert!(kinds(&repetition(&s, &deep, None)).contains(&"only repeats"));
+        assert!(!kinds(&repetition(&s, &lofi, None)).contains(&"only repeats"));
     }
 
     #[test]
@@ -863,10 +907,13 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "not done: 3 things to fix first, the worst first; done goes through when they are gone:");
         assert_eq!(lines[1], "1. must 1");
-        assert_eq!(lines[4], "fix these too, or say why in the done summary:");
+        assert_eq!(lines[4], format!("fix these too; {ONCE_HOW}:"));
         assert_eq!(lines[9], "- once 5");
         assert_eq!(lines[10], "and 4 more: levels lists what the render shows, repeats all the repeated bars");
         assert_eq!(lines.len(), 11);
-        assert!(refusal(&[], &["a".to_string()]).starts_with("not done yet; fix these or say why"));
+        let alone = refusal(&[], &["a".to_string()]);
+        assert!(alone.starts_with("not done yet; do what each line says, then done (each kind"), "{alone}");
+        assert!(!text.contains("say why") && !alone.contains("say why"), "{text}
+{alone}");
     }
 }

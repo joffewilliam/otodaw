@@ -24,6 +24,7 @@ the bars. It replaces the track's clips that start in those bars (`add` keeps th
 | `x` | the sample |
 | `3` | slice 3 of the sample (`bass.3`) |
 | `clap2` or `bass_lo.4` | another song sample or slice |
+| `x@80`, `3@60p-40`, `clap2@90t7` | a hit with a velocity and marks, as in a named pattern's row (topic `named_patterns`); `x` takes marks with no velocity too (`xp-40`). The velocity adds to `gain=`. |
 | `.` | hold the last hit one more step |
 | `-` | rest |
 | `\|` | end of a bar |
@@ -39,6 +40,7 @@ length. `loop` makes a held slice repeat; without it a held slice plays once and
 pattern kick 25-40 kick "x - - - - - - - | x - - - - - x -"     kick on 1, extra on bar 2 beat 4
 pattern clap 25-40 clap "- - - - x - - -"                        half-time clap on beat 3
 pattern hat 25-40 hat "x x x x x x x x" gain=-3                  eighths
+pattern hat 41-48 hat "x@110 x@50 x@80p-30 x@50p30"              accents, panned off-beats
 pattern chops 32 bass "0 1 2 3 4 5 6 7"                        a fill in bar 32 only
 ```
 

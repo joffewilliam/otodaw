@@ -248,8 +248,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if matches!(a.iter().filter(|t| !t.contains('=')).nth(2).map(|t| py::lower(t)).as_deref(), Some("lane") | Some("lanes")) {
         return super::lanes::c_lane(s, a);
     }
-    let x = split_args(
+    let x = split_args_at(
         a,
+        1,
         &["mute", "unmute", "slide", "noslide", "len"],
         Some(&["clip", "len", "vel", "pan", "fine", "release", "by", "pitch", "at", "note", "grid", "strength", "parts", "dir", "rate", "time", "seed", "oct"]),
     )?;

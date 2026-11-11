@@ -19,23 +19,30 @@ So work to the request and the plan, and use the checks as your ears:
 - **A loop needs new notes, not only a lane.** For `part never changes`, write the part's
   version for the later sections. Automation alone is the fix only for a part that is meant to
   repeat, such as an ostinato.
-- **Don't run `done` again just to get through.** A "fix these too" line stops `done` once. Running
-  it a second time with nothing fixed sends the user a song you know has that fault.
+- **A stop needs a change.** Each kind of line stops `done` once. A `done` sent with no change to
+  the song since the stop is refused again with the same lines. A line that asks for a render
+  (`no render of`, `no stems newer`, `key not checked`) goes away once you render.
 - **Never explain away a part the user named.** If they asked for an arpeggio and the song has
   none, write the arpeggio. The summary is not the place to say why it is missing.
 - **Keep the genre the user asked for.** If it has no file, write the file (topic `genres`).
-- **Keep measuring.** One render and one fix is rarely enough: fix, run `levels` again, read it
-  again. Most songs need three or more rounds on the whole song.
+- **Fix until the lines are gone.** Each batch that changes the sound ends with the problems in
+  the bars it changed. Fix them, then run `levels all` again: most songs need three or more rounds
+  on the whole song.
 
-Say why instead of fixing only when the line is wrong about this song: a drone piece that is
-meant to stay level, a style with no drums. Then say it plainly in the summary.
+The summary answers a line only when the line is wrong about this song: `no drums` or `no bass`
+for a song the user asked to have without them, and `asked for` an instrument the editor can't
+play (name it in the summary). Notes outside the key that you mean can stay: the next `done` goes
+through with them. Every other line needs a change to the song.
 
-## Before `done`
+## Getting through `done`
 
-1. `levels all`: a render of the whole song with stems, newer than your last change. `done` needs
-   it for a turn that built the song.
-2. `repeats all`: copies you didn't mean.
-3. Read your plan against the song (topic `plan`, "Before `done`").
+1. `levels all` (a render of the whole song with stems, newer than your last change) and
+   `repeats all`. Fix what they list. Read your plan against the song (topic `plan`).
+2. `done "<summary>"`. If it refuses, fix each numbered line: they stop it until they are gone.
+   Change the song for each `-` line.
+3. `levels all` again: a turn that built the song needs a render newer than its last change.
+4. `done "<summary>"`. A `-` line it stopped for before and that is still there doesn't stop it
+   again; it is listed as still unresolved.
 
 ## What `done` checks
 
@@ -52,9 +59,9 @@ These lines keep `done` from going through until they are gone:
 | `too much low end`, `dull top end`, `thin mids`, `too bright`, `too much mid`, `thin low end` | A band is 3 dB or more outside what the genre's reference tracks measured. | The line names the tracks that hold the band and the dB to move (topic `mixing`). |
 | `mono` | Left and right are the same with three or more tracks beside kick and bass. | Topic `mixing`, "Width". |
 | `no drums`, `no bass` | The genre file has them and no track plays them. | Add them. Only when the user asked for a song without them: write `no drums` or `no bass` and why in the summary. |
-| `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add the part; set the length. |
+| `asked for` | The user's first message names an instrument no track plays, or a length the song is more than 15% away from. | Add the part; set the length. If the editor can't play the instrument, name it in the summary. |
 
-Lines after "fix these too" stop `done` once each: `no change` (more than 16 bars with the same
+Lines marked `-` stop `done` once each: `no change` (more than 16 bars with the same
 level, brightness and tracks), `build doesn't rise`, `drop not bigger`, `rumble`,
 `part never changes` (a track that isn't drums plays its bars six times over or more with nothing
 automated on it), the band lines when 1 to 3 dB outside, and `asked for` when a named instrument
