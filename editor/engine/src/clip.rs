@@ -55,15 +55,32 @@ impl AudioData {
         Ok((d, spec.sample_rate))
     }
 
-    /// Convert to another rate (windowed sinc, offline). Same rate: a copy.
+    /// Convert to another rate (Kaiser-windowed sinc, offline). Same rate: a copy.
+    ///
+    /// The window is Kaiser with beta 12 over 64 zero crossings each side: over 100 dB down
+    /// from the lower Nyquist, flat to 0.88 of it (21 kHz at 48 kHz). The Hann window over 32
+    /// crossings it had before left images and aliases at -44 dB.
     pub fn resample_to(&self, from: u32, to: u32) -> AudioData {
         if from == to {
             return self.clone();
         }
+        const BETA: f64 = 12.0;
+        const CROSSINGS: f64 = 64.0;
+        // the window at TABLE + 1 points from its middle (0) to its edge (1); between them a
+        // straight line is within 1e-7 of it
+        const TABLE: usize = 4096;
+        let i0b = crate::limiter::bessel_i0(BETA);
+        let window: Vec<f64> = (0..=TABLE + 1)
+            .map(|i| {
+                let u = (i as f64 / TABLE as f64).min(1.0);
+                crate::limiter::bessel_i0(BETA * (1.0 - u * u).sqrt()) / i0b
+            })
+            .collect();
         let ratio = to as f64 / from as f64;
         let n_out = (self.frames() as f64 * ratio).round() as usize;
-        let cutoff = ratio.min(1.0) * 0.95; // of the input Nyquist
-        let half = (32.0 / cutoff).ceil() as isize;
+        // of the input Nyquist: the stop band starts 6% over the cutoff, at the lower Nyquist
+        let cutoff = ratio.min(1.0) * 0.94;
+        let half = (CROSSINGS / cutoff).ceil() as isize;
         let run = |x: &[f32]| -> Vec<f32> {
             (0..n_out)
                 .map(|j| {
@@ -77,8 +94,14 @@ impl AudioData {
                         let d = t - k as f64;
                         let y = d * cutoff;
                         let sinc = if y.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * y).sin() / (std::f64::consts::PI * y) };
-                        let u = d / half as f64;
-                        let w = if u.abs() >= 1.0 { 0.0 } else { 0.5 + 0.5 * (std::f64::consts::PI * u).cos() };
+                        let u = (d / half as f64).abs();
+                        let w = if u >= 1.0 {
+                            0.0
+                        } else {
+                            let p = u * TABLE as f64;
+                            let i = p as usize;
+                            window[i] + (window[i + 1] - window[i]) * (p - i as f64)
+                        };
                         acc += x[k as usize] as f64 * cutoff * sinc * w;
                     }
                     acc as f32
