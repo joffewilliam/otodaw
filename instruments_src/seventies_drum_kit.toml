@@ -1,0 +1,143 @@
+name = "1970s drum kit"
+family = "drums"
+kind = "kit"
+programs = []
+words = ["seventies", "vintage", "dry", "funk", "psychedelic", "acoustic", "kit", "no cymbals"]
+licence = "CC0-1.0"
+credit = "Gogodze Phu Vol II (Karoryfer Samples)"
+source = "libs/gogodze_phu_2"
+licence_file = "Gogodze_Phu_vol_II/LICENSE"
+demo = "kit"
+
+[envelope]
+release_ms = 60
+
+[options]
+layer_range_db = 8
+layers = 3
+round_robins = 2
+max_seconds = 5
+fade_seconds = 1.0
+
+[[keys]]
+key = 36
+name = "Kick"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^ks_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["kick_mic", "oh_mic"]
+
+[[keys]]
+key = 37
+name = "Side stick"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^ss_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["snare_mic", "oh_mic"]
+
+[[keys]]
+key = 38
+name = "Snare"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^sc_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["snare_mic", "oh_mic"]
+round_robins = 3
+
+[[keys]]
+key = 40
+name = "Snare edge"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^se_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["snare_mic", "oh_mic"]
+
+[[keys]]
+key = 41
+name = "Low floor tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^tl_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+tune = -2.0
+
+[[keys]]
+key = 42
+name = "Closed hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^hc_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1
+round_robins = 3
+
+[[keys]]
+key = 43
+name = "High floor tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^tl_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+
+[[keys]]
+key = 44
+name = "Pedal hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^hf_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1
+
+[[keys]]
+key = 45
+name = "Low tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^tm_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+tune = -2.0
+
+[[keys]]
+key = 46
+name = "Open hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^ho_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1
+
+[[keys]]
+key = 47
+name = "Low-mid tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^tm_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+
+[[keys]]
+key = 48
+name = "Hi-mid tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^th_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+tune = -2.0
+
+[[keys]]
+key = 50
+name = "High tom"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^th_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "side_mic"]
+
+[[keys]]
+key = 60
+name = "Tight hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^ht_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1
+
+[[keys]]
+key = 61
+name = "Loose hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^hl_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1
+
+[[keys]]
+key = 62
+name = "Half-open hi-hat"
+folder = "Gogodze_Phu_vol_II/Samples"
+match = '^hh_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+mic_folders = ["oh_mic", "snare_mic"]
+choke = 1

@@ -1,0 +1,270 @@
+name = "Orchestral percussion kit"
+family = "drums"
+kind = "kit"
+programs = []
+words = ["concert percussion", "orchestra", "bass drum", "snare drum", "cymbals", "gong", "tam-tam", "triangle", "tambourine", "auxiliary percussion"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo_notes = [[0.000, 0.3, 36, 70], [0.600, 0.1, 38, 60], [0.900, 0.1, 38, 60], [1.200, 0.1, 38, 100], [1.800, 0.3, 36, 100], [1.800, 0.3, 52, 70], [2.400, 0.1, 54, 96], [2.700, 0.1, 54, 70], [3.000, 0.1, 76, 100], [3.300, 0.1, 75, 100], [3.600, 0.4, 81, 100], [4.200, 0.1, 80, 90], [4.500, 0.1, 41, 90], [4.800, 0.1, 43, 100], [5.100, 0.1, 60, 110], [5.400, 0.3, 64, 100], [5.700, 1.4, 39, 100], [5.700, 1.6, 55, 100], [7.300, 2.0, 49, 124], [7.300, 0.5, 36, 124], [8.200, 2.5, 57, 110]]
+
+[envelope]
+release_ms = 60
+
+[options]
+layer_range_db = 10
+layers = 3
+round_robins = 2
+max_seconds = 5
+fade_seconds = 1.0
+
+[[keys]]
+key = 36
+name = "Bass drum"
+folder = "Membranophones/Struck Membranophones/Bass Drum 1"
+match = '^BDrumNew_hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+
+[[keys]]
+key = 37
+name = "Snare stick click"
+folder = "Membranophones/Struck Membranophones/Snare Drum, Modern 1"
+match = '^Snare2_stick_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 38
+name = "Snare drum"
+folder = "Membranophones/Struck Membranophones/Snare Drum, Modern 1"
+match = '^Snare2_HitSN_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 39
+name = "Snare drum roll"
+folder = "Membranophones/Struck Membranophones/Snare Drum, Modern 1"
+match = '^Snare2_rollSN_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+max_seconds = 4
+round_robins = 1
+
+[[keys]]
+key = 40
+name = "Snare drum (snares off)"
+folder = "Membranophones/Struck Membranophones/Snare Drum, Modern 1"
+match = '^Snare2_HitNS_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 41
+name = "Low tom"
+folder = "Membranophones/Struck Membranophones/Tom 2/Mallet"
+match = '^TomL_HitM_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 43
+name = "High tom"
+folder = "Membranophones/Struck Membranophones/Tom 1/Mallet"
+match = '^TomH_HitM_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 45
+name = "Low slit drum"
+folder = "Idiophones/Struck Idiophones/Slit Drum"
+match = '^LogDrumLo_MedM_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+
+[[keys]]
+key = 47
+name = "High slit drum"
+folder = "Idiophones/Struck Idiophones/Slit Drum"
+match = '^LogDrumHi_MedM_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+
+[[keys]]
+key = 49
+name = "Clash cymbals"
+folder = "Idiophones/Struck Idiophones/Clash Cymbals 1"
+match = '^cymbal_crash1_(?P<dyn>pp|mf|ff)(?P<rr>\d)$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 50
+name = "Clash cymbals (short)"
+folder = "Idiophones/Struck Idiophones/Clash Cymbals 1"
+match = '^cymbal_crash1_short(?P<rr>\d)$'
+
+[[keys]]
+key = 51
+name = "Suspended cymbal (stick)"
+folder = "Idiophones/Struck Idiophones/Suspended Cymbal 1"
+match = '^susCymb1_hit_stick_(?P<dyn>pp|mp|f)(?P<rr>1)$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 52
+name = "Suspended cymbal"
+folder = "Idiophones/Struck Idiophones/Suspended Cymbal 1"
+match = '^susCymb1_hit_(?P<dyn>pp|mp|fff)(?P<rr>1)$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 53
+name = "Suspended cymbal bell"
+folder = "Idiophones/Struck Idiophones/Suspended Cymbal 1"
+match = '^susCymb1_hit_bell_(?P<dyn>pp|mf|fff)(?P<rr>1)$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 54
+name = "Tambourine"
+folder = "Idiophones/Struck Idiophones/Tambourine 1"
+match = '^Tamb1_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 55
+name = "Suspended cymbal swell"
+folder = "Idiophones/Struck Idiophones/Suspended Cymbal 1"
+match = '^susCymb1_cresc_2s$'
+max_seconds = 6
+fade_seconds = 1.5
+
+[[keys]]
+key = 57
+name = "Gong"
+folder = "Idiophones/Struck Idiophones/Gong 1"
+match = '^gong_(?P<dyn>p|mf|fff)$'
+max_seconds = 8
+fade_seconds = 3.0
+
+[[keys]]
+key = 58
+name = "Tambourine shake"
+folder = "Idiophones/Struck Idiophones/Tambourine 1"
+match = '^Tamb1_Shake_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 59
+name = "Tambourine roll"
+folder = "Idiophones/Struck Idiophones/Tambourine 1"
+match = '^Tamb1_Roll_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+max_seconds = 4
+round_robins = 1
+
+[[keys]]
+key = 60
+name = "Anvil"
+folder = "Idiophones/Struck Idiophones/Anvil"
+match = '^Anvil_Hit1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 61
+name = "Brake drum"
+folder = "Idiophones/Struck Idiophones/Brake Drum"
+match = '^BrakeDrum1_Hammer_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 62
+name = "Slapstick"
+folder = "Idiophones/Struck Idiophones/Slapstick"
+match = '^slapstick_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 63
+name = "Ratchet"
+folder = "Idiophones/Struck Idiophones/Ratchet"
+match = '^Ratchet1_Crank_rr(?P<rr>\d)_Mid$'
+max_seconds = 4
+
+[[keys]]
+key = 64
+name = "Sleigh bells"
+folder = "Idiophones/Struck Idiophones/Sleigh Bells"
+match = '^Sleighbells_Hit_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 65
+name = "Hand bell 1"
+folder = "Idiophones/Struck Idiophones/Hand Bells, Nepalese"
+match = '^HB_1$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 66
+name = "Hand bell 2"
+folder = "Idiophones/Struck Idiophones/Hand Bells, Nepalese"
+match = '^HB_2$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 67
+name = "Hand bell 3"
+folder = "Idiophones/Struck Idiophones/Hand Bells, Nepalese"
+match = '^HB_3$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 68
+name = "Finger cymbals"
+folder = "Idiophones/Struck Idiophones/Finger Cymbals"
+match = '^Fing_Cymb$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 69
+name = "Wind chimes (falling)"
+folder = "Idiophones/Struck Idiophones/Mark Trees/Legacy"
+match = '^windchimes_desc1$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 70
+name = "Wind chimes (rising)"
+folder = "Idiophones/Struck Idiophones/Mark Trees/Legacy"
+match = '^windchimes_asc1$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 71
+name = "Bell tree"
+folder = "Idiophones/Struck Idiophones/Bell Tree/Stroke"
+match = '^BellTree_Stroke_1_Mid$'
+max_seconds = 6
+fade_seconds = 2.0
+
+[[keys]]
+key = 75
+name = "Claves"
+folder = "Idiophones/Struck Idiophones/Claves"
+match = '^Claves1_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 76
+name = "Woodblock"
+folder = "Idiophones/Struck Idiophones/Woodblock"
+match = '^wood_click_(?P<dyn>pp|f)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 80
+name = "Triangle (muted)"
+folder = "Idiophones/Struck Idiophones/Triangles"
+match = '^Triangle3_HitFM_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+
+[[keys]]
+key = 81
+name = "Triangle"
+folder = "Idiophones/Struck Idiophones/Triangles"
+match = '^Triangle3_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+max_seconds = 5
+fade_seconds = 2.0
+
+[[keys]]
+key = 82
+name = "Triangle roll"
+folder = "Idiophones/Struck Idiophones/Triangles"
+match = '^Triangle3_Roll_v2_rr1_Mid$'
+max_seconds = 4
