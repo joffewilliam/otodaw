@@ -562,7 +562,17 @@ impl Clips {
 
     /// Note events for timeline frames [t0, t0 + n): ons and offs inside the range. `push`
     /// gets each event; `sounding` keeps the notes that are on.
+    #[cfg(test)]
     pub fn note_events(&self, t0: i64, n: usize, sounding: &mut Vec<Sounding>, push: &mut impl FnMut(Event)) {
+        self.note_events_from(t0, n, t0, sounding, push);
+    }
+
+    /// `note_events`, with the ons and control points taken from timeline frame `from` instead of
+    /// `t0`, for a timeline that moved (a latency changed in the graph): `from` is where the
+    /// notes were sent up to. Later than `t0`: what lies before it was sent already. Earlier: what
+    /// was skipped is sent at offset 0, but for notes over by `t0`. `from` must be before
+    /// `t0 + n`.
+    pub fn note_events_from(&self, t0: i64, n: usize, from: i64, sounding: &mut Vec<Sounding>, push: &mut impl FnMut(Event)) {
         let t1 = t0 + n as i64;
         // offs of sounding notes first (they were started earlier)
         let mut k = 0;
@@ -577,32 +587,32 @@ impl Clips {
             }
         }
         let cs = &self.set.notes;
-        let first = cs.partition_point(|c| c.start + self.notes_longest as i64 <= t0);
+        let first = cs.partition_point(|c| c.start + self.notes_longest as i64 <= from);
         let last = cs.partition_point(|c| c.start < t1);
         for ci in first..last {
             let c = &cs[ci];
-            // notes that start in [t0, t1)
-            let lo = (t0 - c.start).max(0) as u64;
+            // notes that start in [from, t1)
+            let lo = (from - c.start).max(0) as u64;
             let j0 = c.notes.partition_point(|x| x.start < lo);
             for j in j0..c.notes.len() {
                 let (on, off) = c.span(j);
                 if on >= t1 {
                     break;
                 }
-                if on >= c.end() || off <= on {
+                if on >= c.end() || off <= on || off <= t0 {
                     continue;
                 }
                 let nt = &c.notes[j];
                 let id = Clips::note_id(ci, j);
-                push(Event::NoteOn { offset: (on - t0) as u32, key: nt.key, velocity: nt.velocity, channel: nt.channel, id });
+                push(Event::NoteOn { offset: (on - t0).max(0) as u32, key: nt.key, velocity: nt.velocity, channel: nt.channel, id });
                 if off < t1 {
                     push(Event::NoteOff { offset: (off - t0) as u32, key: nt.key, channel: nt.channel, id, velocity: nt.release });
                 } else if sounding.len() < sounding.capacity() {
                     sounding.push(Sounding { key: nt.key, channel: nt.channel, id, release: nt.release, off });
                 }
             }
-            // control points in [t0, t1), inside the clip
-            let lo = (t0 - c.start).max(0) as u64;
+            // control points in [from, t1), inside the clip
+            let lo = (from - c.start).max(0) as u64;
             let hi = ((t1.min(c.end())) - c.start).max(0) as u64;
             let k0 = c.controls.partition_point(|x| x.at < lo);
             for p in &c.controls[k0..] {
@@ -610,7 +620,7 @@ impl Clips {
                     break;
                 }
                 let t = c.start + p.at as i64;
-                if let Some(e) = c.control_event(ci, p, (t - t0) as u32, t) {
+                if let Some(e) = c.control_event(ci, p, (t - t0).max(0) as u32, t) {
                     push(e);
                 }
             }

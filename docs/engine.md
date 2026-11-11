@@ -111,6 +111,14 @@ once.
 - An insert that is new, or whose bypass went off, fades in from the dry signal over 5 ms. An
   insert that is bypassed or removed fades out to the dry signal over 5 ms. The engine keeps a
   removed insert for that fade (`NodeSpec::leaving`), then lets it go.
+- A new device with latency puts out its first sound that many frames late. Its side of the
+  crossfade starts there, at weight 0, so its start isn't heard; the crossfade runs on for
+  those frames. A removed insert right before a new one, where either has latency, fades out
+  beside the new one in its slot, so both sides come out of the same point in time.
+- A switch that changes a latency moves the paths around it by the change. A delay line whose
+  delay changed takes what the old one held and fades in as the old one, still running, fades
+  out. A node whose input delay moved crossfades its audio clips and lanes from where they
+  were. Its notes go on from where they were sent up to: none twice, none left out.
 - When a node's clips change, the old clips crossfade to the new clips. Held notes get note-off
   events, and the new notes are chased.
 - When a volume, pan, send, polarity or stereo separation lane is added, edited or removed, the

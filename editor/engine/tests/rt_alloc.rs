@@ -163,8 +163,10 @@ fn audio_threads_never_touch_the_heap() {
     eng.seek(55_555);
     run(&mut audio, &mut eng, 48000, &sizes);
     // fades at a switch: an insert bypassed, then removed (it fades out, then goes to the bin);
-    // a volume lane added, edited and removed; a device parameter's lane edited; faders and a
-    // send gliding across the switches; play while the sound still rings (a fade out first)
+    // a volume lane added, edited and removed; a device parameter's lane edited; an insert with
+    // latency added, then replaced by one with less (the other paths move, their delay lines
+    // fade from the old ones); faders and a send gliding across the switches; play while the
+    // sound still rings (a fade out first)
     let edited = |f: &dyn Fn(&mut engine::GraphSpec)| {
         let mut s = demo::small_song(sr, block, 140.0, 8, 1, true, &kit);
         s.nodes.retain(|n| n.id != NodeId(demo::ids::ECHO));
@@ -176,7 +178,8 @@ fn audio_threads_never_touch_the_heap() {
     };
     let flat = |v: f32| engine::automation::Curve::new(vec![engine::automation::Point { frame: 0, value: v, shape: engine::automation::Shape::Hold }]).unwrap();
     let vol = |v: f32| engine::Lane { target: engine::Target::Volume, curve: flat(v) };
-    let steps: [&dyn Fn(&mut engine::GraphSpec); 6] = [
+    let latent = |id: u64, frames: u32| DeviceSlot::new(id, engine::devices::LatencyDelay::new(frames));
+    let steps: [&dyn Fn(&mut engine::GraphSpec); 8] = [
         &|s| s.nodes[0].inserts[0].bypass = true,
         &|s| {
             s.nodes[0].inserts.remove(0);
@@ -195,6 +198,12 @@ fn audio_threads_never_touch_the_heap() {
         &|s| {
             s.nodes[0].inserts.remove(0);
             s.nodes[1].automation.clear();
+        },
+        &|s| {
+            s.nodes[0].inserts[0] = latent(950, 64);
+        },
+        &|s| {
+            s.nodes[0].inserts[0] = latent(951, 32);
         },
         &|s| {
             s.nodes[0].inserts.remove(0);

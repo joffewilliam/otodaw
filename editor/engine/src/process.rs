@@ -108,6 +108,9 @@ const PREFADE_ABOVE: f32 = 1e-6;
 struct Xf {
     done: u32,
     len: u32,
+    /// Frames the crossfade runs on after `len`: a switch's crossfade of a device that comes in
+    /// late (`Slot::xf_off`) ends there.
+    hold: u32,
     kind: XKind,
 }
 
@@ -115,6 +118,20 @@ impl Xf {
     #[inline]
     fn w_new(&self, i: usize) -> f32 {
         ((self.done as f32 + i as f32) / self.len as f32).min(1.0)
+    }
+
+    /// `w_new` started `off` frames late: 0 up to `off`, then the same ramp.
+    #[inline]
+    fn w_from(&self, i: usize, off: u32) -> f32 {
+        if off == 0 {
+            return self.w_new(i);
+        }
+        let k = self.done as i64 + i as i64 - off as i64;
+        if k <= 0 {
+            0.0
+        } else {
+            (k as f32 / self.len as f32).min(1.0)
+        }
     }
 }
 
@@ -365,7 +382,7 @@ impl Processor {
         self.jump_next = true;
         self.reset_sound();
         if self.graph.is_some() {
-            self.xf = Some(Xf { done: 0, len: self.xf_len(), kind: XKind::Start(self.t) });
+            self.xf = Some(Xf { done: 0, len: self.xf_len(), hold: 0, kind: XKind::Start(self.t) });
         }
         self.schedule_pending();
     }
@@ -422,7 +439,7 @@ impl Processor {
         if self.playing {
             self.playing = false;
             self.stop_next = true;
-            self.xf = Some(Xf { done: 0, len: self.xf_len(), kind: XKind::Stop(self.t) });
+            self.xf = Some(Xf { done: 0, len: self.xf_len(), hold: 0, kind: XKind::Stop(self.t) });
             if self.pending.is_some() {
                 self.do_swap();
             }
@@ -434,7 +451,7 @@ impl Processor {
 
     pub fn seek(&mut self, frame: i64) {
         if self.playing {
-            self.xf = Some(Xf { done: 0, len: self.xf_len(), kind: XKind::Jump(self.t) });
+            self.xf = Some(Xf { done: 0, len: self.xf_len(), hold: 0, kind: XKind::Jump(self.t) });
         }
         self.t = frame;
         self.jump_next = true;
@@ -539,6 +556,8 @@ impl Processor {
                 }
             }
             let clock = self.clock;
+            // the latest a device's side of the crossfade starts (`Slot::xf_off`)
+            let mut hold = 0u32;
             for i in 0..new.nodes.len() {
                 let nn = unsafe { new.node_mut(i) };
                 let mut new_inst = false;
@@ -565,6 +584,8 @@ impl Processor {
                                     // it made no sound: nothing to fade out
                                     self.throw(Garbage::Device(od));
                                 } else {
+                                    // the new device starts cold: its sound comes in once it is through it
+                                    slot.xf_off = slot.lat;
                                     slot.fading = Some(od);
                                     slot.fading_started = false;
                                     if k == 0 && nn.has_instrument {
@@ -584,31 +605,85 @@ impl Processor {
                             }
                         }
                     }
+                    if slot.xfade && !slot.bypass {
+                        // the device comes in from the dry signal: a new one, or a kept one out of
+                        // bypass (reset when it went into it) starts cold; its first sound comes
+                        // `lat` frames late, at weight 0
+                        slot.xf_off = slot.lat;
+                    }
+                    if slot.xfade || slot.fading.is_some() {
+                        hold = hold.max(slot.xf_off);
+                    }
+                }
+                // A removed insert right before a new one, either with latency: the old device
+                // fades out beside the new one in its slot, as a replaced device does, so both
+                // sides line up in time. Each faded to or from the dry signal instead, the dry
+                // signal between them would be out of line by their latency. (With no latency
+                // both ways line up, and the new device keeps getting the old one's output faded
+                // to the dry signal, as before.)
+                for k in first_effect..nn.slots.len().saturating_sub(1) {
+                    let (l, r) = nn.slots.split_at_mut(k + 1);
+                    let (gone, new_s) = (&mut l[k], &mut r[0]);
+                    let latent = gone.lat > 0 || new_s.lat > 0;
+                    if latent && gone.leaving && gone.xfade && gone.dev.is_some() && new_s.xfade && !new_s.bypass && !new_s.keep && new_s.fading.is_none() {
+                        new_s.fading = gone.dev.take();
+                        new_s.fading_started = false;
+                        new_s.xfade = false;
+                        gone.xfade = false;
+                    }
                 }
                 match old.index_of(nn.id) {
                     Some(oi) => {
                         let on = old.node(oi);
-                        // what is in flight on the delay-compensated edges goes on playing
-                        for e in nn.inputs.iter_mut() {
-                            let src = new.node(e.src).id;
-                            let send = matches!(e.from, From::Send(_));
-                            if let Some(oe) = on.inputs.iter().find(|o| old.node(o.src).id == src && matches!(o.from, From::Send(_)) == send) {
-                                e.delay.carry(&oe.delay);
+                        // What is in flight on the delay-compensated edges goes on playing. A
+                        // latency that changed in the graph changes a line's delay: the signal
+                        // through it moves in time, so the old line runs on and fades out as the
+                        // new one fades in, its side late by the history it lacks.
+                        for k in 0..nn.inputs.len() {
+                            let src = new.node(nn.inputs[k].src).id;
+                            let send = matches!(nn.inputs[k].from, From::Send(_));
+                            if let Some(j) = on.inputs.iter().position(|o| old.node(o.src).id == src && matches!(o.from, From::Send(_)) == send) {
+                                let oe = &on.inputs[j];
+                                // each old line runs for one new one
+                                let taken = nn.inputs[..k].iter().any(|x| x.fade_from == Some(j));
+                                let e = &mut nn.inputs[k];
+                                e.late = e.delay.carry(&oe.delay);
+                                if e.delay.frames() != oe.delay.frames() && !taken {
+                                    e.fade_from = Some(j);
+                                    hold = hold.max(e.late);
+                                }
                             }
                         }
                         if let (Some(b), Some(ob)) = (nn.bus_in.as_mut(), on.bus_in.as_ref()) {
                             if new.node(b.src).id == old.node(ob.src).id && b.bus == ob.bus {
-                                b.delay.carry(&ob.delay);
+                                b.late = b.delay.carry(&ob.delay);
+                                if b.delay.frames() != ob.delay.frames() {
+                                    b.fade = true;
+                                    hold = hold.max(b.late);
+                                }
                             }
                         }
                         for slot in nn.slots.iter_mut() {
                             let Some(sc) = slot.sc.as_mut() else { continue };
                             let src = new.node(sc.src).id;
-                            if let Some(osc) = on.slots.iter().filter(|o| o.id == slot.id).find_map(|o| o.sc.as_ref()) {
-                                if old.node(osc.src).id == src && osc.tap == sc.tap {
-                                    sc.delay.carry(&osc.delay);
+                            if let Some(os) = on.slots.iter().position(|o| o.id == slot.id) {
+                                if let Some(osc) = on.slots[os].sc.as_ref() {
+                                    if old.node(osc.src).id == src && osc.tap == sc.tap {
+                                        sc.late = sc.delay.carry(&osc.delay);
+                                        if sc.delay.frames() != osc.delay.frames() {
+                                            sc.fade_from = Some(os);
+                                            hold = hold.max(sc.late);
+                                        }
+                                    }
                                 }
                             }
+                        }
+                        // The node's timeline moved (a latency changed in the graph): its audio
+                        // clips and lanes crossfade from where they were, and its notes go on from
+                        // where they were sent up to.
+                        nn.lat_moved = nn.in_lat != on.in_lat;
+                        if nn.lat_moved && self.playing && nn.has_instrument {
+                            nn.notes_from = Some(self.t - on.in_lat as i64);
                         }
                         nn.sounding.clear();
                         for s in on.sounding.iter().take(nn.sounding.capacity()) {
@@ -620,9 +695,10 @@ impl Processor {
                         // A lane that was added, edited or removed: the gain crossfades from the
                         // old node's to this one's (which starts at its target). The same lanes
                         // as before: the fader goes on from where it is.
+                        let moved = nn.lat_moved;
                         let differs = |a: Option<usize>, b: Option<usize>, nl: &[crate::graph::LaneRt]| match (a, b) {
                             (None, None) => false,
-                            (Some(x), Some(y)) => nl[x].curve != on.lanes[y].curve,
+                            (Some(x), Some(y)) => moved || nl[x].curve != on.lanes[y].curve,
                             _ => true,
                         };
                         nn.fader_xf = differs(nn.vol_lane, on.vol_lane, &nn.lanes) || differs(nn.pan_lane, on.pan_lane, &nn.lanes);
@@ -659,7 +735,7 @@ impl Processor {
                         // a device parameter's lane with a new curve: its values crossfade
                         for ln in nn.lanes.iter_mut() {
                             if matches!(ln.target, crate::graph::Target::Param { .. }) {
-                                ln.from_old = on.lanes.iter().position(|o| o.target == ln.target).filter(|&j| on.lanes[j].curve != ln.curve);
+                                ln.from_old = on.lanes.iter().position(|o| o.target == ln.target).filter(|&j| moved || on.lanes[j].curve != ln.curve);
                             }
                         }
                     }
@@ -679,7 +755,7 @@ impl Processor {
                 self.throw(Garbage::Graph(r));
             }
             self.retiring = Some(old);
-            self.xf = Some(Xf { done: 0, len: xf_len, kind: XKind::Swap });
+            self.xf = Some(Xf { done: 0, len: xf_len, hold, kind: XKind::Swap });
         } else {
             for i in 0..new.nodes.len() {
                 let nn = unsafe { new.node_mut(i) };
@@ -713,6 +789,10 @@ impl Processor {
                 if let Some(d) = s.fading.take() {
                     self.throw(Garbage::Device(d));
                 }
+                if let Some(sc) = s.sc.as_mut() {
+                    sc.fade_from = None;
+                    sc.late = 0;
+                }
                 if s.xfade {
                     s.xfade = false;
                     if s.leaving {
@@ -730,6 +810,15 @@ impl Processor {
             }
             n.fader_xf = false;
             n.strip_xf = false;
+            n.lat_moved = false;
+            for e in n.inputs.iter_mut() {
+                e.fade_from = None;
+                e.late = 0;
+            }
+            if let Some(b) = n.bus_in.as_mut() {
+                b.fade = false;
+                b.late = 0;
+            }
             if n.strip_temp {
                 n.strip_temp = false;
                 n.strip_stage = false;
@@ -803,7 +892,7 @@ impl Processor {
                 self.t += len as i64;
                 if let Some((a, b)) = self.loop_range {
                     if self.t == b {
-                        self.xf = Some(Xf { done: 0, len: self.xf_len(), kind: XKind::Jump(self.t) });
+                        self.xf = Some(Xf { done: 0, len: self.xf_len(), hold: 0, kind: XKind::Jump(self.t) });
                         self.t = a;
                         self.jump_next = true;
                         if self.pending_after_wrap {
@@ -892,7 +981,7 @@ impl Processor {
         }
         if let Some(mut x) = self.xf {
             x.done += n as u32;
-            if x.done >= x.len {
+            if x.done >= x.len + x.hold {
                 self.end_xfade();
             } else {
                 self.xf = Some(x);
@@ -941,8 +1030,9 @@ fn view(s: &Stereo, n: usize) -> [&[f32]; 2] {
 }
 
 /// Run one device slot: input -> output, with its fading predecessor mixed in during a switch.
+/// `old`: the same node in the graph being switched from, during a switch's crossfade.
 #[allow(clippy::too_many_arguments)]
-unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph::LaneRt], input: [&[f32]; 2], output: [&mut [f32]; 2], xfb: &mut Stereo, ts: i64, notes_off_for_fading: bool) {
+unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph::LaneRt], input: [&[f32]; 2], output: [&mut [f32]; 2], xfb: &mut Stereo, ts: i64, notes_off_for_fading: bool, old: Option<&mut Node>) {
     let n = b.n;
     let Some(dev) = slot.dev.as_mut() else {
         // a kept device that was not there: pass the audio through
@@ -968,7 +1058,19 @@ unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph
                 Tap::PostFader => &src.post,
             };
             let [bl, br] = &mut sc.buf;
-            sc.delay.copy(view(tap, n), [&mut bl[..n], &mut br[..n]]);
+            match (b.xf.filter(|x| x.kind == XKind::Swap), sc.fade_from, old) {
+                (Some(x), Some(os), Some(on)) => {
+                    // the line's delay changed: from the old line to this one
+                    let late = sc.late;
+                    bl[..n].fill(0.0);
+                    br[..n].fill(0.0);
+                    sc.delay.add_weighted(view(tap, n), [&mut bl[..n], &mut br[..n]], |k| x.w_from(k, late));
+                    if let Some(osc) = on.slots[os].sc.as_mut() {
+                        osc.delay.add_weighted(view(tap, n), [&mut bl[..n], &mut br[..n]], |k| 1.0 - x.w_from(k, late));
+                    }
+                }
+                _ => sc.delay.copy(view(tap, n), [&mut bl[..n], &mut br[..n]]),
+            }
             Some(view(&sc.buf, n))
         }
         None => None,
@@ -983,13 +1085,15 @@ unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph
         dev.extra_output(k, [&mut l[..n], &mut r[..n]]);
     }
     if let (Some(f), Some(x)) = (slot.fading.as_mut(), b.xf) {
+        // the new device starts late by its latency: the old one fades out as it comes in
+        let late = slot.xf_off;
         let off = [Event::AllNotesOff { offset: 0 }];
         let ev: &[Event] = if !slot.fading_started && notes_off_for_fading { &off } else { &[] };
         slot.fading_started = true;
         let [xl, xr] = xfb;
         f.process(ProcessCtx { frames: n, input, output: [&mut xl[..n], &mut xr[..n]], sidechain: sc, events: ev, automation: lanes, transport: &tr });
         for i in 0..n {
-            let w = x.w_new(i);
+            let w = x.w_from(i, late);
             ol[i] = xl[i] + (ol[i] - xl[i]) * w;
             or[i] = xr[i] + (or[i] - xr[i]) * w;
         }
@@ -1011,15 +1115,16 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         return;
     }
-    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, bus_in, sends, lanes, vol_lane, pan_lane, pol_lane, sep_lane, vol, pan_g, fader_xf, strip_xf, mute, pol, width, strip_stage, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, arp, .. } = node;
+    let Node { in_lat, clips, clips_changed, lat_moved, notes_from, has_instrument, slots, inputs, bus_in, sends, lanes, vol_lane, pan_lane, pol_lane, sep_lane, vol, pan_g, fader_xf, strip_xf, mute, pol, width, strip_stage, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, arp, .. } = node;
     let ts = b.t - *in_lat as i64;
     let xf = b.xf;
-    // a switch to a new graph is crossfading, and this node was in the old one
+    // a switch to a new graph is crossfading, and this node was in the old one (the old graph is
+    // not run any more: only this node touches its own old node, for the lines that fade out)
     let swap_x: Option<Xf> = xf.filter(|x| x.kind == XKind::Swap && !b.old.is_null());
-    let old_node: Option<&Node> = match swap_x {
+    let mut old_mut: Option<&mut Node> = match swap_x {
         Some(_) => {
             let old = &*b.old;
-            old.index_of(*id).map(|oi| old.node(oi))
+            old.index_of(*id).map(|oi| old.node_mut(oi))
         }
         None => None,
     };
@@ -1032,17 +1137,32 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             From::Main => &src.post,
             From::Send(k) => &src.sends[k].buf,
         };
-        e.delay.add(view(sb, n), split(a, n), 1.0);
+        match (swap_x, e.fade_from, old_mut.as_deref_mut()) {
+            (Some(x), Some(j), Some(on)) => {
+                // the edge's delay changed: from the old line to this one
+                let late = e.late;
+                e.delay.add_weighted(view(sb, n), split(a, n), |k| x.w_from(k, late));
+                on.inputs[j].delay.add_weighted(view(sb, n), split(a, n), |k| 1.0 - x.w_from(k, late));
+            }
+            _ => e.delay.add(view(sb, n), split(a, n), 1.0),
+        }
     }
     if let Some(bi) = bus_in.as_mut() {
         // the source is on an earlier level, and it filled this buffer in this block
         let sb = &g.node(bi.src).slots[bi.slot].extra[bi.bus];
-        bi.delay.add(view(sb, n), split(a, n), 1.0);
+        match (swap_x, bi.fade, old_mut.as_deref_mut().and_then(|on| on.bus_in.as_mut())) {
+            (Some(x), true, Some(ob)) => {
+                let late = bi.late;
+                bi.delay.add_weighted(view(sb, n), split(a, n), |k| x.w_from(k, late));
+                ob.delay.add_weighted(view(sb, n), split(a, n), |k| 1.0 - x.w_from(k, late));
+            }
+            _ => bi.delay.add(view(sb, n), split(a, n), 1.0),
+        }
     }
     // automation
     for ln in lanes.iter_mut() {
         ln.curve.fill_slewed(ts - ln.lat as i64, &mut ln.buf[..n], ln.slew);
-        if let (Some(j), Some(x), Some(on)) = (ln.from_old, swap_x, old_node) {
+        if let (Some(j), Some(x), Some(on)) = (ln.from_old, swap_x, old_mut.as_deref()) {
             // an edited lane of a device parameter: from the old curve's values to the new one's
             let o = &on.lanes[j];
             let t0 = b.t - on.in_lat as i64 - o.lat as i64;
@@ -1076,12 +1196,23 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                 push(Event::AllNotesOff { offset: 0 });
                 sounding.clear();
             }
+            // the timeline moved at a switch: notes go on from where they were sent up to
+            let from = match notes_from.take() {
+                Some(f) if b.playing && !jumped => f,
+                _ => ts,
+            };
             if b.playing {
                 if jumped {
                     clips.chase(ts, sounding, &mut push);
                     clips.chase_controls(ts, &mut push);
                 }
-                clips.note_events(ts, n, sounding, &mut push);
+                if from >= ts + n as i64 {
+                    // all of this block was sent before the switch: only the offs
+                    clips.note_events_from(ts, n, ts + n as i64, sounding, &mut push);
+                    *notes_from = Some(from);
+                } else {
+                    clips.note_events_from(ts, n, from, sounding, &mut push);
+                }
             }
             match arp.as_mut() {
                 Some(ap) => {
@@ -1103,7 +1234,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         *jump = false;
         sort_events(&mut slot.events);
         let swap_notes = matches!(xf, Some(Xf { kind: XKind::Swap, .. }));
-        run_slot(slot, g, b, lanes, [&zero[..n], &zero[..n]], split(bb, n), xfb, ts, swap_notes);
+        run_slot(slot, g, b, lanes, [&zero[..n], &zero[..n]], split(bb, n), xfb, ts, swap_notes, old_mut.as_deref_mut());
         for ch in 0..2 {
             for (o, x) in bb[ch][..n].iter_mut().zip(&a[ch][..n]) {
                 *o += *x;
@@ -1119,7 +1250,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         let [cl, cr] = cur;
         let (cl, cr) = (&mut cl[..n], &mut cr[..n]);
         let fade_new = match xf {
-            Some(Xf { kind: XKind::Swap, .. }) => *clips_changed,
+            // clips that changed, or a timeline that moved: from the old node's
+            Some(Xf { kind: XKind::Swap, .. }) => *clips_changed || *lat_moved,
             Some(Xf { kind: XKind::Jump(_), .. }) => true,
             _ => false,
         };
@@ -1134,10 +1266,8 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         if let Some(x) = xf {
             match x.kind {
                 // (stopped, no clip plays, the old ones neither)
-                XKind::Swap if *clips_changed && b.playing && !b.old.is_null() => {
-                    let old = &*b.old;
-                    if let Some(oi) = old.index_of(*id) {
-                        let on = old.node(oi);
+                XKind::Swap if (*clips_changed || *lat_moved) && b.playing => {
+                    if let Some(on) = old_mut.as_deref() {
                         on.clips.add_audio(b.t - on.in_lat as i64, cl, cr, &|k| 1.0 - x.w_new(k));
                     }
                 }
@@ -1161,13 +1291,15 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             slot.events.push(e);
         }
         let (src, dst) = if in_b { (&*bb, &mut *a) } else { (&*a, &mut *bb) };
-        run_slot(slot, g, b, lanes, view(src, n), split(dst, n), xfb, ts, false);
+        run_slot(slot, g, b, lanes, view(src, n), split(dst, n), xfb, ts, false, old_mut.as_deref_mut());
         if let Some(x) = fade {
             let to_dry = slot.bypass;
+            // a device coming in starts late by its latency; the dry signal comes in at once
+            let off = if to_dry { 0 } else { slot.xf_off };
             for ch in 0..2 {
                 for k in 0..n {
                     // w: the weight of what the slot is from now on (dry when bypassed)
-                    let w = x.w_new(k);
+                    let w = x.w_from(k, off);
                     let (dry, wet) = (src[ch][k], dst[ch][k]);
                     dst[ch][k] = if to_dry { wet + (dry - wet) * w } else { dry + (wet - dry) * w };
                 }
@@ -1175,6 +1307,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         in_b = !in_b;
     }
+    let old_node: Option<&Node> = old_mut.as_deref();
     // pre-fader tap
     {
         let cur = if in_b { &*bb } else { &*a };

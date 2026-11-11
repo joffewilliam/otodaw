@@ -317,16 +317,59 @@ impl DelayLine {
             dr[i] += yr * gain;
         }
     }
-    /// Take what is in flight in `old` (the same edge in the graph before a switch), when the
-    /// delays match. Copies into this line's own buffers: no allocation.
-    pub fn carry(&mut self, old: &DelayLine) {
-        if self.d != old.d || self.d == 0 {
+    /// Take what is in flight in `old` (the same edge in the graph before a switch). With another
+    /// delay: the newest frames of `old` that fit, with silence before them when `old` holds fewer
+    /// than this line needs. Returns how many frames of its history this line lacks: its output
+    /// is silence for that long. Copies into this line's own buffers: no allocation.
+    pub fn carry(&mut self, old: &DelayLine) -> u32 {
+        if self.d == 0 {
+            return 0;
+        }
+        if self.d == old.d {
+            for ch in 0..2 {
+                self.buf[ch].copy_from_slice(&old.buf[ch]);
+            }
+            self.w = old.w;
+            return 0;
+        }
+        // frame `a` back (1: the newest) goes where it is read `d - a` frames from now
+        let have = self.d.min(old.d);
+        self.w = 0;
+        for ch in 0..2 {
+            self.buf[ch].fill(0.0);
+            for a in 1..=have {
+                self.buf[ch][self.d - a] = old.buf[ch][(old.w + old.d - a) % old.d];
+            }
+        }
+        (self.d - have) as u32
+    }
+    /// The delay in frames.
+    pub fn frames(&self) -> u32 {
+        self.d as u32
+    }
+    /// dst += delayed(src) * w(frame).
+    #[inline]
+    pub fn add_weighted(&mut self, src: [&[f32]; 2], dst: [&mut [f32]; 2], w: impl Fn(usize) -> f32) {
+        let n = dst[0].len();
+        let [dl, dr] = dst;
+        if self.d == 0 {
+            for i in 0..n {
+                let g = w(i);
+                dl[i] += src[0][i] * g;
+                dr[i] += src[1][i] * g;
+            }
             return;
         }
-        for ch in 0..2 {
-            self.buf[ch].copy_from_slice(&old.buf[ch]);
+        for i in 0..n {
+            let k = self.w;
+            let (yl, yr) = (self.buf[0][k], self.buf[1][k]);
+            self.buf[0][k] = src[0][i];
+            self.buf[1][k] = src[1][i];
+            self.w = if k + 1 == self.d { 0 } else { k + 1 };
+            let g = w(i);
+            dl[i] += yl * g;
+            dr[i] += yr * g;
         }
-        self.w = old.w;
     }
     /// Empty the line (audio thread).
     pub fn clear(&mut self) {
@@ -356,6 +399,10 @@ pub(crate) struct ScIn {
     pub tap: Tap,
     pub delay: DelayLine,
     pub buf: Stereo,
+    /// Set at a switch that changed this line's delay: see `InEdge::fade_from`. The index of
+    /// the slot in the old node.
+    pub fade_from: Option<usize>,
+    pub late: u32,
 }
 
 pub(crate) struct Slot {
@@ -368,6 +415,12 @@ pub(crate) struct Slot {
     pub sc: Option<ScIn>,
     /// Latency of the devices before this one in the node.
     pub pre_lat: u32,
+    /// The device's own latency.
+    pub lat: u32,
+    /// Set at a switch: the frames before the device's side of the switch crossfade starts to
+    /// come in. A device that starts cold (new, or bypass off) puts out its first sound this many
+    /// frames late; its side's weight stays 0 until then, so its start lands at weight 0.
+    pub xf_off: u32,
     pub bypass: bool,
     /// Set at the switch to this graph: the slot's sound comes in or goes out over the switch
     /// crossfade. With `bypass`: the device runs on and fades to the dry signal (it was just
@@ -394,6 +447,13 @@ pub(crate) struct InEdge {
     pub src: usize,
     pub from: From,
     pub delay: DelayLine,
+    /// Set at a switch that changed this edge's delay (a latency changed in the graph): the
+    /// same edge in the old node, whose line runs on and fades out over the switch crossfade,
+    /// as this one fades in.
+    pub fade_from: Option<usize>,
+    /// The frames this line's output is silent for after the switch (`DelayLine::carry`): its
+    /// side of the crossfade starts that late.
+    pub late: u32,
 }
 
 /// A delay-compensated read of one extra output of a slot on an earlier node.
@@ -402,6 +462,10 @@ pub(crate) struct BusIn {
     pub slot: usize,
     pub bus: usize,
     pub delay: DelayLine,
+    /// Set at a switch that changed this line's delay: see `InEdge::fade_from` (the old node's
+    /// `bus_in`).
+    pub fade: bool,
+    pub late: u32,
 }
 
 pub(crate) struct LaneRt {
@@ -523,6 +587,12 @@ pub(crate) struct Node {
     pub arp: Option<crate::arp::ArpLive>,
     /// Send AllNotesOff and chase held notes at the next block.
     pub jump: bool,
+    /// Set at a switch that moved `in_lat`: the node's timeline moved, so its audio clips and
+    /// lanes crossfade from where they were in the old node.
+    pub lat_moved: bool,
+    /// Set at a switch that moved `in_lat` while playing: the timeline frame the old node had
+    /// sent notes up to. Notes are sent from there on: none twice, none left out.
+    pub notes_from: Option<i64>,
     pub ghost: bool,
     pub quiet: bool,
     /// Post-fader peak of each block, as f32 bits (`fetch_max`; values are never negative).
@@ -930,7 +1000,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                     let si = index[&s.from];
                     let key = in_lat[si] + chain_lat[si];
                     let d = in_lat[i] + pre - key;
-                    Some(ScIn { src: pos[si], tap: s.tap, delay: DelayLine::new(d), buf: stereo(mb) })
+                    Some(ScIn { src: pos[si], tap: s.tap, delay: DelayLine::new(d), buf: stereo(mb), fade_from: None, late: 0 })
                 }
                 None => None,
             };
@@ -944,6 +1014,8 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                 fading_started: false,
                 sc,
                 pre_lat: pre,
+                lat: p.latency,
+                xf_off: 0,
                 bypass: p.bypass,
                 xfade: false,
                 leaving: n.leaving.contains(&p.id),
@@ -970,11 +1042,11 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             }
             let d = in_lat[i] - (in_lat[s] + chain_lat[s]);
             if main {
-                inputs.push(InEdge { src: pos[s], from: From::Main, delay: DelayLine::new(d) });
+                inputs.push(InEdge { src: pos[s], from: From::Main, delay: DelayLine::new(d), fade_from: None, late: 0 });
             }
             for (k, x) in sn.sends.iter().enumerate() {
                 if index[&x.to] == i {
-                    inputs.push(InEdge { src: pos[s], from: From::Send(k), delay: DelayLine::new(d) });
+                    inputs.push(InEdge { src: pos[s], from: From::Send(k), delay: DelayLine::new(d), fade_from: None, late: 0 });
                 }
             }
         }
@@ -999,7 +1071,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             has_instrument: has_inst[i],
             slots,
             inputs,
-            bus_in: bus_reads[i].map(|(j, slot, bus, d)| BusIn { src: pos[j], slot, bus, delay: DelayLine::new(d) }),
+            bus_in: bus_reads[i].map(|(j, slot, bus, d)| BusIn { src: pos[j], slot, bus, delay: DelayLine::new(d), fade: false, late: 0 }),
             out,
             sends,
             lanes,
@@ -1027,6 +1099,8 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             sounding: Vec::with_capacity(MAX_SOUNDING),
             arp: if has_inst[i] { n.arp.map(crate::arp::ArpLive::new) } else { None },
             jump: false,
+            lat_moved: false,
+            notes_from: None,
             ghost: n.ghost,
             quiet: false,
             meter: n.meter.clone(),
