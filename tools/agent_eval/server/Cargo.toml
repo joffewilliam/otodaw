@@ -1,0 +1,15 @@
+[package]
+name = "agent-eval-server"
+version = "0.1.0"
+edition = "2021"
+description = "The editor's MCP server with no window, for tools/agent_eval/run.py"
+publish = false
+
+# not a member of the editor's workspace: built on its own, with a copy of its Cargo.lock
+[workspace]
+
+[dependencies]
+music-editor-core = { path = "../../../editor/core" }
+music-model = { path = "../../../editor/model" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }

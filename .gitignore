@@ -67,3 +67,6 @@ editor/src-tauri/gen/
 
 # Recorded instruments: built by tools/music/build_instruments.py from instruments_src/, not committed
 /instruments/*/
+
+# agent eval harness: build output of its headless server
+tools/agent_eval/server/target/
