@@ -352,3 +352,50 @@ fn the_bend_wheel_bends_a_held_note() {
     assert!((back as i64 - 440).abs() <= 2, "the bend back at the middle: {back}");
     assert!(rig.player.play_key("keys", 69, 0.0, false));
 }
+
+/// A song with generated instrument `g` on its track, with the named values set.
+fn generated_song(g: &music_model::builtin::Generated, values: &[(&str, f64)]) -> String {
+    let ps = music_model::builtin::params(g.word);
+    let rows: String = values
+        .iter()
+        .map(|(n, v)| format!("  {{ id = {}, name = \"{n}\", value = {v} }},\n", ps.iter().find(|q| q.name == *n).unwrap_or_else(|| panic!("{} has no {n}", g.name)).id))
+        .collect();
+    song(g.name, &format!("id = \"{}\"\nformat = \"builtin\"\nparams = [\n{rows}]\n", g.id))
+}
+
+/// Each generated instrument that loads by name (`builtin::GENERATED`) plays a note clip live as
+/// it does offline, with a value set.
+#[test]
+fn generated_instruments_play_live_as_offline() {
+    for g in &music_model::builtin::GENERATED {
+        let _ = check(&format!("bi_gen_{}", g.id.trim_start_matches("builtin:gen:")),&generated_song(g, &[("Level", -3.0)]));
+    }
+}
+
+/// A piano-roll key plays on the generated drawbar organ while stopped, and a previewed value
+/// reaches the held note.
+#[test]
+fn a_key_and_a_previewed_value_reach_a_generated_instrument() {
+    let g = music_model::builtin::GENERATED.iter().find(|g| g.id == "builtin:gen:drawbar_organ").unwrap();
+    let level = music_model::builtin::params(g.word).into_iter().find(|q| q.name == "Level").unwrap();
+    // the rotary speaker off, so the held note's level is steady
+    let mut rig = Rig::new("bi_gen_key", &generated_song(g, &[("Rotary speaker", 0.0)]));
+    rig.ready(1);
+    rig.player.set_output_gain(-30.0);
+    assert!(rms(&rig.run(4800, &[480])) < 1e-6, "stopped and no key down: silence");
+    assert!(rig.player.play_key("keys", 60, 0.8, true), "the organ track takes keys");
+    let _ = rig.run(24000, SIZES);
+    let on = rig.run(24000, SIZES);
+    let before = rms(&on);
+    let peak = on.iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(before > 1e-4, "the key sounds (rms {before})");
+    assert!(peak <= 0.1, "test audio stays at -20 dBFS or below: peak {peak}");
+    assert!(rig.player.preview_param("keys", level.id, -6.0));
+    let _ = rig.run(9600, SIZES);
+    let ratio = rms(&rig.run(24000, SIZES)) / before;
+    println!("before {before:.5}, previewed 6 dB down: {ratio:.3}");
+    assert!((0.45..0.55).contains(&ratio), "the previewed level is heard: {ratio:.3}");
+    assert!(rig.player.play_key("keys", 60, 0.0, false));
+    let _ = rig.run(48000, SIZES);
+    assert!(rms(&rig.run(9600, SIZES)) < 1e-5, "the key stops when it is let go");
+}
