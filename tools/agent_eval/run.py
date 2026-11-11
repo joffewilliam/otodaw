@@ -303,6 +303,8 @@ def main():
             sys.exit("give a brief file")
         brief = Path(a.brief).read_text(encoding="utf-8").strip()
         (out / "brief.txt").write_text(brief + "\n", encoding="utf-8")
+        # where done reads the user's first message for the song (music_model::quality::BRIEF_FILE)
+        (srv.song.parent / "brief.txt").write_text(brief + "\n", encoding="utf-8")
         started = datetime.datetime.now().isoformat(timespec="seconds")
         agent = run_agent(brief, a.model, srv, work, out, a.minutes, a.max_turns)
         log = next(iter((work / "reports").rglob("commands.log")), None) or next(iter(srv.song.parent.rglob("commands.log")), None)
