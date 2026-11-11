@@ -46,6 +46,18 @@ test("a track offers volume, pan and each effect's automatable parameters, in ch
   assert.deepEqual(A.targets(song(), "nope", EFFECTS), []);
 });
 
+test("each send of a track is a lane in dB, drawn like the fader", () => {
+  const s = song();
+  s.tracks[1].sends = { room: -12, "slap delay": { db: -20, pre: true } };
+  const t = A.targets(s, "lead", EFFECTS);
+  assert.deepEqual(t.map((x) => x.label).slice(4), ["Send to room", "Send to slap delay"]);
+  const room = t[4];
+  assert.equal(room.param, "send:room");
+  assert.equal(A.fromPos(room, 0.75), 0);
+  assert.equal(A.automateLine(room, [[1, -30], [9, -10]]), "automate lead send:room 1:-30 9:-10");
+  assert.equal(A.automateLine(t[5], []), `automate lead "send:slap delay" off`);
+});
+
 test("the song's lanes show under their track, then opened ones, minus hidden ones", () => {
   const s = song();
   const open = [A.laneKey({ track: "bass", param: "pan", fx: null }), A.laneKey({ track: "bass", param: "cutoff", fx: 1 })];

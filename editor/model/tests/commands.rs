@@ -801,6 +801,36 @@ fn ungroup_takes_tracks_out() {
 }
 
 #[test]
+fn a_send_level_has_its_own_lane() {
+    let mut e = T::new("automate_send").basic(8);
+    e.run("return verb reverb size=60% wet=100%");
+    e.fails("automate pad send verb 1:-30 5:-6", "pad has no send to verb; add one first: send pad verb -12dB");
+    e.run("send pad verb -12");
+    let out = e.run("automate pad send verb 1:-30dB 4.9:-30~hold 5:-6");
+    assert_eq!(out, v(&["automated pad send:verb: 1:-30, 4.9:-30~hold, 5:-6"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[automation]]\ntrack = \"pad\"\nparam = \"send:verb\"\npoints = "), "{text}");
+    assert_eq!(e.song().dumps(), text);
+    // the written form works too, and an LFO centres on the send's level
+    let out = e.run("automate pad send:verb lfo sine 1 depth=6dB");
+    assert_eq!(out, v(&["automated pad send:verb: lfo sine 1 depth=6 center=-12"]));
+    e.fails("automate pad send verb 1:10", "outside -120 .. 6");
+    e.fails("automate pad send verb 1:-6 fx=1", "a send's level is the track's: leave out fx=");
+    // an automation clip on the send
+    e.run("automate clip new pad send:verb 5 9 5:-20 9:-6");
+    // renaming the return renames the lanes
+    e.run("track rename verb room");
+    let s = e.song();
+    assert_eq!(s.automation[0].param, "send:room");
+    assert_eq!(s.automation_clips[0].param, "send:room");
+    // the send going removes its lane and its clips
+    e.run("send pad room off");
+    let s = e.song();
+    assert!(s.automation.is_empty() && s.automation_clips.is_empty(), "{:?}", s.automation);
+    assert!(e.run("help automate").join("\n").contains("send <return>"));
+}
+
+#[test]
 fn automate_lfo_lanes() {
     let mut e = T::new("automate_lfo").basic(8);
     e.run("fx bass_a add filter lp 3kHz");

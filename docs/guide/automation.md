@@ -8,6 +8,8 @@ move a filter, a level or an effect somewhere. A song where nothing moves sounds
 <!-- test-setup: fx pad add filter lp cutoff=2kHz -->
 <!-- test-setup: track add vocal -->
 <!-- test-setup: track add riser -->
+<!-- test-setup: return echo delay time=0.75 feedback=40% wet=100% -->
+<!-- test-setup: send vocal echo -60 -->
 <!-- test-setup: track set riser instrument="Noise riser" -->
 
 ## Lanes
@@ -33,8 +35,9 @@ move a filter, a level or an effect somewhere. A song where nothing moves sounds
 - `~` after a point bends the line to the next point, from -1 to 1 (`25:-12~0.5` starts slow and
   ends fast), and `~hold` keeps the value until the next point, then jumps.
 - An eq band's values have names like `b2_gain` and `b2_freq` (topic `effects`).
-- A send's level can't be automated. For a throw, automate a `gain` effect on the return (see
-  "Delay throw").
+- `send <return>` is the level of the track's send to that return, in dB:
+  `automate vocal send echo 1:-60 16.9:-60~hold 17:-6`. The track needs the send first
+  (`send vocal echo -60`); removing the send removes its lane.
 
 ## Worked examples
 
@@ -60,17 +63,16 @@ break. `~hold` makes steps instead of slopes:
 automate lead volume 9:-9~hold 33:-6~hold 49:-12~hold 57:-9
 ```
 
-**Delay throw.** One word or note repeats into a gap; the rest stays dry. Put a `gain` effect
-first on a delay return, keep it shut, and open it only for the note:
+**Delay throw.** One word or note repeats into a gap; the rest stays dry. Keep the send to a
+delay return shut and open it only for the note:
 
 ```
 return throw delay time=0.75 feedback=45% wet=100%
-fx throw add gain -60dB at=1
-send lead throw -6
-automate throw db 1:-60~hold 16.5:0~hold 17:-60 fx=1
+send lead throw -60
+automate lead send throw 1:-60~hold 16.5:-6~hold 17:-60
 ```
 
-The gain is before the delay, so the echoes of bar 16's last two beats ring on after it shuts.
+The send shuts before the delay, so the echoes of bar 16's last two beats ring on after it.
 
 **Reverb swell.** A return's reverb grows through a break and is cut at the drop:
 

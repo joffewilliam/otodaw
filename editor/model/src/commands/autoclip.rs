@@ -20,6 +20,12 @@ fn target(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>) -> CR
         return Ok((q.id.to_string(), Some(r)));
     }
     let p = py::lower(param);
+    if let Some(r) = super::cmds::send_of(param) {
+        if !s.need_mut()?.track(track)?.sends.contains_key(&r) {
+            return bad(format!("{track} has no send to {r}"));
+        }
+        return Ok((crate::song::send_param(&r), None));
+    }
     if ["volume", "vol", "volume_db"].contains(&p.as_str()) {
         return Ok(("volume_db".into(), None));
     }

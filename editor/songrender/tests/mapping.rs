@@ -553,3 +553,60 @@ fn degrees_read_the_clip_key_then_the_section_then_the_song() {
     s.info.sections[0].bars = [c.bars[0] + 1, c.bars[0] + 2];
     assert_eq!(keys(&s, &c), song_key);
 }
+
+const SEND_SONG: &str = r#"
+[song]
+name = "t"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[samples.k]
+from = "kick.wav"
+
+[[tracks]]
+name = "src"
+volume_db = -120.0
+sends = { verb = { db = -12.0, pre = true } }
+
+[[tracks]]
+name = "verb"
+kind = "return"
+
+[[clips]]
+track = "src"
+bars = [1, 4]
+sample = "k"
+loop = true
+
+[[automation]]
+track = "src"
+param = "send:verb"
+points = [[1.0, -40.0], [2.9, -40.0], [3.0, 0.0]]
+"#;
+
+#[test]
+fn a_send_lane_moves_the_returns_output_over_time() {
+    let s = Song::loads(SEND_SONG, None).unwrap_or_else(|e| panic!("{e}"));
+    // the lane is on the send, not the fader
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    assert_eq!(node(&m, "src").automation.iter().map(|l| l.target).collect::<Vec<_>>(), [Target::Send(0)]);
+    let cfg = songrender::RenderConfig::new(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."));
+    let req = songrender::RenderRequest { first: 1, last: 4, stems: true, master: false };
+    let r = songrender::render_song(&s, &mut Mem::new(), &cfg, &req).unwrap_or_else(|e| panic!("{e}"));
+    let verb = &r.stems["verb"];
+    let bars = songrender::render::song_bar_levels(&s, [&verb[0], &verb[1]], 1);
+    // bar 1 at -40 dB, bars 3 and 4 at 0 dB: 40 dB louder on the return
+    let rise = bars[2].rms_db - bars[0].rms_db;
+    assert!((rise - 40.0).abs() < 1.0, "{bars:?}");
+    assert!((bars[3].rms_db - bars[2].rms_db).abs() < 1.0, "{bars:?}");
+    // the fader is at -120: the source itself is silent, the send is pre-fader
+    assert!(r.stems["src"][0].iter().all(|v| v.abs() < 1e-4));
+    // the same song with no lane holds the send's own level, -12 dB, in every bar
+    let mut flat = s.clone();
+    flat.automation.clear();
+    let f = songrender::render_song(&flat, &mut Mem::new(), &cfg, &req).unwrap_or_else(|e| panic!("{e}"));
+    let fb = songrender::render::song_bar_levels(&flat, [&f.stems["verb"][0], &f.stems["verb"][1]], 1);
+    assert!((fb[2].rms_db - fb[0].rms_db).abs() < 1.0, "{fb:?}");
+    assert!((bars[2].rms_db - fb[2].rms_db - 12.0).abs() < 1.0, "{bars:?} {fb:?}");
+}

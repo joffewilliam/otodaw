@@ -694,7 +694,7 @@ pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option
 /// The plugin parameter `param` means on the track, or None when it isn't a plugin's.
 pub(super) fn pick_param(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>) -> CR<Option<(FxRef, PluginInst, PluginParamDesc)>> {
     let pl = param.to_lowercase();
-    if ["volume", "vol", "volume_db", "pan", "polarity", "stereo", "stereo_sep"].contains(&pl.as_str()) {
+    if ["volume", "vol", "volume_db", "pan", "polarity", "stereo", "stereo_sep"].contains(&pl.as_str()) || pl.starts_with(crate::song::SEND_PARAM) {
         return Ok(None);
     }
     let song = s.need()?;

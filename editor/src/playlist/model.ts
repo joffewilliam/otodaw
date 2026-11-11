@@ -14,7 +14,7 @@ export { timingOf, PLAIN };
 export type { Timing, TempoMark, SigMark, Marker };
 
 export type Section = { name: string; bars: [number, number]; key?: string };
-export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[]; instrument?: string; frozen?: string };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[]; instrument?: string; frozen?: string; sends?: Record<string, unknown> };
 export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
