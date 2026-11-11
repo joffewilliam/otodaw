@@ -355,8 +355,11 @@ instrument with a name without another step, apart from its line in
 `editor/model/src/synth_sounds.txt`, which is its measured description
 (`builtins::synth_preset_sound`).
 
-When names or General MIDI programs meet, an instrument file comes first, then a generated
-instrument, then a synth preset.
+No two instruments that come with the app have the same name
+(`editor/model/tests/named_instruments.rs` checks the recipes, the generated instruments and the
+presets). If a file a user adds has a name a generated instrument or a preset has, the file is
+the one the name loads. `List::of_program` gives the instrument for a General MIDI program:
+when several stand for it, an instrument file, then a generated instrument, then a synth preset.
 
 ## Building the recorded instruments
 

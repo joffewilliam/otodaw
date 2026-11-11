@@ -131,6 +131,19 @@ impl List {
         self.items.iter().find(|n| n.plugin_id == plugin_id && !preset.is_empty() && n.preset == preset)
     }
 
+    /// The instrument that stands for General MIDI program `program` (0 to 127). When several
+    /// do: an instrument file, then a generated instrument, then a synth preset; of two of one
+    /// kind, the first in name order.
+    pub fn of_program(&self, program: u8) -> Option<&Named> {
+        let kind = |n: &Named| match (&n.file, n.preset.is_empty()) {
+            (Some(_), _) => 0,
+            (None, true) => 1,
+            (None, false) => 2,
+        };
+        // `min_by_key` gives the first of equals, and the items are in name order
+        self.items.iter().filter(|n| n.programs.contains(&program)).min_by_key(|n| kind(n))
+    }
+
     /// The instrument with this name, any case (or the id of an instrument file).
     pub fn exact(&self, text: &str) -> Option<&Named> {
         let t = plain(text);
@@ -289,6 +302,45 @@ mod tests {
         assert_eq!(l.find("Trombone").unwrap().plugin_id, "builtin:inst:trombone");
         assert_eq!(l.find("marimba").unwrap().load_command("keys"), "track set keys instrument=\"Marimba\"");
         assert_eq!(l.by_family().iter().map(|f| (f.0.as_str(), f.1.len())).collect::<Vec<_>>(), [("mallets", 1), ("piano", 1), ("trombone", 1)]);
+    }
+
+    #[test]
+    fn a_program_gives_the_file_then_the_generated_instrument_then_the_preset() {
+        let file = |name: &str, programs: &str| {
+            let id = name.to_lowercase().replace(' ', "_");
+            let text = format!("name = \"{name}\"
+family = \"strings\"
+kind = \"pitched\"
+programs = {programs}
+licence = \"CC0-1.0\"
+[[zones]]
+file = \"a.wav\"
+root = 60
+");
+            Arc::new(instfile::parse(&text, Path::new(&id)).unwrap())
+        };
+        let of = |l: &List, p: u8| l.of_program(p).map(|n| n.name.clone());
+        // no files: the generated marimba has 12, the presets have 50 and 62
+        let l = List::new(&[], generated());
+        assert_eq!(of(&l, 12).as_deref(), Some("Marimba (generated)"));
+        assert_eq!(of(&l, 50).as_deref(), Some("Synth strings 1"));
+        assert_eq!(of(&l, 62).as_deref(), Some("Synth brass 1"));
+        assert_eq!(of(&l, 127), None);
+        // a file with a program a generated instrument or a preset has comes first, whatever its
+        // place in name order; of two files, the first by name
+        let l = List::new(&[file("Wood marimba", "[12]"), file("Zither section", "[50, 51]"), file("String section", "[50]")], generated());
+        assert_eq!(of(&l, 12).as_deref(), Some("Wood marimba"));
+        assert_eq!(of(&l, 50).as_deref(), Some("String section"));
+        assert_eq!(of(&l, 51).as_deref(), Some("Zither section"));
+        assert_eq!(of(&l, 62).as_deref(), Some("Synth brass 1"));
+        // a generated instrument comes before a preset with its program, whatever their names
+        let preset = l.items.iter().find(|n| n.name == "Acid bass").unwrap().clone();
+        let mut items = generated();
+        items.push(Named { programs: vec![12, 13], ..preset });
+        let l = List::new(&[], items);
+        assert!(plain("Acid bass") < plain("Marimba (generated)"));
+        assert_eq!(of(&l, 12).as_deref(), Some("Marimba (generated)"));
+        assert_eq!(of(&l, 13).as_deref(), Some("Xylophone (generated)"));
     }
 
     #[test]
