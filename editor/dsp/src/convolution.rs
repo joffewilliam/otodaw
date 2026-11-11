@@ -16,7 +16,9 @@
 //! exponential decay and a low-pass that closes as it decays; nothing is recorded), or one set
 //! with `Fx::core_mut().set_ir` (the song's `sample=<name>`), which then replaces `ir`. An IR longer
 //! than 10 s is cut at 10 s with a 50 ms fade. `wet` is a cross-fade. `predelay` delays the signal
-//! into the IR.
+//! into the IR. A change of `ir` takes effect at the next block start and cross-fades over that
+//! block (`PART` frames, 10.7 ms at 48 kHz) from the sound through the old IR to the sound through
+//! the new one, both from the same past input, so it does not click.
 //!
 //! FFT: the `rustfft` crate (MIT or Apache-2.0).
 
@@ -209,6 +211,8 @@ struct ChanState {
     fdl: Vec<f32>,
     /// The contribution of the partitions after the first, for the block being played.
     late: Vec<f32>,
+    /// The same through the IR being faded out, while a change of `ir` fades.
+    late_old: Vec<f32>,
 }
 
 pub struct ConvolutionCore {
@@ -226,6 +230,10 @@ pub struct ConvolutionCore {
     /// Position in the block, frames since the block began.
     pos: usize,
     sel: usize,
+    /// The IR asked for (taken at the next block start), and the one faded out in this block.
+    want: usize,
+    old: usize,
+    fading: bool,
     pre: [Ring; 2],
 }
 
@@ -245,7 +253,49 @@ impl ConvolutionCore {
 }
 
 fn empty_state(fdl_len: usize) -> ChanState {
-    ChanState { hist: vec![0.0; 2 * PART], window: vec![0.0; N], fdl: vec![0.0; fdl_len * BINS * 2], late: vec![0.0; PART] }
+    ChanState { hist: vec![0.0; 2 * PART], window: vec![0.0; N], fdl: vec![0.0; fdl_len * BINS * 2], late: vec![0.0; PART], late_old: vec![0.0; PART] }
+}
+
+/// The direct part: the first partition of `f` over the latest `PART` inputs, oldest first.
+#[inline(always)]
+fn head(f: &Filter, recent: &[f32]) -> f32 {
+    let mut acc = 0f32;
+    for (a, b) in f.head_rev.iter().zip(recent) {
+        acc += a * b;
+    }
+    acc
+}
+
+/// The late partitions of `f` over the stored input spectra (`fdl`, the newest at `fdl_pos`, `len`
+/// of them), for the next block, into `out` (`PART` frames).
+#[allow(clippy::too_many_arguments)]
+fn late_part(f: &Filter, fdl: &[f32], fdl_pos: usize, len: usize, acc: &mut [f32], buf: &mut [Complex32], scratch: &mut [Complex32], inv: &Arc<dyn Fft<f32>>, out: &mut [f32]) {
+    // sum over the late partitions: partition k (k = 1..) multiplies the spectrum of the block
+    // k - 1 blocks back
+    acc.iter_mut().for_each(|v| *v = 0.0);
+    for k in 0..f.parts {
+        let back = (fdl_pos + len - k) % len;
+        let x = &fdl[back * BINS * 2..(back + 1) * BINS * 2];
+        let h = &f.spectra[k * BINS * 2..(k + 1) * BINS * 2];
+        for ((a, xs), hs) in acc.chunks_exact_mut(2).zip(x.chunks_exact(2)).zip(h.chunks_exact(2)) {
+            a[0] += xs[0] * hs[0] - xs[1] * hs[1];
+            a[1] += xs[0] * hs[1] + xs[1] * hs[0];
+        }
+    }
+    // the spectrum of a real signal: the upper half mirrors the lower
+    for j in 0..BINS {
+        buf[j] = Complex32::new(acc[2 * j], acc[2 * j + 1]);
+    }
+    for j in 1..PART {
+        buf[N - j] = buf[j].conj();
+    }
+    buf[0].im = 0.0;
+    buf[PART].im = 0.0;
+    inv.process_with_scratch(buf, scratch);
+    let s = 1.0 / N as f32;
+    for (o, b) in out.iter_mut().zip(buf[PART..].iter()) {
+        *o = flush(b.re * s);
+    }
 }
 
 impl Core for ConvolutionCore {
@@ -269,6 +319,9 @@ impl Core for ConvolutionCore {
             fdl_pos: 0,
             pos: 0,
             sel: 2,
+            want: 2,
+            old: 2,
+            fading: false,
             pre: [Ring::new(16), Ring::new(16)],
         }
     }
@@ -300,6 +353,8 @@ impl Core for ConvolutionCore {
         self.fdl_pos = 0;
         self.pos = 0;
         self.sel = self.index_of(bank.get(IR));
+        self.want = self.sel;
+        self.fading = false;
     }
     fn tail(&self, bank: &Bank) -> Tail {
         let k = self.index_of(bank.target(IR) as f32);
@@ -309,7 +364,7 @@ impl Core for ConvolutionCore {
     fn reset(&mut self) {
         // cleared in place: a reset can come on the audio thread
         for st in self.st.iter_mut() {
-            for v in [&mut st.hist, &mut st.window, &mut st.fdl, &mut st.late] {
+            for v in [&mut st.hist, &mut st.window, &mut st.fdl, &mut st.late, &mut st.late_old] {
                 v.iter_mut().for_each(|x| *x = 0.0);
             }
         }
@@ -317,6 +372,9 @@ impl Core for ConvolutionCore {
         self.pre[1].clear();
         self.fdl_pos = 0;
         self.pos = 0;
+        // no sound to fade from: the IR asked for is used from the start
+        self.sel = self.want;
+        self.fading = false;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let (Some(fwd), Some(inv)) = (self.fwd.clone(), self.inv.clone()) else { return };
@@ -328,14 +386,17 @@ impl Core for ConvolutionCore {
             if bank.dirty_any() {
                 bank.clean();
             }
-            if self.pos == 0 {
-                // the impulse response changes only at a block start
-                self.sel = self.index_of(bank.get(IR));
-            }
+            // the impulse response changes only at a block start (see `end_block`)
+            self.want = self.index_of(bank.get(IR));
             let pd = (bank.get(PREDELAY) as f64 * 0.001 * self.sr) as usize;
             let (xl, xr) = (il[i], ir[i]);
             let x = [xl, xr];
             let mut wet = [0f32; 2];
+            // the weight of the new IR while a change fades (a raised cosine over the block)
+            let t = {
+                let u = (self.pos + 1) as f32 / PART as f32;
+                u * u * (3.0 - 2.0 * u)
+            };
             for ch in 0..2 {
                 let st = &mut self.st[ch];
                 let f = &self.sets[self.sel].ch[ch];
@@ -347,11 +408,13 @@ impl Core for ConvolutionCore {
                 st.window[PART + w] = v;
                 // the latest PART inputs, oldest first
                 let recent = &st.hist[w + 1..w + 1 + PART];
-                let mut acc = 0f32;
-                for (a, b) in f.head_rev.iter().zip(recent) {
-                    acc += a * b;
-                }
-                wet[ch] = flush(acc + st.late[w]);
+                let y = head(f, recent) + st.late[w];
+                wet[ch] = if self.fading {
+                    let y0 = head(&self.sets[self.old].ch[ch], recent) + st.late_old[w];
+                    flush(y0 + (y - y0) * t)
+                } else {
+                    flush(y)
+                };
             }
             let (wl, wr) = (wet[0], wet[1]);
             let m = bank.get(WET);
@@ -373,8 +436,13 @@ impl ConvolutionCore {
         if len > 0 {
             self.fdl_pos = (self.fdl_pos + 1) % len;
         }
+        // a new IR: the next block fades from the old IR's sound to the new one's
+        self.fading = self.want != self.sel;
+        if self.fading {
+            self.old = self.sel;
+            self.sel = self.want;
+        }
         for ch in 0..2 {
-            let f = &self.sets[self.sel].ch[ch];
             let st = &mut self.st[ch];
             if len > 0 {
                 for (b, &v) in self.buf.iter_mut().zip(st.window.iter()) {
@@ -386,31 +454,9 @@ impl ConvolutionCore {
                     st.fdl[o + 2 * j] = b.re;
                     st.fdl[o + 2 * j + 1] = b.im;
                 }
-                // sum over the late partitions: partition k (k = 1..) multiplies the spectrum
-                // of the block k - 1 blocks back
-                self.acc.iter_mut().for_each(|v| *v = 0.0);
-                for k in 0..f.parts {
-                    let back = (self.fdl_pos + len - k) % len;
-                    let x = &st.fdl[back * BINS * 2..(back + 1) * BINS * 2];
-                    let h = &f.spectra[k * BINS * 2..(k + 1) * BINS * 2];
-                    for ((a, xs), hs) in self.acc.chunks_exact_mut(2).zip(x.chunks_exact(2)).zip(h.chunks_exact(2)) {
-                        a[0] += xs[0] * hs[0] - xs[1] * hs[1];
-                        a[1] += xs[0] * hs[1] + xs[1] * hs[0];
-                    }
-                }
-                // the spectrum of a real signal: the upper half mirrors the lower
-                for j in 0..BINS {
-                    self.buf[j] = Complex32::new(self.acc[2 * j], self.acc[2 * j + 1]);
-                }
-                for j in 1..PART {
-                    self.buf[N - j] = self.buf[j].conj();
-                }
-                self.buf[0].im = 0.0;
-                self.buf[PART].im = 0.0;
-                inv.process_with_scratch(&mut self.buf, &mut self.scratch);
-                let s = 1.0 / N as f32;
-                for (o, b) in st.late.iter_mut().zip(self.buf[PART..].iter()) {
-                    *o = flush(b.re * s);
+                late_part(&self.sets[self.sel].ch[ch], &st.fdl, self.fdl_pos, len, &mut self.acc, &mut self.buf, &mut self.scratch, inv, &mut st.late);
+                if self.fading {
+                    late_part(&self.sets[self.old].ch[ch], &st.fdl, self.fdl_pos, len, &mut self.acc, &mut self.buf, &mut self.scratch, inv, &mut st.late_old);
                 }
             }
             // the block just filled becomes the previous block
