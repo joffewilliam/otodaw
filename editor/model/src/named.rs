@@ -2,8 +2,9 @@
 //! piano"`): the instrument files (`instfile.rs`) and the generated instruments. One list, so the
 //! name lookup, the `instruments` search and the instrument picker treat both kinds alike.
 //!
-//! To add a generated instrument, give it an entry in `generated()`: the id its song table has, a
-//! name, a family, search words. Nothing else here, in the commands or in the picker changes.
+//! To add a generated instrument, give it an entry in `builtin::GENERATED`: the id its song table
+//! has, a name, a family, search words, its keys. Nothing else here, in the commands or in the
+//! picker changes.
 
 use crate::instfile::{self, Def, Kind};
 use crate::settings::Settings;
@@ -41,12 +42,22 @@ impl Named {
     }
 }
 
-/// The generated instruments (devices that make their sound, no audio files), each with the id
-/// its song table has. None yet: they are added here, one `Named` each with `file: None`.
-/// `builtin::kind_of`, `builtin::make` and `songrender::builtins::device_for` must know the id
-/// too, as for every built-in device.
+/// The generated instruments (devices that make their sound, no audio files): one `Named` for
+/// each entry of `builtin::GENERATED`, with `file: None`.
 pub fn generated() -> Vec<Named> {
-    vec![]
+    crate::builtin::GENERATED
+        .iter()
+        .map(|g| Named {
+            plugin_id: g.id.to_string(),
+            name: g.name.to_string(),
+            family: g.family.to_string(),
+            words: g.words.iter().map(|w| w.to_string()).collect(),
+            programs: g.programs.to_vec(),
+            kit: false,
+            keys: format!("{}-{}", instfile::key_name(g.range.0), instfile::key_name(g.range.1)),
+            file: None,
+        })
+        .collect()
 }
 
 fn plain(text: &str) -> String {
@@ -165,10 +176,13 @@ pub fn octave_in_range(range: (u8, u8), key: &str) -> Option<i64> {
 }
 
 /// The base octave a new note clip or pattern part gets on a track that plays plugin `plugin_id`
-/// when the command gives none. A pitched instrument file: `octave_in_range` of its range. None
-/// for everything else (the synth, the drums, the sampler, a kit, a plugin, an instrument that
-/// isn't installed): those keep octave 1.
+/// when the command gives none. A pitched instrument file or a generated instrument:
+/// `octave_in_range` of its range. None for everything else (the synth, the drums, the sampler, a
+/// kit, a plugin, an instrument that isn't installed): those keep octave 1.
 pub fn default_octave(settings: &Settings, plugin_id: &str, key: &str) -> Option<i64> {
+    if let Some(g) = crate::builtin::generated(plugin_id) {
+        return octave_in_range(g.range, key);
+    }
     let lib = instfile::library_in(settings);
     let def = lib.of_plugin(plugin_id)?;
     if def.kind != Kind::Pitched {

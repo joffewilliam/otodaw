@@ -137,12 +137,12 @@ pub(super) fn inst_line(p: &PluginInst) -> String {
                 let pads: Vec<String> = p.samples.iter().enumerate().filter(|(_, n)| !n.is_empty()).map(|(i, n)| format!("pad{}={n}", i + 1)).collect();
                 bits.push(if pads.is_empty() { "no pads".to_string() } else { pads.join(" ") });
             }
-            Some(crate::builtin::INSTRUMENT) => {
+            // an instrument that loads by name: an instrument file or a generated instrument
+            _ => {
                 if let Some(n) = crate::named::list().of_plugin(&p.id) {
                     bits.push(format!("{} {}", if n.kit { "keys" } else { "plays" }, n.keys));
                 }
             }
-            _ => {}
         }
     } else {
         bits.push(if p.state.is_empty() { "default state".to_string() } else { format!("state {}", p.state) });
@@ -973,10 +973,23 @@ fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], not
             (crate::builtin::INSTRUMENT, "velocity" | "vel" | "velocity sens") => "Velocity sensitivity",
             _ => k,
         };
+        // a generated instrument's controls: `mallet_hardness`, or a part of the name only one has
+        let spaced = lk.replace('_', " ");
+        let k: &str = match crate::builtin::generated_kind(kind) {
+            Some(_) if !py::is_digits(&lk) && !ps.iter().any(|q| lower(&q.name) == lk) => {
+                let part: Vec<&PluginParamDesc> = ps.iter().filter(|q| lower(&q.name).contains(&spaced)).collect();
+                match (ps.iter().find(|q| lower(&q.name) == spaced), part.as_slice()) {
+                    (Some(q), _) => &q.name,
+                    (None, [q]) => &q.name,
+                    _ => k,
+                }
+            }
+            _ => k,
+        };
         let lk = k.to_lowercase();
         let lk = lk.as_str();
         if !ps.iter().any(|q| q.id.to_string() == lk || lower(&q.name).contains(lk)) {
-            return bad(if kind == crate::builtin::INSTRUMENT {
+            return bad(if kind == crate::builtin::INSTRUMENT || crate::builtin::generated_kind(kind).is_some() {
                 format!("{} has no parameter '{k}'; it has {}", p.name, ps.iter().map(|q| lower(&q.name)).collect::<Vec<_>>().join(", "))
             } else {
                 format!("{} has no parameter '{k}'; the instrument panel lists them", p.name)

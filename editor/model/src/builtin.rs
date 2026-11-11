@@ -1,7 +1,8 @@
 //! The built-in instruments as the song sees them (docs/instruments.md, "In songs"): a
 //! `[plugins.<key>]` table with `format = "builtin"` and `id = "builtin:synth"`,
 //! `"builtin:drums"` or `"builtin:sampler"`, or `"builtin:inst:<id>"` for an instrument file
-//! (`instfile.rs`, docs/instrument_files.md; its kind word here is `instrument`). Their
+//! (`instfile.rs`, docs/instrument_files.md; its kind word here is `instrument`), or
+//! `"builtin:gen:<id>"` for a generated instrument (`GENERATED`; its kind word is its own). Their
 //! parameters, ranges and presets come from the instruments themselves (`editor/instruments`),
 //! so the song checks and the commands can't drift from what plays.
 
@@ -17,6 +18,46 @@ pub const KINDS: [(&str, &str, &str); 3] = [("synth", "builtin:synth", "Synth"),
 /// Drum pads.
 pub const PADS: usize = 16;
 
+/// A generated instrument (`editor/instruments/src/generated`): code makes its sound, so its
+/// parameters shape the instrument itself and every song can have its own version of it.
+pub struct Generated {
+    /// Its kind word, and the name `instruments::generated::percussion_keys::make` takes.
+    pub word: &'static str,
+    /// The `id` of its song table.
+    pub id: &'static str,
+    /// The name it loads by. An instrument file of the same kind has the plain name.
+    pub name: &'static str,
+    pub family: &'static str,
+    /// More words a search finds it by.
+    pub words: &'static [&'static str],
+    /// General MIDI programs it stands for.
+    pub programs: &'static [u8],
+    /// The keys it plays.
+    pub range: (u8, u8),
+    /// The controls its row in the `instruments` search names.
+    pub set: &'static str,
+}
+
+/// The generated instruments that load by name (`named::generated`).
+// The generated drum kit and tine electric piano are not registered because the owner hasn't approved their sound.
+pub const GENERATED: [Generated; 5] = [
+    Generated { word: "marimba", id: "builtin:gen:marimba", name: "Marimba (generated)", family: "mallets", words: &["mallet", "wood", "bars"], programs: &[12], range: (36, 96), set: "mallet hardness, strike position, resonators, bar damping" },
+    Generated { word: "xylophone", id: "builtin:gen:xylophone", name: "Xylophone (generated)", family: "mallets", words: &["mallet", "wood", "bars"], programs: &[13], range: (65, 108), set: "mallet hardness, strike position, resonators, bar damping" },
+    Generated { word: "vibraphone", id: "builtin:gen:vibraphone", name: "Vibraphone (generated)", family: "mallets", words: &["vibes", "mallet", "metal", "bars"], programs: &[11], range: (53, 89), set: "mallet hardness, strike position, resonators, motor speed, motor depth" },
+    Generated { word: "cowbell", id: "builtin:gen:cowbell", name: "Cowbell (generated)", family: "percussion", words: &["bell", "latin"], programs: &[], range: (48, 72), set: "tune, decay, stick hardness, mute on release" },
+    Generated { word: "drawbar organ", id: "builtin:gen:drawbar_organ", name: "Drawbar organ (generated)", family: "organ", words: &["tonewheel", "rotary", "electric", "keys"], programs: &[16, 17, 18], range: (36, 96), set: "drawbars, percussion, key click, rotary speaker, drive" },
+];
+
+/// The generated instrument with this song id.
+pub fn generated(id: &str) -> Option<&'static Generated> {
+    GENERATED.iter().find(|g| g.id == id)
+}
+
+/// The generated instrument with this kind word.
+pub fn generated_kind(kind: &str) -> Option<&'static Generated> {
+    GENERATED.iter().find(|g| g.word == kind)
+}
+
 /// The kind word of every instrument file (`builtin:inst:<id>`).
 pub const INSTRUMENT: &str = "instrument";
 
@@ -25,10 +66,10 @@ pub fn file_id(id: &str) -> Option<&str> {
     id.strip_prefix(crate::instfile::ID_PREFIX).filter(|x| !x.is_empty())
 }
 
-/// The command word of a built-in id (`builtin:synth` -> `synth`; an instrument file ->
-/// `instrument`), or None.
+/// The kind word of a built-in id (`builtin:synth` -> `synth`; an instrument file ->
+/// `instrument`; a generated instrument -> its own, `marimba`), or None.
 pub fn kind_of(id: &str) -> Option<&'static str> {
-    KINDS.iter().find(|k| k.1 == id).map(|k| k.0).or_else(|| file_id(id).map(|_| INSTRUMENT))
+    KINDS.iter().find(|k| k.1 == id).map(|k| k.0).or_else(|| file_id(id).map(|_| INSTRUMENT)).or_else(|| generated(id).map(|g| g.word))
 }
 
 /// The kind for a command word (any case).
@@ -42,12 +83,15 @@ fn make(kind: &str) -> Box<dyn Device> {
         "synth" => Box::new(instruments::Synth::new()),
         "drums" => Box::new(instruments::Drums::new()),
         INSTRUMENT => Box::new(instruments::Sampler::instrument()),
-        _ => Box::new(instruments::Sampler::new()),
+        _ => match generated_kind(kind).and_then(|g| instruments::generated::percussion_keys::make(g.word)) {
+            Some(d) => d,
+            None => Box::new(instruments::Sampler::new()),
+        },
     }
 }
 
-/// The parameters of a built-in instrument (`synth`, `drums` or `sampler`), as the plugin list
-/// gives them for hosted plugins.
+/// The parameters of a built-in instrument (by its kind word: `synth`, `drums`, `sampler`,
+/// `instrument`, a generated instrument's), as the plugin list gives them for hosted plugins.
 pub fn params(kind: &str) -> Vec<PluginParamDesc> {
     static CACHE: OnceLock<Mutex<HashMap<String, Vec<PluginParamDesc>>>> = OnceLock::new();
     let mut c = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
@@ -86,6 +130,7 @@ fn group_of(kind: &str, name: &str) -> String {
         ("sampler", "Filter") => "Filter".into(),
         ("sampler", "Loop") => "Loop".into(),
         ("sampler", "Slice" | "Slices" | "First") => "Slices".into(),
+        ("drawbar organ", "Drawbar") => "Drawbars".into(),
         _ => "Main".into(),
     }
 }
@@ -208,14 +253,16 @@ pub fn check(p: &PluginInst) -> Result<(), String> {
     let most = match kind {
         "synth" | INSTRUMENT => 0,
         "sampler" => 1,
-        _ => PADS,
+        "drums" => PADS,
+        _ => 0,
     };
     if p.samples.len() > most {
         return Err(match kind {
             "synth" => "samples: the synth plays no samples".to_string(),
             INSTRUMENT => "samples: an instrument file has its own samples".to_string(),
             "sampler" => "samples: the sampler plays one sample".to_string(),
-            _ => format!("samples: the drum sampler has {PADS} pads"),
+            "drums" => format!("samples: the drum sampler has {PADS} pads"),
+            _ => format!("samples: {} plays no samples", the(kind)),
         });
     }
     let ps = params(kind);
