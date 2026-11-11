@@ -15,7 +15,7 @@ A note clip's `notes` are scale degrees, one token a step, `|` between bars. The
 | `n3` | the major scale's 3rd, as it is (a note outside a minor key) |
 | `.` | hold the note one more step |
 | `-` | rest |
-| `5v90` | velocity 90 (1 to 127; no `v` is 127). The clip's `vel=` scales it |
+| `5v90` | velocity 90 (1 to 127; no `v` is 127). The clip's `vel=` scales it: `vel=100`, or a share of full, `vel=50%` or `vel=0.5` |
 | `5p-40` | pan: -100 (left) to 100 (right); no `p` is centred. A balance like a track's: the far side keeps its level, the near side drops to 1 - \|pan\| |
 | `5c15` | fine pitch in cents: -100 to 100; no `c` is in tune |
 | `5r64` | release velocity 1 to 127, the velocity of the note off (MIDI, VST3, CLAP); no `r` is the default, 0, as before the mark existed |

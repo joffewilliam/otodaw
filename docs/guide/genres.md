@@ -2,7 +2,7 @@
 
 | Command | Example | Does |
 |---|---|---|
-| `genre`, `genre show <id>`, `genre template`, `genre check <id>` | `genre show deep_house` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. |
+| `genre`, `genre show <id> [<part>\|all]`, `genre template`, `genre check <id>` | `genre show deep_house`, `genre show deep_house drums` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. `genre show <id>` is a summary that names the parts of the file; `<part>` prints one part in full, `all` the whole file. |
 
 Use the genre the user asks for. Never use another genre in its place.
 
