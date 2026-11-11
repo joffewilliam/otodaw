@@ -8,6 +8,7 @@
 
 mod cmds;
 mod plugins;
+mod controls;
 mod instruments;
 pub use instruments::not_a_sound;
 mod patterns;

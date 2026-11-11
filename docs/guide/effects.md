@@ -6,6 +6,7 @@
 | `fx <track> key <n\|effect\|instrument> <key track\|off>` | `fx pad key comp kick` | Takes a comp's or gate's key, or a plugin's aux input, from another track. The song still plays that track. Comp and gate keys need a track name of letters, digits, `_`, and `-`. A plugin with no aux input ignores the key, and the render warns. |
 | `fx <track> add <effect>` | `fx bass add clip 6dB trim=-3dB` | Adds an effect at the end (`at=1` puts it first). A setting measured in beats (a delay's `time`, a `note`) takes beats (`0.5`, `0.5b`), a note (`1/8`), or a time (`227ms`, `0.227s`) that is turned into beats at the song tempo. |
 | `fx <track> set <n\|effect> <values>` | `fx bass_a set ott depth=50%` | Changes values, keeps the rest. Starting with an effect name replaces it. |
+| `fx <track> show <n\|effect\|instrument> [<words>]` | `fx bass_a show comp` | Lists the controls of an effect or of the track's instrument: exact name, value, range or choices, and the default when the value differs. Words keep the controls with them in the name or section. |
 | `fx <track> remove <n\|effect>` | `fx bass_a remove sat` | Removes an effect. `fx <track>` lists the chain; `fx list` shows every effect and range. |
 | `fx <track> bypass <n\|effect>` | `fx bass_a bypass 2` | Keeps the effect in the chain but the audio passes it by. The chain lists it with `bypass` at the end. `fx <track> enable <n\|effect>` takes the bypass off. |
 | `fx <track> move <n\|effect> to <n>` | `fx bass_a move ott to 1` | Puts an effect at another place in the chain. Automation follows the effect. |

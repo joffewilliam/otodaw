@@ -116,8 +116,11 @@ pub fn params(kind: &str) -> Vec<PluginParamDesc> {
         .clone()
 }
 
-/// A panel group for a parameter, from its name: `Pad 3`, `Osc A`, `Filter 2`, `LFO 1`, `Mod 4`,
-/// `Sub`, `Noise`, `Loop`, `Slices` or `Main`.
+/// The section of a parameter, from its name: the heading it is listed under (`fx <track> show
+/// instrument`) and a word a search finds it by. The synth: `Osc A`, `Sub`, `Noise`, `Filter 1`,
+/// `Filters` (what both share), `Shaper`, `Amp`, `Amp envelope`, `Envelope 2`, `LFO 1`, `Mod 4`,
+/// `Voice`. The drum sampler: `Pad 3`. The sampler: `Amp envelope`, `Filter`, `Loop`, `Slices`.
+/// Anything else: `Main`.
 fn group_of(kind: &str, name: &str) -> String {
     let w: Vec<&str> = name.split(' ').collect();
     let numbered = w.get(1).map(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())).unwrap_or(false);
@@ -125,9 +128,16 @@ fn group_of(kind: &str, name: &str) -> String {
     match (kind, w[0]) {
         ("drums", "Pad") => two(),
         ("synth", "A" | "B" | "C") => format!("Osc {}", w[0]),
-        ("synth", "Filter" | "LFO" | "Mod" | "Env") if numbered => two(),
-        ("synth", "Amp" | "Sub" | "Noise" | "Shaper") => w[0].to_string(),
-        ("sampler", "Filter") => "Filter".into(),
+        ("synth", "Filter" | "LFO" | "Mod" | "Envelope") if numbered => two(),
+        ("synth", "Filter") => "Filters".into(),
+        ("synth", "Velocity") if name.ends_with("cutoff") => "Filters".into(),
+        ("synth", "Sub" | "Noise" | "Shaper") => w[0].to_string(),
+        ("synth", "Amp") => "Amp envelope".into(),
+        ("synth", "Gain" | "Pan" | "Velocity") => "Amp".into(),
+        ("synth", _) => "Voice".into(),
+        ("sampler", "Attack" | "Decay" | "Sustain" | "Release") => "Amp envelope".into(),
+        ("sampler", "Filter" | "Cutoff" | "Resonance" | "Key") => "Filter".into(),
+        ("sampler", _) if name.ends_with("to cutoff") => "Filter".into(),
         ("sampler", "Loop") => "Loop".into(),
         ("sampler", "Slice" | "Slices" | "First") => "Slices".into(),
         ("drawbar organ", "Drawbar") => "Drawbars".into(),

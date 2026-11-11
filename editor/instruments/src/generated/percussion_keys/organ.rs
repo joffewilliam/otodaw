@@ -322,11 +322,11 @@ impl Model for Organ {
             p.add(name, "", 0.0, 8.0, if i < 3 { 8.0 } else { 0.0 });
         }
         // 0 off, 1 the second harmonic, 2 the third
-        p.add_steps("Percussion", "", 0.0, 2.0, 0.0, 3);
+        p.add_steps("Percussion", "off, second, third", 0.0, 2.0, 0.0, 3);
         p.add_switch("Percussion slow", false);
         p.add("Key click", "", 0.0, 1.0, 0.5);
         // 0 off (the plain organ), 1 slow, 2 fast
-        p.add_steps("Rotary speaker", "", 0.0, 2.0, 1.0, 3);
+        p.add_steps("Rotary speaker", "off, slow, fast", 0.0, 2.0, 1.0, 3);
         p.add("Drive", "", 0.0, 1.0, 0.15);
         p.add("Tune", "cents", -100.0, 100.0, 0.0);
     }

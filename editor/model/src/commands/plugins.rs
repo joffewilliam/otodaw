@@ -62,8 +62,10 @@ pub(super) fn params_of(s: &Session, id: &str) -> CR<Vec<PluginParamDesc>> {
     Ok(s.plugins.borrow_mut().params(id)?)
 }
 
-/// A parameter by id, or by name (any case).
-pub(super) fn find_param<'a>(ps: &'a [PluginParamDesc], what: &str, plugin: &str) -> CR<&'a PluginParamDesc> {
+/// A parameter by id, or by name: any case, `_` for a space, and with `part` (the built-in
+/// instruments) a part of the name only one parameter has. `list` is the command that lists
+/// them, for the error.
+pub(super) fn find_param<'a>(ps: &'a [PluginParamDesc], what: &str, plugin: &str, list: &str, part: bool) -> CR<&'a PluginParamDesc> {
     if py::is_digits(what) {
         if let Ok(id) = what.parse::<u32>() {
             if let Some(p) = ps.iter().find(|p| p.id == id) {
@@ -71,30 +73,43 @@ pub(super) fn find_param<'a>(ps: &'a [PluginParamDesc], what: &str, plugin: &str
             }
         }
     }
-    let hits: Vec<&PluginParamDesc> = ps.iter().filter(|p| lower(&p.name) == lower(what)).collect();
+    let spaced = |x: &str| lower(x).replace('_', " ");
+    let mut hits: Vec<&PluginParamDesc> = ps.iter().filter(|p| lower(&p.name) == lower(what)).collect();
+    if hits.is_empty() {
+        hits = ps.iter().filter(|p| spaced(&p.name) == spaced(what)).collect();
+    }
+    if part && hits.is_empty() && !py::strip(what).is_empty() {
+        let one: Vec<&PluginParamDesc> = ps.iter().filter(|p| spaced(&p.name).contains(&spaced(what))).collect();
+        if one.len() == 1 {
+            hits = one;
+        }
+    }
     match hits.len() {
         1 => Ok(hits[0]),
         0 => {
-            let w = lower(what);
-            let near: Vec<String> = ps.iter().filter(|p| lower(&p.name).contains(&w)).take(6).map(|p| format!("{} \"{}\"", p.id, p.name)).collect();
-            bad(format!(
-                "{plugin} has no parameter '{what}'; {}",
-                if near.is_empty() { format!("plugins \"{plugin}\" <words> finds them") } else { format!("near: {}", near.join(", ")) }
-            ))
+            let names: Vec<&str> = ps.iter().map(|p| p.name.as_str()).collect();
+            let near: Vec<String> = super::controls::closest(&names, what, 6).into_iter().filter_map(|n| ps.iter().find(|p| p.name == n)).map(|p| format!("{} \"{}\"", p.id, p.name)).collect();
+            bad(format!("{plugin} has no parameter '{what}'; {}{list} lists them all", if near.is_empty() { String::new() } else { format!("near: {}; ", near.join(", ")) }))
         }
         _ => bad(format!("{plugin} has {} parameters named '{what}'; use its id: {}", hits.len(), hits.iter().map(|p| p.id.to_string()).collect::<Vec<_>>().join(", "))),
     }
 }
 
-/// A plain value for a parameter: a number in its range, or `n%` of the range. Stepped
-/// parameters take whole steps.
+/// A plain value for a parameter: a number in its range, `n%` of the range, the name of a choice
+/// (`saw`, `"LFO 1"`) or `on`/`off` for a switch. Stepped parameters take whole steps.
 pub(super) fn param_value(p: &PluginParamDesc, text: &str, plugin: &str) -> CR<f64> {
     let t = py::strip(text);
-    let v = if let Some(pc) = t.strip_suffix('%') {
+    let v = if let Some(v) = super::controls::named_value(p, t) {
+        v
+    } else if let Some(pc) = t.strip_suffix('%') {
         let f = num(pc, &p.name, &[], None, None)?;
         p.min + f / 100.0 * (p.max - p.min)
     } else {
-        num(t, &p.name, &[], None, None)?
+        match (num(t, &p.name, &[], None, None), super::controls::named_hint(p)) {
+            (Ok(v), _) => v,
+            (Err(_), Some(hint)) => return bad(format!("{plugin} {} '{t}': {hint}", p.name)),
+            (Err(e), None) => return Err(e),
+        }
     };
     if v < p.min - 1e-9 || v > p.max + 1e-9 {
         return bad(format!("{plugin} {} {}: outside {} .. {}", p.name, py::g(v), py::g(p.min), py::g(p.max)));
@@ -127,6 +142,16 @@ pub(super) fn desc_text(p: &PluginInst) -> String {
     format!("{}{v} ({})", p.name, p.format)
 }
 
+/// A set value as the replies show it: a built-in instrument's choice by its name and its switch
+/// as `on` or `off`, any other value as the number.
+fn set_text(p: &PluginInst, id: u32, v: f64) -> String {
+    let named = crate::builtin::kind_of(&p.id).and_then(|k| crate::builtin::params(k).into_iter().find(|q| q.id == id));
+    match named {
+        Some(q) => super::controls::value_word(&q, v, true),
+        None => py::g(v),
+    }
+}
+
 /// One line about a plugin in the song.
 pub(super) fn inst_line(p: &PluginInst) -> String {
     let mut bits = vec![format!("plugin {}: {}", p.key, desc_text(p))];
@@ -150,7 +175,7 @@ pub(super) fn inst_line(p: &PluginInst) -> String {
     if !p.params.is_empty() {
         bits.push(format!(
             "set: {}",
-            p.params.iter().map(|q| format!("{} {}={}", q.id, if q.name.is_empty() { "?" } else { &q.name }, py::g(q.value.v))).collect::<Vec<_>>().join(", ")
+            p.params.iter().map(|q| format!("{} {}={}", q.id, if q.name.is_empty() { "?" } else { &q.name }, set_text(p, q.id, q.value.v))).collect::<Vec<_>>().join(", ")
         ));
     }
     bits.join(", ")
@@ -413,7 +438,8 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
         let ps = params_of(s, &p.id)?;
         let mut changes = vec![];
         for (k, val) in rest {
-            let q = find_param(&ps, &k, &p.name)?;
+            let list = format!("fx {track} show {}", i.map(|i| (i + 1).to_string()).unwrap_or_else(|| INSTRUMENT_FX.to_string()));
+            let q = find_param(&ps, &k, &p.name, &list, false)?;
             if val == "default" {
                 changes.push((q.id, q.name.clone(), None));
                 continue;
@@ -671,10 +697,14 @@ pub(super) fn pick_param(s: &mut Session, track: &str, param: &str, fx_sel: Opti
     let mut hits = vec![];
     for (r, p) in pick.iter() {
         let ps = params_of(s, &p.id)?;
-        if let Ok(q) = find_param(&ps, param, &p.name) {
+        let list = format!("fx {track} show {}", match r {
+            FxRef::N(n) => n.to_string(),
+            _ => INSTRUMENT_FX.to_string(),
+        });
+        if let Ok(q) = find_param(&ps, param, &p.name, &list, p.is_builtin()) {
             hits.push((r.clone(), p.clone(), q.clone()));
         } else if pick.len() == 1 {
-            find_param(&ps, param, &p.name)?;
+            find_param(&ps, param, &p.name, &list, p.is_builtin())?;
         }
     }
     if hits.is_empty() {
@@ -896,7 +926,8 @@ pub(super) fn c_plugins(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 
 /// Apply built-in options (`preset=`, `sample=`, `pads=`, `pad<n>=`, `<param>=<value>|default`)
 /// to `p`, in the order given; a preset goes first and clears the values set before it.
-fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], notes: &mut Vec<String>) -> CR<()> {
+fn builtin_apply(song: &Song, track: &str, p: &mut PluginInst, sets: &[(String, String)], notes: &mut Vec<String>) -> CR<()> {
+    let list = format!("fx {track} show {INSTRUMENT_FX}");
     let kind = crate::builtin::kind_of(&p.id).unwrap_or("synth");
     let ps = crate::builtin::params(kind);
     let sample_ok = |n: &str| -> CR<String> {
@@ -980,29 +1011,13 @@ fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], not
             (crate::builtin::INSTRUMENT, "velocity" | "vel" | "velocity sens") => "Velocity sensitivity",
             _ => k,
         };
-        // a generated instrument's controls: `mallet_hardness`, or a part of the name only one has
+        // a small instrument with no name like it: every name it has
         let spaced = lk.replace('_', " ");
-        let k: &str = match crate::builtin::generated_kind(kind) {
-            Some(_) if !py::is_digits(&lk) && !ps.iter().any(|q| lower(&q.name) == lk) => {
-                let part: Vec<&PluginParamDesc> = ps.iter().filter(|q| lower(&q.name).contains(&spaced)).collect();
-                match (ps.iter().find(|q| lower(&q.name) == spaced), part.as_slice()) {
-                    (Some(q), _) => &q.name,
-                    (None, [q]) => &q.name,
-                    _ => k,
-                }
-            }
-            _ => k,
-        };
-        let lk = k.to_lowercase();
-        let lk = lk.as_str();
-        if !ps.iter().any(|q| q.id.to_string() == lk || lower(&q.name).contains(lk)) {
-            return bad(if kind == crate::builtin::INSTRUMENT || crate::builtin::generated_kind(kind).is_some() {
-                format!("{} has no parameter '{k}'; it has {}", p.name, ps.iter().map(|q| lower(&q.name)).collect::<Vec<_>>().join(", "))
-            } else {
-                format!("{} has no parameter '{k}'; the instrument panel lists them", p.name)
-            });
+        let small = kind == crate::builtin::INSTRUMENT || crate::builtin::generated_kind(kind).is_some();
+        if small && !py::is_digits(k) && !ps.iter().any(|q| lower(&q.name).contains(&spaced) || lower(&q.name).contains(&lower(k))) {
+            return bad(format!("{} has no parameter '{k}'; it has {} ({list} shows their values and ranges)", p.name, ps.iter().map(|q| lower(&q.name)).collect::<Vec<_>>().join(", ")));
         }
-        let q = find_param(&ps, k, &p.name)?;
+        let q = find_param(&ps, k, &p.name, &list, true)?;
         if v == "default" {
             p.params.retain(|x| x.id != q.id);
             continue;
@@ -1072,7 +1087,7 @@ fn set_builtin(s: &mut Session, track: &str, id: &str, name: &str, extra: &[Stri
         },
     };
     let mut notes = vec![];
-    builtin_apply(song, &mut inst, &sets, &mut notes)?;
+    builtin_apply(song, track, &mut inst, &sets, &mut notes)?;
     let song = s.need_mut()?;
     let key = inst.key.clone();
     let backup = song.clone();
@@ -1107,7 +1122,7 @@ fn builtin_set(s: &mut Session, track: &str, key: &str, vals: &[String]) -> CR<V
     let song = s.need()?;
     let mut p = song.plugins[key].clone();
     let mut notes = vec![];
-    builtin_apply(song, &mut p, &sets, &mut notes)?;
+    builtin_apply(song, track, &mut p, &sets, &mut notes)?;
     let song = s.need_mut()?;
     song.plugins.insert(key.to_string(), p);
     song.validate()?;

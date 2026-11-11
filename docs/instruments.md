@@ -122,7 +122,7 @@ registered, because the owner hasn't approved their sound.
   instruments"). `fx <t> set instrument <param>=<value>` takes a parameter's name, the name with
   underscores (`mallet_hardness`) or a part of the name only one parameter has (`hardness`). A
   name that matches nothing lists the parameters. `automate ... fx=instrument` puts a lane on
-  one.
+  one. `fx <t> show instrument` lists the parameters with their values and ranges.
 - **The `instruments` row.** `Marimba (generated) (warm, fades out in 890 ms, attack 0 ms, plays
   C2-C7; set mallet hardness, strike position, resonators, bar damping)`. The description is
   measured from test notes at the default values and kept with the instrument files'
@@ -316,6 +316,12 @@ params = [
   stopped or playing, through the track's fader.
 - `fx <track> set instrument ...` changes it, `automate ... fx=instrument` draws a lane on a
   parameter, and undo works as for every edit (see `docs/guide/instruments.md`, "Built-in instruments").
+- `fx <track> show instrument [<words>]` lists its parameters under their sections (the synth:
+  `Osc A`, `Sub`, `Noise`, `Filter 1`, `Filters`, `Shaper`, `Amp`, `Amp envelope`, `Envelope 2`,
+  `LFO 1`, `Mod 1`, `Voice`): the exact name, the value, the range or the choices, and the
+  preset's or default value when the value differs. The words keep the parameters with them in
+  the name or section. `set` and `automate` take a choice by its name (`"Mod 1 source"="LFO 1 x
+  mod wheel"`) and a switch as `on` or `off`. A wrong name lists the closest names.
 - Python's `song.py` reads, checks and writes these tables back; the Python renderer refuses a
   song that uses one, as it does for hosted plugins.
 

@@ -95,7 +95,8 @@ name are built in too.
 | `track set <t> instrument=synth [preset=<name>]` | The synth. A preset is a synth sound of the **Instruments** list, by its name (any case): `preset="Warm pad"` is the same as `instrument="Warm pad"`. `instruments synth bass`, `lead`, `pad`, `keys`, `effects` or `drums` lists them. |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
-| `fx <t> set instrument <param>=<value> ...` | A value by name or id, a number in range or `n%`; `<param>=default` goes back to the preset's value. |
+| `fx <t> show instrument [<words>]` | Every control: exact name, value, range or choices. Words keep some: `filter`, `lfo 2`, `mod`. |
+| `fx <t> set instrument <param>=<value> ...` | A value by name or id: a number in range, `n%`, a choice's name (`"A shape"=square`), `on` or `off`; `<param>=default` goes back to the preset's value. |
 | `fx <t> set instrument preset=<name>\|none` | A new preset; the values set before it go. |
 | `fx <t> set instrument sample=<name>\|none`, `pad<n>=<name>\|none` | The sampler's sample, a drum pad's sample. |
 | `automate <t> "<param>" <bar:value> ... fx=instrument` | A lane on a parameter. |

@@ -311,7 +311,7 @@ points = [[1.0, 0.2], [5.0, 0.9]]"), "{}", e.text());
     // the organ: drawbars by their footage, switches and steps
     e.run("track set m instrument=\"Drawbar organ (generated)\"");
     let out = e.run("fx m set instrument \"drawbar 8\"=6 drawbar_4=5 \"Drawbar 2 2/3\"=3 rotary=2 percussion=1 \"percussion slow\"=1 click=0.9");
-    assert!(out.last().unwrap().contains("set: 3 Drawbar 8=6, 4 Drawbar 4=5, 5 Drawbar 2 2/3=3, 10 Percussion=1, 11 Percussion slow=1, 12 Key click=0.9, 13 Rotary speaker=2"), "{out:?}");
+    assert!(out.last().unwrap().contains("set: 3 Drawbar 8=6, 4 Drawbar 4=5, 5 Drawbar 2 2/3=3, 10 Percussion=second, 11 Percussion slow=on, 12 Key click=0.9, 13 Rotary speaker=fast"), "{out:?}");
     // a part of a name that several controls have names none of them
     e.fails("fx m set instrument drawbar=4", "Drawbar organ (generated) has no parameter 'drawbar'; near: 1 \"Drawbar 16\", 2 \"Drawbar 5 1/3\"");
     e.run("track set keys instrument=\"Vibraphone (generated)\"");
