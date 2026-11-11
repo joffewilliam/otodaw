@@ -773,6 +773,10 @@ pub(super) fn c_instruments(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if untested > 0 {
         out.push(format!("{untested} sounds aren't tested yet. Run the same search again for more."));
     }
+    if want.page == 1 {
+        // an instrument folder that doesn't pass its checks is not in the lists: say why
+        out.extend(crate::instfile::library_in(&s.env.settings).errors.iter().map(|e| format!("Instrument not loaded: {e}")));
+    }
     Ok(out)
 }
 

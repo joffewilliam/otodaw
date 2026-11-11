@@ -46,6 +46,8 @@ fn instruments() -> &'static PathBuf {
         put("electric_piano", &pitched("Electric piano", "piano", "\"rhodes\"", 28, 103));
         put("trombone", &pitched("Trombone", "brass", "", 40, 72));
         put("rock_kit", KIT);
+        // a definition that doesn't pass its checks: left out, and the search says why
+        put("no_zones", "name = \"No zones\"\nfamily = \"piano\"\nkind = \"pitched\"\nlicence = \"CC0-1.0\"\n");
         music_model::instfile::set_folders(Some(vec![dir.clone()]));
         dir
     })
@@ -269,6 +271,10 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     // a kit says its keys
     assert_eq!(named(&mut e, "drum kit"), ["  Rock kit, keys C2 Kick, F#2 Closed hi-hat, A#2 Open hi-hat: track set <track> instrument=\"Rock kit\""]);
     assert_eq!(named(&mut e, "zither"), ["  none"]);
+    // the folder whose definition is wrong is in no list, and the search says what is wrong with it
+    let last = out.last().unwrap();
+    assert!(last.starts_with("Instrument not loaded: ") && last.contains("no_zones") && last.ends_with("zones: at least one [[zones]] table is needed"), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("No zones")), "{out:?}");
 }
 
 #[test]

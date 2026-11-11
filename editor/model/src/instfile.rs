@@ -359,7 +359,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<Def, String> {
         range,
         licence: text_of("licence", true)?,
         credit: text_of("credit", false)?,
-        gain_db: number(&t, "gain_db", 0.0, -60.0, 24.0, "")?,
+        gain_db: number(&t, "gain_db", 0.0, -60.0, 12.0, "")?,
         loop_crossfade_ms: number(&t, "loop_crossfade_ms", 10.0, 0.0, 1000.0, "")?,
         envelope,
         zones,
