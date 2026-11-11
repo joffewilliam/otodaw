@@ -154,12 +154,18 @@ fn the_device_gets_the_song_converted_whatever_its_callback_sizes() {
     let lat = rig.latency();
     // 6 s each: kick, hat, reverb, the group's compressor and the lead in bar 3
     let frames48 = 6 * 48000 + lat;
-    // one player for every device: each play starts from the top as the offline render does
-    for d in DEVICES {
+    // one player for every device: each play starts from the top as the offline render does;
+    // after the first, the reverb still rings at the play, so the play fades it out first
+    for (k, d) in DEVICES.iter().enumerate() {
         let frames = device_frames(d, frames48);
         let p = play(&mut rig, d, frames);
         check_device(&p, d, frames);
-        let (worst, first, n) = compare(&p.tap, lat, &r.audio);
+        let wait = if k == 0 { 0 } else { PLAY_FADE };
+        if wait > 0 {
+            assert!(p.tap[..2 * wait].iter().any(|v| *v != 0.0), "{} Hz x{}: no tail to fade", d.rate, d.ch);
+            assert_eq!(&p.tap[2 * (wait - 1)..2 * wait], &[0.0, 0.0], "{} Hz x{}: the tail fades to silence", d.rate, d.ch);
+        }
+        let (worst, first, n) = compare(&p.tap, lat + wait, &r.audio);
         assert!(n > 5 * 48000, "{n}");
         assert!(worst < 1e-4, "{} Hz x{}: the 48 kHz audio differs from offline by {worst:e} from frame {first:?}", d.rate, d.ch);
         assert!(rms(&p.device) > 0.01, "{} Hz x{}: silent", d.rate, d.ch);

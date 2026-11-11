@@ -277,6 +277,10 @@ pub fn master_fixed(mix: &[Vec<f32>; 2], gain_db: f64, ceiling_db: f64) -> [Vec<
 /// Compare interleaved live output (after `lat` frames of latency) with planar offline audio,
 /// over the offline frames that don't depend on the end of the offline buffer. Returns the
 /// largest difference and the first frame that differs.
+/// A play while something still sounds (a tail rings after a stop) fades the output out over 5 ms
+/// first and starts on the frame after: this many frames after the call.
+pub const PLAY_FADE: usize = 240;
+
 pub fn compare(live: &[f32], lat: usize, offline: &[Vec<f32>; 2]) -> (f32, Option<usize>, usize) {
     let n = (live.len() / 2).saturating_sub(lat).min(offline[0].len().saturating_sub(LATENCY));
     let mut worst = 0f32;
