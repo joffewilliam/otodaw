@@ -5,10 +5,12 @@
 
 pub mod bars;
 pub mod common;
+pub mod kit;
 pub mod measure;
 pub mod reference;
 
 pub use bars::{marimba, vibraphone, xylophone};
+pub use kit::{cowbell, drum_kit};
 
 use engine::Device;
 
@@ -21,6 +23,8 @@ pub fn make(name: &str) -> Option<Box<dyn Device>> {
         "marimba" => Box::new(marimba()),
         "xylophone" => Box::new(xylophone()),
         "vibraphone" => Box::new(vibraphone()),
+        "cowbell" => Box::new(cowbell()),
+        "drum kit" => Box::new(drum_kit()),
         _ => return None,
     })
 }
