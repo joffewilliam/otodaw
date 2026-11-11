@@ -2,7 +2,7 @@
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toolHtml } from "../src/chat_model.ts";
+import { gotPast, toolHtml } from "../src/chat_model.ts";
 
 test("a finished batch is one grey line", () => {
   assert.equal(toolHtml({ line: "9 commands", status: "completed" }, 3), `<div class="m tool " data-i="3"><div class="line">9 commands</div></div>`);
@@ -31,6 +31,23 @@ test("a detail on a call that did not fail is not shown, and text is escaped", (
   assert.ok(!toolHtml({ line: "x", status: "completed", detail: "a\nb" }, 0).includes("why"));
   const h = toolHtml({ line: "<b>", status: "failed", detail: "fx a add eq <x>\n'<y>' & z" }, 0);
   assert.ok(h.includes("&lt;b&gt;") && h.includes("&lt;x&gt;") && h.includes("'&lt;y&gt;' &amp; z") && !h.includes("<x>"));
+});
+
+test("a failed call the agent got past is one grey line with no error", () => {
+  const h = toolHtml({ line: "20 commands", status: "failed", detail: "track add gtr_l pan=-70\npan: -70 is outside -1 .. 1" }, 2, true);
+  assert.equal(h, `<div class="m tool " data-i="2"><div class="line">20 commands</div></div>`);
+});
+
+test("the agent got past a failed call when a later call in the turn finished, or the turn is still going", () => {
+  const user = { role: "user" }, ok = { role: "tool", status: "completed" }, bad = { role: "tool", status: "failed" };
+  const text = { role: "agent" }, going = { role: "tool", status: "pending" };
+  assert.equal(gotPast([user, bad, text, ok], 1, false), true);
+  assert.equal(gotPast([user, bad, bad, ok], 1, false), true);
+  assert.equal(gotPast([user, bad, text], 1, false), false, "the turn ended on it");
+  assert.equal(gotPast([user, bad, { role: "stopped" }], 1, false), false, "stopped");
+  assert.equal(gotPast([user, bad, going], 1, true), true, "still going");
+  assert.equal(gotPast([user, bad, text, user, ok], 1, true), false, "a later turn's call does not count");
+  assert.equal(gotPast([user, bad, bad], 1, false), false);
 });
 
 // ------------------------------------------------------------------ the model and effort menus

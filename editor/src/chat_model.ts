@@ -11,11 +11,13 @@ export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 /**
  * A tool call: its line, and when it failed what failed. `detail` is the failed command, a new
  * line, then its error (acp.rs `failure_detail`); a detail with no second line is just the error.
+ * A failed call the agent got past (`past`) shows as a finished one.
  */
-export function toolHtml(it: { line: string; status: string; detail?: string }, i: number): string {
-  const cls = it.status === "failed" ? "bad" : it.status === "completed" ? "" : "run";
+export function toolHtml(it: { line: string; status: string; detail?: string }, i: number, past = false): string {
+  const failed = it.status === "failed" && !past;
+  const cls = failed ? "bad" : it.status === "completed" || it.status === "failed" ? "" : "run";
   let why = "";
-  if (it.status === "failed" && it.detail) {
+  if (failed && it.detail) {
     const [first, ...rest] = it.detail.split("\n");
     const error = rest.join(" ").trim();
     why = error
@@ -23,6 +25,18 @@ export function toolHtml(it: { line: string; status: string; detail?: string }, 
       : `<div class="why"><div>${esc(first)}</div></div>`;
   }
   return `<div class="m tool ${cls}${why ? " fail" : ""}" data-i="${i}"><div class="line">${esc(it.line)}</div>${why}</div>`;
+}
+
+/**
+ * Whether the agent got past the failed call at `i`: a later call in the same turn finished, or
+ * the turn is still going (`working`). A turn runs to the next user message.
+ */
+export function gotPast(items: { role: string; status?: string }[], i: number, working: boolean): boolean {
+  for (let k = i + 1; k < items.length; k++) {
+    if (items[k].role === "user") return false;
+    if (items[k].role === "tool" && items[k].status === "completed") return true;
+  }
+  return working;
 }
 
 // ------------------------------------------------------------------ samples attached to a message
