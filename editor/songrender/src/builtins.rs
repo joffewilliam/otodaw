@@ -148,3 +148,20 @@ pub fn sound(id: &str, kept: Kept) -> Option<Result<Option<music_model::seams::S
 pub fn forget_sound(id: &str) -> Option<usize> {
     Some(crate::instfile::forget_sound(builtin::file_id(id)?) as usize)
 }
+
+/// What synth preset `name` measures as: test notes played on it in this process, the note that
+/// is described on the key the preset is made for. The kept results are in the model
+/// (`music_model::synth_sounds`), so a search does not play them again.
+pub fn synth_preset_sound(name: &str) -> Result<music_model::seams::SoundFacts, String> {
+    let info = instruments::synth::presets::info(name).ok_or_else(|| format!("no synth preset '{name}'"))?;
+    let s = Synth::preset(name).ok_or_else(|| format!("no synth preset '{name}'"))?;
+    // Not under key 48: the test's noise measure starts at 30 Hz and reads a part right at that
+    // edge (a bass preset's low octave on key 36) as noise.
+    let held = info.key.max(48);
+    // the drum presets are hits: they don't sustain, however the test reads a very short one
+    let mut f = crate::instfile::measure_device(s, (24..=96).collect(), Some(held), info.group == "Drums")?;
+    // The cents are not the sound test's: it reads a short note whose filter closes through it
+    // as flat. `instruments/tests/synth_presets.rs` checks every preset is within 5 cents.
+    f.off_cents = 0.0;
+    Ok(f)
+}

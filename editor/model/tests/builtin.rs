@@ -182,7 +182,32 @@ fn synth_with_a_preset() {
     e.fails("track set bus instrument=synth", "'bus' is a group track");
     e.fails("track set beat preset=Pad", "goes with instrument=synth");
     e.fails("track set lead instrument=synth format=vst3", "format= goes with instrument=plugin");
-    e.fails("track set lead instrument=organ", "no instrument 'organ'; instruments <words> lists the ones that fit (other kinds: instrument=synth, drums, sampler, plugin:");
+    e.fails("track set lead instrument=zither", "no instrument 'zither'; instruments <words> lists the ones that fit (other kinds: instrument=synth, drums, sampler, plugin:");
+    e.fails("track set lead instrument=organ", "no instrument 'organ'; close: \"Synth organ\" (other kinds:");
+
+    // a preset by its name alone: the synth with that preset, and what the command sets after it
+    let mut n = T::new("synth_by_name");
+    let out = n.run("track set lead instrument=\"Warm pad\"");
+    assert_eq!(out[1], "lead instrument: Synth (built-in, preset Warm pad)", "{out:?}");
+    let p = n.inst("lead");
+    assert_eq!((p.id.as_str(), p.format.as_str(), p.preset.as_str(), p.name.as_str(), p.params.len()), ("builtin:synth", "builtin", "Warm pad", "Synth", 0));
+    round_trips(&n.text());
+    // any case, a start only one name has; the same plugin table stays and its set values go
+    let key = p.key;
+    n.run("fx lead set instrument \"Filter 1 cutoff\"=900");
+    n.run("track set lead instrument=\"acid b\"");
+    let p = n.inst("lead");
+    assert_eq!((p.key.as_str(), p.preset.as_str(), p.params.len()), (key.as_str(), "Acid bass", 0));
+    n.run("track set lead instrument=\"SYNTH KICK\"");
+    assert_eq!((n.inst("lead").preset.as_str(), n.inst("lead").params.len()), ("Synth kick", 0));
+    // every preset loads by its name, and the long form still does
+    for name in music_model::builtin::presets("synth") {
+        n.run(&format!("track set lead instrument=\"{name}\""));
+        assert_eq!(n.inst("lead").preset, name);
+        n.run(&format!("track set lead instrument=synth preset=\"{name}\""));
+        assert_eq!(n.inst("lead").preset, name);
+    }
+    n.fails("track set lead instrument=\"synth ba\"", "is the start of 2 instruments: \"Synth bass 1\", \"Synth bass 2\"");
 
     // instrument=none: the note clips need their samples back first; the lanes go with it
     e.fails("track set lead instrument=none", "have no sample");

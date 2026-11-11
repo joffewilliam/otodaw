@@ -1,5 +1,5 @@
 //! `instruments <the sound the part needs> [page=N]`: what on this computer can play a part. It lists the
-//! instruments that load by name (`named.rs`: the instrument files and the generated instruments),
+//! instruments that load by name (`named.rs`: the instrument files and the synth's presets),
 //! installed plugins and their presets, sampled instruments and the other built-in instruments.
 //! Plugins and their sounds are what the `Plugins` seam reports, so it works with whatever each
 //! user has installed.
@@ -451,6 +451,14 @@ impl Row {
             }
             key_hits.extend(on_keys);
         }
+        // an instrument asked for by its whole name comes first, whatever its words say about a
+        // sound: `warm pad` is the Warm pad before the pads that measure warmer
+        if self.named.is_some() && !self.own.is_empty() {
+            let typed: Vec<&String> = want.terms.iter().filter_map(|t| t.name.as_ref()).collect();
+            if typed.len() == want.terms.len() && typed.len() == self.own.len() && self.own.iter().all(|w| typed.contains(&w)) {
+                self.fit += 6;
+            }
+        }
         key_hits.sort_unstable();
         key_hits.dedup();
         if let Some(n) = &mut self.named {
@@ -499,10 +507,12 @@ fn facts_text_as(f: &SoundFacts, names: bool) -> String {
     if has_new_facts(f) && f.noise >= 0.3 {
         bits.push("noisy".into());
     }
-    bits.push(match names {
-        true => format!("plays {}-{}", crate::roll::midi_name(f.low), crate::roll::midi_name(f.high)),
-        false => format!("plays notes {}-{}", f.low, f.high),
-    });
+    // an instrument that plays every key says nothing about its range
+    match names {
+        true if (f.low, f.high) == (0, 127) => {}
+        true => bits.push(format!("plays {}-{}", crate::roll::midi_name(f.low), crate::roll::midi_name(f.high))),
+        false => bits.push(format!("plays notes {}-{}", f.low, f.high)),
+    }
     match f.pitch.as_str() {
         "follows" => {
             let octaves = f.off_semis / 12;
@@ -730,6 +740,11 @@ fn named_rows(s: &Session) -> Vec<Row> {
             let cmd = n.load_command("<track>");
             let text = if n.kit { format!("{}, keys {}: {cmd}", n.name, n.keys) } else { cmd.clone() };
             let mut more = words(&n.family);
+            // the synth presets filed under keys are plucks, stabs, brass and bells too: the
+            // family does not make each of them a piano or an organ
+            if !n.preset.is_empty() {
+                more.retain(|w| w != "key");
+            }
             more.extend(n.words.iter().flat_map(|w| words(w)));
             if n.kit {
                 more.extend(words("drum kit drums percussion"));
@@ -738,19 +753,23 @@ fn named_rows(s: &Session) -> Vec<Row> {
                 Some(d) if n.kit => d.key_names.iter().map(|(k, name)| (*k, name.clone(), words(name))).collect(),
                 _ => vec![],
             };
-            let mut r = Row::new(text, Some((n.plugin_id.clone(), None)), words(&n.name), more, n.family.clone());
-            r.facts = n.file.as_ref().and_then(|d| d.sound.clone());
+            let preset = (!n.preset.is_empty()).then(|| n.preset.clone());
+            let mut r = Row::new(text, Some((n.plugin_id.clone(), preset)), words(&n.name), more, n.family.clone());
+            // a file says what it sounds like; a synth preset's sound is in `synth_sounds`
+            r.facts = match &n.file {
+                Some(d) => d.sound.clone(),
+                None => crate::synth_sounds::of(&n.preset),
+            };
             r.named = Some(NamedRow { cmd, keys, key_hits: vec![] });
             r
         })
         .collect()
 }
 
+/// The devices to build a sound on. The synth's presets are not here: each is an instrument
+/// that loads by name (`named_rows`).
 fn built_in_rows() -> Vec<Row> {
-    let mut rows: Vec<Row> = crate::builtin::presets("synth")
-        .into_iter()
-        .map(|p| Row::new(format!("track set <track> instrument=synth preset=\"{p}\""), None, words(p), vec!["synth".into()], "synth".into()))
-        .collect();
+    let mut rows = vec![Row::new("track set <track> instrument=synth".into(), None, words("synth synthesizer"), vec![], "synth".into())];
     rows.push(Row::new("track set <track> instrument=drums".into(), None, words("drum kit percussion"), vec![], "drums".into()));
     rows.push(Row::new("track set <track> instrument=sampler sample=<sample>".into(), None, words("sampler sample one shot"), vec![], "sampler".into()));
     rows

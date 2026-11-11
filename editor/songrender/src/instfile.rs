@@ -14,7 +14,6 @@
 //! `sound` measures what an instrument sounds like, for the `instruments` search, and keeps the
 //! result in `sounds_file()`.
 
-use engine::Device;
 use instruments::sampler::p;
 use instruments::{Later, SampleBuf, Sampler, Zone};
 use music_model::instfile::{Def, Kind};
@@ -403,15 +402,16 @@ pub fn kept_sound(def: &Def) -> Option<SoundFacts> {
     facts_from(v)
 }
 
-/// Plays the sound test's notes on an instrument file.
-struct Notes {
-    s: Sampler,
+/// Plays the sound test's notes on a device of this process (an instrument file's sampler, the
+/// synth).
+struct Notes<D: engine::Device> {
+    s: D,
     ids: HashMap<u8, u32>,
     next: u32,
     frame: i64,
 }
 
-impl crate::sound_test::Player for Notes {
+impl<D: engine::Device> crate::sound_test::Player for Notes<D> {
     fn play(&mut self, on: &[u8], off: &[u8], blocks: usize) -> Result<Vec<f32>, String> {
         use crate::sound_test::{BLOCK, RATE};
         let mut events = vec![];
@@ -442,29 +442,14 @@ impl crate::sound_test::Player for Notes {
     }
 }
 
-/// Measure `def` now: test notes played on it in this process.
-pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
+/// Measure a device of this process: test notes on `keys`, and `held_key` held for what the
+/// sound is like. `one_shots`: its notes play to their end whatever the note's length, so it
+/// does not sustain however long it rings.
+pub fn measure_device<D: engine::Device>(mut s: D, keys: Vec<u8>, held_key: Option<u8>, one_shots: bool) -> Result<SoundFacts, String> {
     use crate::sound_test::{self, Outcome};
-    let (mut s, _zones, _) = device(def, Load::Now(&[]));
     s.prepare(sound_test::RATE, sound_test::BLOCK);
     s.reset();
     let mut player = Notes { s, ids: HashMap::new(), next: 0, frame: 0 };
-    let keys: Vec<u8> = match def.kind {
-        Kind::Kit => {
-            let mut k: Vec<u8> = def.zones.iter().map(|z| z.keys.0).collect();
-            k.sort_unstable();
-            k.dedup();
-            k
-        }
-        Kind::Pitched => (def.range.0..=def.range.1).collect(),
-    };
-    // the note that is described: the middle of a pitched instrument, a kit's lowest key
-    let held_key = match def.kind {
-        Kind::Pitched => keys.get(keys.len() / 2).copied(),
-        Kind::Kit => keys.first().copied(),
-    };
-    // a hit that plays to its end whatever the note's length does not sustain, however short it is
-    let one_shots = def.zones.iter().all(|z| z.one_shot);
     let opt = sound_test::Options { keys, held_key, limit: std::time::Duration::ZERO, pause: std::time::Duration::ZERO };
     Ok(match sound_test::run(&mut player, &opt)? {
         Outcome::Sound(m) => SoundFacts {
@@ -486,6 +471,28 @@ pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
         },
         Outcome::NotLoaded | Outcome::Broken => SoundFacts::default(),
     })
+}
+
+/// Measure `def` now: test notes played on it in this process.
+pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
+    let (s, _zones, _) = device(def, Load::Now(&[]));
+    let keys: Vec<u8> = match def.kind {
+        Kind::Kit => {
+            let mut k: Vec<u8> = def.zones.iter().map(|z| z.keys.0).collect();
+            k.sort_unstable();
+            k.dedup();
+            k
+        }
+        Kind::Pitched => (def.range.0..=def.range.1).collect(),
+    };
+    // the note that is described: the middle of a pitched instrument, a kit's lowest key
+    let held_key = match def.kind {
+        Kind::Pitched => keys.get(keys.len() / 2).copied(),
+        Kind::Kit => keys.first().copied(),
+    };
+    // a hit that plays to its end whatever the note's length does not sustain, however short it is
+    let one_shots = def.zones.iter().all(|z| z.one_shot);
+    measure_device(s, keys, held_key, one_shots)
 }
 
 /// Drop the kept measurement of instrument `id`. Whether there was one.

@@ -4,6 +4,8 @@
 //!
 //! To add a generated instrument, give it an entry in `generated()`: the id its song table has, a
 //! name, a family, search words. Nothing else here, in the commands or in the picker changes.
+//! The synth's factory presets are the generated instruments there are: each loads the synth
+//! (`builtin:synth`) with that preset.
 
 use crate::instfile::{self, Def, Kind};
 use crate::settings::Settings;
@@ -28,11 +30,14 @@ pub struct Named {
     pub keys: String,
     /// The instrument file, for one that is a file.
     pub file: Option<Arc<Def>>,
+    /// The preset of `plugin_id` it is, for one that is a preset of a device (a synth preset).
+    /// Empty for every other.
+    pub preset: String,
 }
 
 impl Named {
     pub fn of_file(d: &Arc<Def>) -> Named {
-        Named { plugin_id: d.plugin_id(), name: d.name.clone(), family: d.family.clone(), words: d.words.clone(), programs: d.programs.clone(), kit: d.kind == Kind::Kit, keys: d.keys_text(), file: Some(d.clone()) }
+        Named { plugin_id: d.plugin_id(), name: d.name.clone(), family: d.family.clone(), words: d.words.clone(), programs: d.programs.clone(), kit: d.kind == Kind::Kit, keys: d.keys_text(), file: Some(d.clone()), preset: String::new() }
     }
 
     /// The command that loads it on `track`.
@@ -41,12 +46,31 @@ impl Named {
     }
 }
 
+/// The family of the synth presets of a preset group: `synth bass` for `Bass`.
+pub fn synth_family(group: &str) -> String {
+    format!("synth {}", group.to_lowercase())
+}
+
 /// The generated instruments (devices that make their sound, no audio files), each with the id
-/// its song table has. None yet: they are added here, one `Named` each with `file: None`.
-/// `builtin::kind_of`, `builtin::make` and `songrender::builtins::device_for` must know the id
-/// too, as for every built-in device.
+/// its song table has: one `Named` each with `file: None`. They are the synth's factory presets,
+/// in the families `synth bass`, `synth lead`, `synth pad`, `synth keys`, `synth effects` and
+/// `synth drums`. `builtin::kind_of`, `builtin::make` and `songrender::builtins::device_for` must
+/// know the id too, as for every built-in device.
 pub fn generated() -> Vec<Named> {
-    vec![]
+    instruments::synth::presets::LIST
+        .iter()
+        .map(|i| Named {
+            plugin_id: crate::builtin::KINDS[0].1.to_string(),
+            name: i.name.to_string(),
+            family: synth_family(i.group),
+            words: i.words.split_whitespace().map(String::from).collect(),
+            programs: i.programs.to_vec(),
+            kit: false,
+            keys: "C-1-G9".to_string(),
+            file: None,
+            preset: i.name.to_string(),
+        })
+        .collect()
 }
 
 fn plain(text: &str) -> String {
@@ -80,7 +104,7 @@ impl List {
     pub fn new(files: &[Arc<Def>], generated: Vec<Named>) -> List {
         let mut items: Vec<Named> = files.iter().map(Named::of_file).collect();
         for g in generated {
-            if !items.iter().any(|o| o.plugin_id == g.plugin_id || plain(&o.name) == plain(&g.name)) {
+            if !items.iter().any(|o| (o.plugin_id == g.plugin_id && o.preset == g.preset) || plain(&o.name) == plain(&g.name)) {
                 items.push(g);
             }
         }
@@ -88,9 +112,14 @@ impl List {
         List { items }
     }
 
-    /// The instrument a song's plugin id names.
+    /// The instrument a song's plugin id names (not a preset of a device: `of_preset`).
     pub fn of_plugin(&self, plugin_id: &str) -> Option<&Named> {
-        self.items.iter().find(|n| n.plugin_id == plugin_id)
+        self.items.iter().find(|n| n.plugin_id == plugin_id && n.preset.is_empty())
+    }
+
+    /// The instrument that is preset `preset` of the device with this plugin id.
+    pub fn of_preset(&self, plugin_id: &str, preset: &str) -> Option<&Named> {
+        self.items.iter().find(|n| n.plugin_id == plugin_id && !preset.is_empty() && n.preset == preset)
     }
 
     /// The instrument with this name, any case (or the id of an instrument file).
@@ -108,7 +137,7 @@ impl List {
             if name.contains(&t) || distance(&name, &t) <= 2 {
                 return true;
             }
-            let hit = name.split(' ').chain([d.family.as_str()]).any(|n| ws.iter().any(|w| n.starts_with(w) || w.starts_with(n) && n.len() >= 3 || (w.len() >= 4 && distance(n, w) <= 2)));
+            let hit = name.split(' ').chain([d.family.as_str()]).any(|n| ws.iter().any(|w| n.starts_with(w) || w.starts_with(n) && n.len() >= 3 || (w.len() >= 4 && n.len() >= 4 && distance(n, w) <= 2)));
             hit
         };
         self.items.iter().filter(|d| near(d)).map(|d| format!("\"{}\"", d.name)).take(8).collect()
@@ -239,7 +268,7 @@ mod tests {
     #[test]
     fn a_generated_instrument_joins_the_list_and_is_found_the_same_way() {
         let mut l = list(&["Grand piano", "Trombone"]);
-        let g = Named { plugin_id: "builtin:gen:marimba".into(), name: "Marimba".into(), family: "mallets".into(), words: vec!["wood".into()], programs: vec![12], kit: false, keys: "C2-C7".into(), file: None };
+        let g = Named { plugin_id: "builtin:gen:marimba".into(), name: "Marimba".into(), family: "mallets".into(), words: vec!["wood".into()], programs: vec![12], kit: false, keys: "C2-C7".into(), file: None, preset: String::new() };
         // a second one with a name that is taken is left out
         let clash = Named { plugin_id: "builtin:gen:trombone".into(), name: "trombone".into(), ..g.clone() };
         l = List::new(&l.items.iter().filter_map(|n| n.file.clone()).collect::<Vec<_>>(), vec![g, clash]);
@@ -248,5 +277,28 @@ mod tests {
         assert_eq!(l.find("Trombone").unwrap().plugin_id, "builtin:inst:trombone");
         assert_eq!(l.find("marimba").unwrap().load_command("keys"), "track set keys instrument=\"Marimba\"");
         assert_eq!(l.by_family().iter().map(|f| (f.0.as_str(), f.1.len())).collect::<Vec<_>>(), [("mallets", 1), ("piano", 1), ("trombone", 1)]);
+    }
+
+    #[test]
+    fn every_synth_preset_is_an_instrument_with_a_name() {
+        let l = List::new(&[], generated());
+        let presets = instruments::synth::presets::LIST;
+        assert_eq!(l.items.len(), presets.len(), "no two presets share a name");
+        for i in presets.iter() {
+            let n = l.find(i.name).unwrap_or_else(|e| panic!("{}: {e}", i.name));
+            assert_eq!((n.plugin_id.as_str(), n.preset.as_str(), n.name.as_str()), ("builtin:synth", i.name, i.name));
+            assert_eq!(n.family, format!("synth {}", i.group.to_lowercase()));
+            assert_eq!(l.of_preset("builtin:synth", i.name).unwrap().name, i.name);
+        }
+        assert!(l.of_plugin("builtin:synth").is_none() && l.of_preset("builtin:synth", "").is_none());
+        assert_eq!(l.find("warm PAD").unwrap().preset, "Warm pad");
+        assert_eq!(l.find("Synth strings 1").unwrap().programs, [50]);
+        let families: Vec<String> = l.by_family().into_iter().map(|f| f.0).collect();
+        assert_eq!(families, ["synth bass", "synth drums", "synth effects", "synth keys", "synth lead", "synth pad"]);
+        // an instrument file with a preset's name comes first; the preset still loads as a preset
+        let l = super::tests::list(&["Warm pad"]);
+        let l = List::new(&l.items.iter().filter_map(|n| n.file.clone()).collect::<Vec<_>>(), generated());
+        assert_eq!(l.find("Warm pad").unwrap().plugin_id, "builtin:inst:warm_pad");
+        assert_eq!(l.items.len(), presets.len());
     }
 }
