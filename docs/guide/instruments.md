@@ -44,6 +44,14 @@ loads it. Replace `<track>` with the track's name:
 - An **Instruments** row says how it sounds and what it plays (`warm, sustains, attack 72 ms,
   plays A#1-F4`); a drum kit's row names its keys (`keys C2 Kick, D2 Snare`). Write notes on
   those keys: a note outside them is silent, and the render says which.
+- A name that ends in `(generated)` is an instrument the app makes instead of playing
+  recordings: `Marimba (generated)`, `Xylophone (generated)`, `Vibraphone (generated)`,
+  `Cowbell (generated)`, `Drawbar organ (generated)`. Its row ends with the sound controls it
+  has (`set mallet hardness, strike position, resonators`). Use the recorded instrument when its
+  sound fits. Use the generated one when the song needs a version that differs from the
+  recording: a harder or softer mallet, a longer or shorter ring, a vibraphone motor, other
+  drawbars. Set the controls with `fx <t> set instrument "<control>"=<value>` and automate them
+  with `automate ... fx=instrument`; a wrong control name lists the ones it has.
 - For one drum or percussion sound, search for it by name (`instruments cowbell`). The row says
   which key of which kit plays it: `track set <track> instrument="Drum kit"   (Cowbell is key
   G#3)`.
@@ -80,7 +88,7 @@ name are built in too.
 | Command | Does |
 |---|---|
 | `instruments <the sound the part needs> [page=]` | Finds what can play a part; see "Choosing an instrument" in this topic. |
-| `track set <t> instrument="<name>"` | An instrument by name. Its values: Volume, Attack, Release, Cutoff, Tune, Velocity sensitivity. |
+| `track set <t> instrument="<name>"` | An instrument by name. Its values: Volume, Attack, Release, Cutoff, Tune, Velocity sensitivity; a `(generated)` one has its own sound controls instead. |
 | `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
 | `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
 | `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |

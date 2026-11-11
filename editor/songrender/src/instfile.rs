@@ -395,17 +395,40 @@ pub fn kept_sound(def: &Def) -> Option<SoundFacts> {
     if def.sound.is_some() {
         return def.sound.clone();
     }
+    kept_under(&def.id, &sound_key(def))
+}
+
+/// The kept measurement under `id`, if it was made by this version of the test with `key`.
+pub(crate) fn kept_under(id: &str, key: &str) -> Option<SoundFacts> {
     let all = read_sounds();
-    let v = all.get(&def.id)?;
-    if v["test"].as_u64() != Some(TEST) || v["key"].as_str() != Some(sound_key(def).as_str()) {
+    let v = all.get(id)?;
+    if v["test"].as_u64() != Some(TEST) || v["key"].as_str() != Some(key) {
         return None;
     }
     facts_from(v)
 }
 
-/// Plays the sound test's notes on an instrument file.
+/// Keep measurement `f` under `id` with `key`.
+pub(crate) fn keep_under(id: &str, key: &str, f: &SoundFacts) {
+    let _one_writer = SOUNDS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = read_sounds();
+    let mut v = facts_json(f);
+    v["test"] = TEST.into();
+    v["key"] = key.into();
+    all.insert(id.to_string(), v);
+    let file = sounds_file();
+    if let Some(d) = file.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::Value::Object(all)).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
+
+/// Plays the sound test's notes on a device.
 struct Notes {
-    s: Sampler,
+    s: Box<dyn Device>,
     ids: HashMap<u8, u32>,
     next: u32,
     frame: i64,
@@ -444,11 +467,7 @@ impl crate::sound_test::Player for Notes {
 
 /// Measure `def` now: test notes played on it in this process.
 pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
-    use crate::sound_test::{self, Outcome};
-    let (mut s, _zones, _) = device(def, Load::Now(&[]));
-    s.prepare(sound_test::RATE, sound_test::BLOCK);
-    s.reset();
-    let mut player = Notes { s, ids: HashMap::new(), next: 0, frame: 0 };
+    let (s, _zones, _) = device(def, Load::Now(&[]));
     let keys: Vec<u8> = match def.kind {
         Kind::Kit => {
             let mut k: Vec<u8> = def.zones.iter().map(|z| z.keys.0).collect();
@@ -465,6 +484,16 @@ pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
     };
     // a hit that plays to its end whatever the note's length does not sustain, however short it is
     let one_shots = def.zones.iter().all(|z| z.one_shot);
+    measure_device(Box::new(s), keys, held_key, one_shots)
+}
+
+/// Measure a built-in device now: test notes on `keys`, and `held_key` described. `one_shots`:
+/// its notes play to their end whatever their length, so it doesn't sustain.
+pub(crate) fn measure_device(mut s: Box<dyn Device>, keys: Vec<u8>, held_key: Option<u8>, one_shots: bool) -> Result<SoundFacts, String> {
+    use crate::sound_test::{self, Outcome};
+    s.prepare(sound_test::RATE, sound_test::BLOCK);
+    s.reset();
+    let mut player = Notes { s, ids: HashMap::new(), next: 0, frame: 0 };
     let opt = sound_test::Options { keys, held_key, limit: std::time::Duration::ZERO, pause: std::time::Duration::ZERO };
     Ok(match sound_test::run(&mut player, &opt)? {
         Outcome::Sound(m) => SoundFacts {
@@ -510,19 +539,6 @@ pub fn sound(def: &Arc<Def>) -> Result<SoundFacts, String> {
 /// Measure `def` now, whatever is kept, and keep the new result.
 pub fn sound_again(def: &Arc<Def>) -> Result<SoundFacts, String> {
     let f = measure(def)?;
-    let _one_writer = SOUNDS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = read_sounds();
-    let mut v = facts_json(&f);
-    v["test"] = TEST.into();
-    v["key"] = sound_key(def).into();
-    all.insert(def.id.clone(), v);
-    let file = sounds_file();
-    if let Some(d) = file.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let tmp = file.with_extension("tmp");
-    if std::fs::write(&tmp, serde_json::to_string_pretty(&serde_json::Value::Object(all)).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, &file);
-    }
+    keep_under(&def.id, &sound_key(def), &f);
     Ok(f)
 }

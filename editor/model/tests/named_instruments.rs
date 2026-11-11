@@ -262,10 +262,11 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     let mut e = T::new("search");
     let out = e.run("instruments piano");
     let at = |head: &str| out.iter().position(|l| l.starts_with(head)).unwrap_or_else(|| panic!("no '{head}' in {out:?}"));
-    // the pianos, then the organ: `instruments` lists a related kind after the kind asked for
-    assert_eq!(out[at("Instruments")], "Instruments, 3 that fit:", "{out:?}");
+    // the pianos, then the organs (the generated drawbar organ is the fourth; generated_instruments.rs
+    // checks its row): `instruments` lists a related kind after the kind asked for
+    assert_eq!(out[at("Instruments")], "Instruments, 4 that fit:", "{out:?}");
     assert!(at("Instruments") < at("Plugins") && at("Plugins") < at("Built-in"));
-    let rows: Vec<&String> = out[at("Instruments") + 1..at("Plugins")].iter().collect();
+    let rows: Vec<&String> = out[at("Instruments") + 1..at("Plugins")].iter().filter(|l| !l.contains("(generated)")).collect();
     assert_eq!(rows, ["  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand organ\""], "{out:?}");
     // the row's command loads it
     e.run(&rows[0].trim().replace("<track>", "keys"));
@@ -275,7 +276,7 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
         let out = e.run(&format!("instruments {words}"));
         let a = out.iter().position(|l| l.starts_with("Instruments")).unwrap();
         let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
-        out[a + 1..b].to_vec()
+        out[a + 1..b].iter().filter(|l| !l.contains("(generated)")).cloned().collect()
     };
     assert_eq!(named(&mut e, "brass"), ["  track set <track> instrument=\"Brass section\"", "  track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)"]);
     assert_eq!(named(&mut e, "concert"), ["  track set <track> instrument=\"Grand piano\""]);
@@ -291,12 +292,13 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     assert!(!out.iter().any(|l| l.contains("No zones")), "{out:?}");
 }
 
-/// The rows of the Instruments section of `instruments <words>`.
+/// The rows of the Instruments section of `instruments <words>`, without the generated instruments
+/// (their rows are checked in generated_instruments.rs).
 fn named_rows(e: &mut T, words: &str) -> Vec<String> {
     let out = e.run(&format!("instruments {words}"));
     let a = out.iter().position(|l| l.starts_with("Instruments")).unwrap_or_else(|| panic!("no Instruments in {out:?}"));
     let b = out.iter().position(|l| l.starts_with("Plugins")).unwrap();
-    out[a + 1..b].iter().map(|l| l.trim().to_string()).collect()
+    out[a + 1..b].iter().filter(|l| !l.contains("(generated)")).map(|l| l.trim().to_string()).collect()
 }
 
 #[test]

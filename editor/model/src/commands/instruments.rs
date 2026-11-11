@@ -389,6 +389,8 @@ struct NamedRow {
     keys: Vec<(u8, String, Vec<String>)>,
     /// The keys (indexes into `keys`) whose names the search asked for.
     key_hits: Vec<usize>,
+    /// A generated instrument: the controls that shape it (`builtin::Generated::set`).
+    set: String,
 }
 
 /// These words have a word for a kind of instrument that `asked` (the kind words of the search)
@@ -721,7 +723,8 @@ fn sampled_row(d: &SampledDesc) -> Row {
 
 /// A row for every instrument that loads by name. Its family and search words count as part of
 /// its name, and a kit is found by the names of its keys too. What it sounds like is in its file
-/// (`[sound]`); one without it is tested through the `Plugins` seam under its plugin id.
+/// (`[sound]`); one without it, and every generated instrument, is tested through the `Plugins`
+/// seam under its plugin id.
 fn named_rows(s: &Session) -> Vec<Row> {
     crate::named::list_in(&s.env.settings)
         .items
@@ -740,7 +743,8 @@ fn named_rows(s: &Session) -> Vec<Row> {
             };
             let mut r = Row::new(text, Some((n.plugin_id.clone(), None)), words(&n.name), more, n.family.clone());
             r.facts = n.file.as_ref().and_then(|d| d.sound.clone());
-            r.named = Some(NamedRow { cmd, keys, key_hits: vec![] });
+            let set = crate::builtin::generated(&n.plugin_id).map(|g| g.set.to_string()).unwrap_or_default();
+            r.named = Some(NamedRow { cmd, keys, key_hits: vec![], set });
             r
         })
         .collect()
@@ -764,6 +768,9 @@ fn line(r: &Row) -> String {
             let keys: Vec<String> = n.key_hits.iter().map(|i| format!("{} is key {}", n.keys[*i].1, crate::instfile::key_name(n.keys[*i].0))).collect();
             format!("  {}   ({})", n.cmd, keys.join(", "))
         }
+        // a generated instrument's row ends with what can be changed about it
+        (Some(n), Some(f)) if !n.set.is_empty() => format!("  {} ({}; set {})", r.text, facts_text_as(f, true), n.set),
+        (Some(n), None) if !n.set.is_empty() => format!("  {} (set {})", r.text, n.set),
         (Some(_), Some(f)) => format!("  {} ({})", r.text, facts_text_as(f, true)),
         (None, Some(f)) => format!("  {} ({})", r.text, facts_text(f)),
         (_, None) => format!("  {}", r.text),

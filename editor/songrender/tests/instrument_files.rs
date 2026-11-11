@@ -392,7 +392,8 @@ fn the_search_row_says_what_the_instrument_sounds_like() {
     let mut s = Session::new(&path, Some("claude"), std::rc::Rc::new(env), std::rc::Rc::new(std::cell::RefCell::new(Backends::none()))).unwrap();
     s.plugins = std::rc::Rc::new(std::cell::RefCell::new(Box::new(NoPlugins)));
     let out = s.run(&tokenize("instruments sine keys").unwrap()).unwrap();
-    assert_eq!(out[0], "Instruments, 1 that fits:", "{out:?}");
+    // the generated drawbar organ is found by `keys` too (generated_instruments.rs checks its row)
+    assert_eq!(out[0], "Instruments, 2 that fit:", "{out:?}");
     assert_eq!(out[1], "  track set <track> instrument=\"Test keys\" (dark, sustains, attack 1 ms, plays C3-C5)", "{out:?}");
     // the definition that says its sound: the row has that, not what a test note would measure
     let told = s.run(&tokenize("instruments told").unwrap()).unwrap();

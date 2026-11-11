@@ -1,7 +1,8 @@
 //! The built-in instruments of a song's tracks (`[plugins.<key>]` with `format = "builtin"`;
 //! docs/instruments.md, "In songs") as engine devices: the synth with its preset, the drum
 //! sampler with its pads, the sampler with its sample and slices, an instrument file with its
-//! zones (`instfile.rs`). The same device plays live and offline.
+//! zones (`instfile.rs`), a generated instrument (`builtin::GENERATED`). The same device plays
+//! live and offline.
 
 use crate::samples::SampleSource;
 use engine::Device;
@@ -82,6 +83,7 @@ pub fn device_for(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, s
             zones = Some(z);
             Box::new(s)
         }
+        k if builtin::generated_kind(k).is_some() => instruments::generated::percussion_keys::make(k).ok_or_else(|| format!("no generated instrument '{k}'"))?,
         _ => {
             let mut s = Sampler::new();
             if let Some(n) = p.samples.first().filter(|n| !n.is_empty()) {
@@ -132,6 +134,9 @@ pub enum Kept {
 /// this process; the result is kept). None when `id` is not an instrument that loads by name:
 /// the caller asks the plugin host. Some(Ok(None)): nothing is kept (`Kept::Only`).
 pub fn sound(id: &str, kept: Kept) -> Option<Result<Option<music_model::seams::SoundFacts>, String>> {
+    if let Some(g) = builtin::generated(id) {
+        return Some(generated_sound(g, kept));
+    }
     builtin::file_id(id)?;
     let lib = music_model::instfile::library();
     let Some(def) = lib.of_plugin(id) else {
@@ -144,7 +149,65 @@ pub fn sound(id: &str, kept: Kept) -> Option<Result<Option<music_model::seams::S
     })
 }
 
+/// The id a generated instrument's measurement is kept under (`gen:marimba`).
+fn generated_sound_id(g: &builtin::Generated) -> &str {
+    g.id.trim_start_matches("builtin:")
+}
+
+/// A generated instrument with its default values, and the key its measurement is kept with: a
+/// short note played on it now, so the kept measurement is redone when the code that makes its
+/// sound changes.
+fn generated_sound_key(g: &builtin::Generated) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    const FRAMES: usize = 256;
+    let mut d = instruments::generated::percussion_keys::make(g.word).ok_or_else(|| format!("no generated instrument '{}'", g.word))?;
+    d.prepare(crate::sound_test::RATE, FRAMES);
+    d.reset();
+    let (z, mut l, mut r) = (vec![0f32; FRAMES], vec![0f32; FRAMES], vec![0f32; FRAMES]);
+    let on = [engine::Event::NoteOn { offset: 0, key: ((g.range.0 as u16 + g.range.1 as u16) / 2) as u8, velocity: 0.8, channel: 0, id: 1 }];
+    let mut h = Sha256::new();
+    h.update(g.id.as_bytes());
+    h.update([g.range.0, g.range.1]);
+    // a twentieth of a second
+    for b in 0..10 {
+        let t = engine::Transport { playing: true, frame: (b * FRAMES) as i64, sample_rate: crate::sound_test::RATE, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
+        d.process(engine::ProcessCtx { frames: FRAMES, input: [&z, &z], output: [&mut l, &mut r], sidechain: None, events: if b == 0 { &on } else { &[] }, automation: &[], transport: &t });
+        for v in l.iter().chain(&r) {
+            h.update(v.to_le_bytes());
+        }
+    }
+    Ok(format!("{:x}", h.finalize())[..24].to_string())
+}
+
+/// The measured sound of a generated instrument at its default values: test notes on every key
+/// of its range, the middle one described. Kept with the instrument files' measurements.
+fn generated_sound(g: &builtin::Generated, kept: Kept) -> Result<Option<music_model::seams::SoundFacts>, String> {
+    let (id, key) = (generated_sound_id(g), generated_sound_key(g)?);
+    if kept != Kept::Redo {
+        if let Some(f) = crate::instfile::kept_under(id, &key) {
+            return Ok(Some(f));
+        }
+        if kept == Kept::Only {
+            return Ok(None);
+        }
+    }
+    let d = instruments::generated::percussion_keys::make(g.word).ok_or_else(|| format!("no generated instrument '{}'", g.word))?;
+    let keys: Vec<u8> = (g.range.0..=g.range.1).collect();
+    let held = keys.get(keys.len() / 2).copied();
+    let mut f = crate::instfile::measure_device(d, keys, held, false)?;
+    // the device sounds on every key; the instrument's keys are its range
+    if f.sounds {
+        f.low = f.low.max(g.range.0 as i64);
+        f.high = f.high.min(g.range.1 as i64);
+    }
+    crate::instfile::keep_under(id, &key, &f);
+    Ok(Some(f))
+}
+
 /// Drop the kept measurement of built-in instrument `id`. None when `id` is not one.
 pub fn forget_sound(id: &str) -> Option<usize> {
+    if let Some(g) = builtin::generated(id) {
+        return Some(crate::instfile::forget_sound(generated_sound_id(g)) as usize);
+    }
     Some(crate::instfile::forget_sound(builtin::file_id(id)?) as usize)
 }
