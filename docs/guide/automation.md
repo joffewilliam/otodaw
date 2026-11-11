@@ -25,8 +25,9 @@ move a filter, a level or an effect somewhere. A song where nothing moves sounds
   levels the track should have: a track mixed at `vol=-8` that fades in ends its ramp at -8, not
   at 0.
 - `fx=<n>` picks the effect when two on the track have the setting. `fx=instrument` is the
-  track's instrument: `automate bass "Filter 1 cutoff" 25:300 32.9:3000 fx=instrument`. An
-  instrument's control takes a plain number in the control's own unit (`300`, not `300Hz`).
+  track's instrument: `automate bass "Filter 1 cutoff" 25:300Hz 32.9:3kHz fx=instrument`. An
+  instrument's control takes a number in its own unit, with or without the unit (`300` or
+  `300Hz`; `fx <track> show instrument` lists the units).
 - Positions are bars: `25` is the start of bar 25, `32.9` just before bar 33, `25.5` the middle
   of bar 25.
 - `~` after a point bends the line to the next point, from -1 to 1 (`25:-12~0.5` starts slow and

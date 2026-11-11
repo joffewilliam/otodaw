@@ -482,6 +482,23 @@ fn a_wrong_control_name_lists_the_closest_and_the_command_that_lists_all() {
 }
 
 #[test]
+fn an_instrument_control_takes_its_own_unit() {
+    let mut e = T::new("units");
+    e.run("track set lead instrument=synth");
+    let out = e.run("automate lead \"Filter 1 cutoff\" 1:400Hz 3:1.2kHz 5:2000 fx=instrument");
+    assert!(out[0].ends_with("1:400, 3:1200, 5:2000"), "{out:?}");
+    let out = e.run("automate lead \"Amp attack\" 1:250ms 3:0.5s fx=instrument");
+    assert!(out[0].ends_with("1:250, 3:500"), "{out:?}");
+    let out = e.run("automate lead Gain 1:-6dB 3:-12db fx=instrument");
+    assert!(out[0].ends_with("1:-6, 3:-12"), "{out:?}");
+    e.run("fx lead set instrument \"Filter 2 cutoff\"=800Hz");
+    assert_eq!(e.set_value("lead", "Filter 2 cutoff"), Some(800.0));
+    // a unit the control doesn't have is refused and the line names the control's unit
+    e.fails("automate lead \"Filter 1 cutoff\" 1:400ms fx=instrument", "Synth Filter 1 cutoff '400ms': the control's unit is Hz");
+    e.fails("automate lead \"Filter 1 resonance\" 1:3dB fx=instrument", "Synth Filter 1 resonance '3dB': the control has no unit; give a plain number");
+}
+
+#[test]
 fn every_choice_of_the_synth_is_set_by_its_name() {
     let mut e = T::new("choices");
     e.run("track set lead instrument=synth");

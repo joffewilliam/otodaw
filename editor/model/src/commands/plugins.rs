@@ -95,6 +95,29 @@ pub(super) fn find_param<'a>(ps: &'a [PluginParamDesc], what: &str, plugin: &str
     }
 }
 
+/// A number with a unit after it (`400Hz`, `1.2kHz`, `250ms`, `-6dB`) in the control's own unit.
+/// None when the text is not a number with a unit; an error when the unit is not the control's.
+fn with_unit(p: &PluginParamDesc, t: &str, plugin: &str) -> CR<Option<f64>> {
+    let r = rx!(r"\A([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-zA-Z]+)\z");
+    let Some(c) = r.captures(t) else { return Ok(None) };
+    let Some(v) = py::parse_float(c.get(1).unwrap().as_str()) else { return Ok(None) };
+    let given = c.get(2).unwrap().as_str().to_ascii_lowercase();
+    let unit = p.unit.trim().to_ascii_lowercase();
+    let scale = match (unit.as_str(), given.as_str()) {
+        (u, g) if !u.is_empty() && u == g => Some(1.0),
+        ("hz", "khz") => Some(1000.0),
+        ("khz", "hz") => Some(0.001),
+        ("ms", "s") => Some(1000.0),
+        ("s", "ms") => Some(0.001),
+        _ => None,
+    };
+    match scale {
+        Some(s) => Ok(Some(v * s)),
+        None if unit.is_empty() || unit.contains(", ") => bad(format!("{plugin} {} '{t}': the control has no unit; give a plain number", p.name)),
+        None => bad(format!("{plugin} {} '{t}': the control's unit is {}", p.name, p.unit.trim())),
+    }
+}
+
 /// A plain value for a parameter: a number in its range, `n%` of the range, the name of a choice
 /// (`saw`, `"LFO 1"`) or `on`/`off` for a switch. Stepped parameters take whole steps.
 pub(super) fn param_value(p: &PluginParamDesc, text: &str, plugin: &str) -> CR<f64> {
@@ -104,6 +127,8 @@ pub(super) fn param_value(p: &PluginParamDesc, text: &str, plugin: &str) -> CR<f
     } else if let Some(pc) = t.strip_suffix('%') {
         let f = num(pc, &p.name, &[], None, None)?;
         p.min + f / 100.0 * (p.max - p.min)
+    } else if let Some(v) = with_unit(p, t, plugin)? {
+        v
     } else {
         match (num(t, &p.name, &[], None, None), super::controls::named_hint(p)) {
             (Ok(v), _) => v,
