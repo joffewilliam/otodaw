@@ -2131,6 +2131,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if let Some(lt) = &lt {
         let parse = |v: &str| -> CR<f64> {
             match p {
+                None if param == "pan" => track_pan(v),
                 None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None),
                 Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                     fx::Val::F(f) => Ok(f),
@@ -2173,6 +2174,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let bar = py::parse_float(&m[1]).unwrap_or(0.0);
         let v = &m[2];
         let val = match p {
+            None if param == "pan" => track_pan(v)?,
             None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None)?,
             Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                 fx::Val::F(f) => f,

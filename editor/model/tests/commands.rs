@@ -5129,4 +5129,13 @@ fn track_pan_is_percent_and_takes_the_stored_value_too() {
     e.fails("track set pad pan=150", "pan: 150 is outside -100 .. 100");
     e.fails("track set pad pan=-101%", "pan: -101 is outside -100 .. 100");
     e.fails("track set pad pan=left", "pan: 'left' is not a number");
+    // automation takes the same values
+    let out = e.run("automate pad pan 1:-70 2:0.5 3:100%");
+    assert_eq!(out, ["automated pad pan: 1:-0.7, 2:0.5, 3:1"]);
+    let lane = e.song().automation.iter().find(|a| a.track == "pad" && a.param == "pan").unwrap().clone();
+    assert_eq!(lane.points.iter().map(|p| p.value.v).collect::<Vec<_>>(), [-0.7, 0.5, 1.0]);
+    e.fails("automate pad pan 1:-170", "pan: -170 is outside -100 .. 100");
+    e.run("automate kick pan lfo square 0.5hz depth=50");
+    let lfo = e.song().automation.iter().find(|a| a.track == "kick").unwrap().lfo.clone().unwrap();
+    assert_eq!(lfo.depth.v, 0.5);
 }
