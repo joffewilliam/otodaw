@@ -16,7 +16,11 @@ fn gain_at(dev: &mut dyn Device, f: f64) -> f64 {
 
 /// The bilinear-mapped analog Butterworth curve: wn = tan(pi f / sr) / tan(pi fc / sr).
 fn wn(f: f64, fc: f64) -> f64 {
-    (std::f64::consts::PI * f / SR).tan() / (std::f64::consts::PI * fc / SR).tan()
+    wn_at(f, fc, SR)
+}
+
+fn wn_at(f: f64, fc: f64, sr: f64) -> f64 {
+    (std::f64::consts::PI * f / sr).tan() / (std::f64::consts::PI * fc / sr).tan()
 }
 
 #[test]
@@ -26,7 +30,8 @@ fn filter_modes_follow_butterworth_at_zero_resonance() {
         let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0), ("type", 1.0)]);
         for r in [0.1, 0.25, 0.5, 0.8, 1.0, 1.25, 2.0, 4.0] {
             let fq = fc * r;
-            let w = wn(fq, fc);
+            // the filter runs at twice the rate
+            let w = wn_at(fq, fc, 2.0 * SR);
             let want = if kind == "lp" { -10.0 * (1.0 + w.powi(2 * order)).log10() } else { -10.0 * (1.0 + w.powi(-2 * order)).log10() };
             let got = gain_at(&mut f, fq);
             if want > -70.0 {

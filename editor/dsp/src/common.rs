@@ -6,8 +6,17 @@
 //!   events and automation for that frame and moves the smoothers by one step. The result does not
 //!   depend on how the engine splits frames into blocks.
 //! - `process` never allocates, locks or does I/O. Everything is sized in `prepare`.
-//! - Parameters ramp over `smooth_ms` (linear, or in the log domain for `log` parameters) so a
-//!   knob move never makes a step in the signal. Stepped parameters (modes) switch at once.
+//! - A value that is set (an event) ramps to it over `smooth_ms` (linear, or in the log domain for
+//!   `log` parameters), so a knob move never makes a step in the signal. Values that arrive in a
+//!   stream (a knob being dragged, 20 to 60 values a second) ramp over 1.3 times the gap between
+//!   them, up to 60 ms, so the ramps join into one line and the steps of the stream stay under
+//!   -70 dB below a tone (a fixed 10 ms ramp left them at -34 to -46 dB).
+//! - An automation lane is followed frame for frame while it moves slower than the whole range in
+//!   20 ms. A faster move or a jump is followed with a 1.5 ms time constant instead, so a lane
+//!   step can't click or kick a filter. Both rules work per frame: the result is the same
+//!   whatever the block size.
+//! - Stepped parameters (modes) switch at once; the cores that would click cross-fade.
+//! - A block whose output has a NaN or an infinity is replaced by silence and the core is reset.
 
 use engine::device::{load_params, save_params, Device, DeviceInfo, DeviceKind, Event, ParamInfo, ParamLane, ProcessCtx, Tail};
 
@@ -23,7 +32,8 @@ pub struct PDef {
     pub max: f64,
     pub default: f64,
     pub steps: Option<u32>,
-    /// Ramp time for a change, ms. 0: the value changes at once.
+    /// Ramp time for one change, ms (values in a stream ramp longer, see the module text).
+    /// 0: the value changes at once, and a lane is followed as it is.
     pub smooth_ms: f32,
     /// Ramp in the log domain (frequencies, times).
     pub log: bool,
@@ -31,7 +41,7 @@ pub struct PDef {
 
 impl PDef {
     pub const fn new(name: &'static str, unit: &'static str, min: f64, max: f64, default: f64) -> PDef {
-        PDef { name, unit, min, max, default, steps: None, smooth_ms: 10.0, log: false }
+        PDef { name, unit, min, max, default, steps: None, smooth_ms: 20.0, log: false }
     }
     /// A switch or a choice: whole steps, no smoothing.
     pub const fn stepped(mut self, n: u32) -> PDef {
@@ -83,10 +93,35 @@ pub struct Bank {
     step: Vec<f32>,
     left: Vec<u32>,
     len: Vec<u32>,
+    /// The longest ramp for values in a stream, frames.
+    len_max: Vec<u32>,
+    /// `now` at the last set event of each parameter.
+    last_set: Vec<u64>,
+    /// Frames processed.
+    now: u64,
+    /// The largest move in one frame a lane is followed exactly for (in the ramp domain).
+    lane_thr: Vec<f32>,
+    /// One-pole coefficient for a lane that moves faster.
+    lane_c: f32,
+    /// Parameters whose lane is followed with smoothing.
+    lane_smooth: u64,
+    /// Parameters that take their first lane value as it is (no frame yet since a reset).
+    lane_fresh: u64,
     active: u64,
     dirty: u64,
     sr: f64,
 }
+
+/// A stream of set values ramps over this many times the gap between two of them.
+const STREAM_RAMP: f64 = 1.3;
+/// The longest ramp for a stream, ms (or `smooth_ms` if that is longer).
+const STREAM_MAX_MS: f64 = 60.0;
+/// A lane is followed exactly while it moves slower than the whole range in this time, ms.
+const LANE_EXACT_MS: f64 = 20.0;
+/// The time constant for a lane that moves faster, ms.
+const LANE_TAU_MS: f64 = 1.5;
+/// "Long ago" for `last_set`.
+const NEVER: u64 = u64::MAX / 2;
 
 #[inline]
 fn to_u(def: &PDef, v: f32) -> f32 {
@@ -118,6 +153,13 @@ impl Bank {
             step: vec![0.0; n],
             left: vec![0; n],
             len: vec![1; n],
+            len_max: vec![1; n],
+            last_set: vec![0; n],
+            now: NEVER,
+            lane_thr: vec![0.0; n],
+            lane_c: 1.0,
+            lane_smooth: 0,
+            lane_fresh: 0,
             active: 0,
             dirty: if n >= 64 { u64::MAX } else { (1u64 << n) - 1 },
             sr: 48000.0,
@@ -128,9 +170,17 @@ impl Bank {
 
     pub fn set_sample_rate(&mut self, sr: f64) {
         self.sr = sr;
+        self.lane_smooth = 0;
         for (k, d) in self.defs.iter().enumerate() {
             self.len[k] = ((d.smooth_ms as f64 * 0.001 * sr).round() as u32).max(1);
+            self.len_max[k] = ((STREAM_MAX_MS * 0.001 * sr).round() as u32).max(self.len[k]);
+            let range = to_u(d, d.max as f32) - to_u(d, d.min as f32);
+            self.lane_thr[k] = (range as f64 / (LANE_EXACT_MS * 0.001 * sr)) as f32;
+            if d.smooth_ms > 0.0 && d.steps.is_none() {
+                self.lane_smooth |= 1u64 << k;
+            }
         }
+        self.lane_c = (1.0 - (-1.0 / (LANE_TAU_MS * 0.001 * sr)).exp()) as f32;
         self.snap_all();
     }
 
@@ -141,7 +191,10 @@ impl Bank {
             self.v[k] = self.target[k] as f32;
             self.u[k] = to_u(&d, self.v[k]);
             self.left[k] = 0;
+            self.last_set[k] = 0;
         }
+        self.now = NEVER;
+        self.lane_fresh = u64::MAX;
         self.active = 0;
         self.dirty = if self.defs.len() >= 64 { u64::MAX } else { (1u64 << self.defs.len()) - 1 };
     }
@@ -218,8 +271,13 @@ impl Bank {
             self.dirty |= 1u64 << k;
         } else {
             let tu = to_u(&d, v as f32);
-            self.left[k] = self.len[k];
-            self.step[k] = (tu - self.u[k]) / self.len[k] as f32;
+            // one change: `smooth_ms`. In a stream: 1.3 times the gap to the value before, so this
+            // ramp is still running when the next value arrives and the ramps join into a line
+            let gap = self.now - self.last_set[k];
+            self.last_set[k] = self.now;
+            let len = if gap >= self.len_max[k] as u64 { self.len[k] } else { ((gap as f64 * STREAM_RAMP) as u32).clamp(self.len[k], self.len_max[k]) };
+            self.left[k] = len;
+            self.step[k] = (tu - self.u[k]) / len as f32;
             self.active |= 1u64 << k;
         }
     }
@@ -246,6 +304,7 @@ impl Bank {
             }
             blk.cur += 1;
         }
+        self.now += 1;
         let mut m = blk.lane_mask;
         while m != 0 {
             let k = m.trailing_zeros() as usize;
@@ -255,17 +314,28 @@ impl Bank {
                 if x.is_finite() {
                     let d = self.defs[k];
                     let x = d.clamp(x) as f32;
-                    if x != self.v[k] {
-                        self.v[k] = x;
-                        self.u[k] = to_u(&d, x);
+                    let bit = 1u64 << k;
+                    if x != self.v[k] || self.active & bit != 0 {
+                        let ux = to_u(&d, x);
+                        let du = ux - self.u[k];
+                        if du.abs() <= self.lane_thr[k] || (self.lane_smooth & !self.lane_fresh) & bit == 0 {
+                            self.v[k] = x;
+                            self.u[k] = ux;
+                        } else {
+                            self.u[k] += du * self.lane_c;
+                            self.v[k] = from_u(&d, self.u[k]);
+                        }
                         self.target[k] = x as f64;
                         self.left[k] = 0;
-                        self.active &= !(1u64 << k);
-                        self.dirty |= 1u64 << k;
+                        self.active &= !bit;
+                        self.dirty |= bit;
                     }
+                    self.lane_fresh &= !bit;
                 }
             }
         }
+        // a parameter with no lane yet takes the lane's first value with smoothing later on
+        self.lane_fresh = 0;
         let mut m = self.active;
         while m != 0 {
             let k = m.trailing_zeros() as usize;
@@ -418,6 +488,16 @@ impl<C: Core> Device for Fx<C> {
         // NaN and infinity become 0; a finite value beyond +-10000 (80 dB over full scale) is clamped
         let bad = |x: &[f32]| x[..n].iter().any(|v| !(v.abs() <= 1.0e4));
         let sc_bad = ctx.sidechain.map_or(false, |s| bad(s[0]) || bad(s[1]));
+        let [out_l, out_r] = ctx.output;
+        let ctx = ProcessCtx {
+            frames: n,
+            input: ctx.input,
+            output: [&mut out_l[..], &mut out_r[..]],
+            sidechain: ctx.sidechain,
+            events: ctx.events,
+            automation: ctx.automation,
+            transport: ctx.transport,
+        };
         if n <= self.clean[0].len() && (bad(ctx.input[0]) || bad(ctx.input[1]) || sc_bad) {
             let [a, b, c, d] = &mut self.clean;
             let fix = |dst: &mut Vec<f32>, src: &[f32]| {
@@ -441,9 +521,17 @@ impl<C: Core> Device for Fx<C> {
                 transport: ctx.transport,
             };
             self.core.process(ctx2, &mut self.bank);
-            return;
+        } else {
+            self.core.process(ctx, &mut self.bank);
         }
-        self.core.process(ctx, &mut self.bank);
+        // the last line of defence: a NaN or an infinity never leaves the effect. The block is
+        // silence instead and the core starts from a clear state, so it does not stay stuck
+        let n = n.min(out_l.len()).min(out_r.len());
+        if has_non_finite(&out_l[..n]) || has_non_finite(&out_r[..n]) {
+            out_l[..n].fill(0.0);
+            out_r[..n].fill(0.0);
+            self.core.reset();
+        }
     }
     fn reset(&mut self) {
         self.core.reset();
@@ -472,6 +560,49 @@ impl<C: Core> Device for Fx<C> {
 }
 
 // ---------------------------------------------------------------------------------------- math
+
+/// True when any sample is a NaN or an infinity.
+#[inline]
+pub fn has_non_finite(x: &[f32]) -> bool {
+    // all exponent bits set; an OR over the block, which the compiler turns into vector code
+    let mut any = 0u32;
+    for v in x {
+        any |= ((v.to_bits() & 0x7f80_0000) == 0x7f80_0000) as u32;
+    }
+    any != 0
+}
+
+/// A cross-fade for a switch that would click: `step()` gives the weight of the new side, from
+/// 0 to 1 over the length, then stays at 1.
+#[derive(Clone, Copy, Default)]
+pub struct Fade {
+    left: u32,
+    len: u32,
+}
+
+impl Fade {
+    pub fn start(&mut self, len: u32) {
+        self.len = len.max(1);
+        self.left = self.len;
+    }
+    pub fn stop(&mut self) {
+        self.left = 0;
+    }
+    #[inline(always)]
+    pub fn active(&self) -> bool {
+        self.left > 0
+    }
+    /// The weight of the new side for this frame (a raised cosine), and one frame on.
+    #[inline(always)]
+    pub fn step(&mut self) -> f32 {
+        if self.left == 0 {
+            return 1.0;
+        }
+        self.left -= 1;
+        let t = 1.0 - self.left as f32 / self.len as f32;
+        t * t * (3.0 - 2.0 * t)
+    }
+}
 
 #[inline(always)]
 pub fn db2a(db: f32) -> f32 {
@@ -510,6 +641,54 @@ pub fn one_pole_coef(ms: f32, sr: f64) -> f32 {
 /// Beats to seconds at a tempo.
 pub fn beats_to_s(beats: f64, bpm: f64) -> f64 {
     beats * 60.0 / bpm.clamp(20.0, 999.0)
+}
+
+/// A crossfade between two read positions of a delay line, for a delay that jumps (a look-ahead
+/// that changes): `step` gives the position to read the old side from and the weight of the new
+/// side.
+#[derive(Clone, Copy, Default)]
+pub struct TapFade {
+    pub cur: usize,
+    pub old: usize,
+    fade: Fade,
+}
+
+impl TapFade {
+    /// Start at `d` with no fade.
+    pub fn snap(&mut self, d: usize) {
+        self.cur = d;
+        self.old = d;
+        self.fade.stop();
+    }
+    /// Move to `d` over `len` frames (a change while a fade runs waits for it to end).
+    #[inline(always)]
+    pub fn want(&mut self, d: usize, len: u32) {
+        if d != self.cur && !self.fade.active() {
+            self.old = self.cur;
+            self.cur = d;
+            self.fade.start(len);
+        }
+    }
+    /// The weight of `cur` for this frame (1 when no fade runs), and one frame on.
+    #[inline(always)]
+    pub fn step(&mut self) -> f32 {
+        let t = self.fade.step();
+        if !self.fade.active() {
+            self.old = self.cur;
+        }
+        t
+    }
+    /// Read a delay line through the fade.
+    #[inline(always)]
+    pub fn read(&self, r: &Ring, t: f32) -> f32 {
+        let a = r.tap(self.cur);
+        if t >= 1.0 {
+            a
+        } else {
+            let b = r.tap(self.old);
+            b + (a - b) * t
+        }
+    }
 }
 
 /// A power-of-two ring buffer with fractional reads, for delay lines.
@@ -562,6 +741,33 @@ impl Ring {
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
         let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
         ((c3 * f + c2) * f + c1) * f + y1
+    }
+    /// Six-point Lagrange interpolation (fifth order) between the two middle points; d >= 2
+    /// frames back (less is read as 2). At half a sample between two samples it loses 0.16 dB at
+    /// 10 kHz and 1.4 dB at 15 kHz at 48 kHz (linear: 2.0 and 5.1 dB, Catmull-Rom: 0.5 and 2.5 dB).
+    /// A whole `d` reads the sample itself, exactly.
+    #[inline(always)]
+    pub fn read_lag6(&self, d: f32) -> f32 {
+        let d = d.max(2.0);
+        let i = d as usize;
+        self.read_lag6_at(i, d - i as f32)
+    }
+    /// `read_lag6` at `i + f` frames back (`i` >= 2, 0 <= `f` < 1), for delays too long for an
+    /// f32 to hold the fraction finely.
+    #[inline(always)]
+    pub fn read_lag6_at(&self, i: usize, f: f32) -> f32 {
+        // the points at -2..3 frames from `i`: the factors (f - x) for each
+        let (a, b, c, e, g, h) = (f + 2.0, f + 1.0, f, f - 1.0, f - 2.0, f - 3.0);
+        let ab = a * b;
+        let eg = e * g;
+        let gh = g * h;
+        let w0 = -(b * c * e * gh) * (1.0 / 120.0);
+        let w1 = (a * c * e * gh) * (1.0 / 24.0);
+        let w2 = -(ab * e * gh) * (1.0 / 12.0);
+        let w3 = (ab * c * gh) * (1.0 / 12.0);
+        let w4 = -(ab * c * e * h) * (1.0 / 24.0);
+        let w5 = (ab * c * eg) * (1.0 / 120.0);
+        w0 * self.tap(i - 2) + w1 * self.tap(i - 1) + w2 * self.tap(i) + w3 * self.tap(i + 1) + w4 * self.tap(i + 2) + w5 * self.tap(i + 3)
     }
 }
 
