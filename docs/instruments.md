@@ -234,7 +234,7 @@ search words, General MIDI programs and the key it is made for. "GM n" below is 
 | Keys | Synth brass 1 | Saws with a filter that opens just after the note starts. GM 62. | Opens the filter |
 | Keys | Synth brass 2 | Softer and slower: a pulse over a saw an octave down. GM 63. | Opens the filter |
 | Keys | Bell | A sine with FM at 3.5 times its pitch, the FM dying away slowly. | More FM |
-| Keys | FM electric piano | A sine with FM at its own pitch, more for a harder hit, and a short high tine. GM 5. | More FM |
+| Keys | Synth electric piano | A sine with FM at its own pitch, more for a harder hit, and a short high tine. GM 5. | More FM |
 | Keys | Synth organ | Four sines as drawbars: the note, an octave below, an octave above, the fifth above that. | Vibrato |
 | Effects | Rain | A bright glassy pluck over a quiet pad, each note at another place between the speakers. GM 96. | Closes the filter |
 | Effects | Soundtrack | Saws on the note and its fifth over a low sine, the filter opening over seconds. GM 97. | Opens the filter |

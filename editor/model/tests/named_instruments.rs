@@ -185,8 +185,8 @@ fn an_instrument_loads_by_its_name_in_any_case_and_by_a_start_of_it() {
 fn an_unclear_or_unknown_name_says_what_is_close() {
     let mut e = T::new("unknown");
     e.fails("track set keys instrument=grand", "'grand' is the start of 2 instruments: \"Grand organ\", \"Grand piano\"; give more of the name");
-    e.fails("track set keys instrument=piano", "no instrument 'piano'; close: \"Electric piano\", \"FM electric piano\", \"Grand piano\"");
-    e.fails("track set keys instrument=\"grand pino\"", "close: \"Electric piano\", \"FM electric piano\", \"Grand organ\", \"Grand piano\"");
+    e.fails("track set keys instrument=piano", "no instrument 'piano'; close: \"Electric piano\", \"Grand piano\", \"Synth electric piano\"");
+    e.fails("track set keys instrument=\"grand pino\"", "close: \"Electric piano\", \"Grand organ\", \"Grand piano\", \"Synth electric piano\"");
     let err = e.fails("track set keys instrument=zither", "no instrument 'zither'; instruments <words> lists the ones that fit");
     assert!(err.contains("instrument=synth, drums, sampler, plugin:"), "{err}");
     e.fails("track set bus instrument=\"Grand piano\"", "'bus' is a group track");
@@ -268,9 +268,9 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     assert_eq!(out[at("Instruments")], "Instruments, 5 that fit:", "{out:?}");
     assert!(at("Instruments") < at("Plugins") && at("Plugins") < at("Built-in"));
     let rows: Vec<&String> = out[at("Instruments") + 1..at("Plugins")].iter().filter(|r| is_file(r)).collect();
-    assert_eq!(rows, ["  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Grand organ\""], "{out:?}");
+    assert_eq!(rows, ["  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand organ\""], "{out:?}");
     // the row's command loads it
-    e.run(&rows[1].trim().replace("<track>", "keys"));
+    e.run(&rows[0].trim().replace("<track>", "keys"));
     assert_eq!(e.inst("keys").id, "builtin:inst:grand_piano");
     // by family, by a search word, by a related word
     let named = |e: &mut T, words: &str| -> Vec<String> {
@@ -288,7 +288,7 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     assert_eq!(named(&mut e, "concert"), ["  track set <track> instrument=\"Grand piano\""]);
     assert_eq!(named(&mut e, "church organ"), ["  track set <track> instrument=\"Grand organ\""]);
     // the organ's search words say keys; a related word finds the pianos after it
-    assert_eq!(named(&mut e, "keys"), ["  track set <track> instrument=\"Grand organ\"", "  track set <track> instrument=\"Electric piano\"", "  track set <track> instrument=\"Grand piano\""]);
+    assert_eq!(named(&mut e, "keys"), ["  track set <track> instrument=\"Grand organ\"", "  track set <track> instrument=\"Grand piano\"", "  track set <track> instrument=\"Electric piano\""]);
     // a kit says its keys
     assert_eq!(named(&mut e, "drum kit"), [format!("  Rock kit, {KIT_KEYS}: track set <track> instrument=\"Rock kit\" (dark, fades out in 300 ms, attack 2 ms, plays C2-D#4)")]);
     assert_eq!(named(&mut e, "zither"), ["  none"]);
@@ -296,6 +296,42 @@ fn the_search_lists_them_under_their_own_heading_with_the_command_that_loads_eac
     let last = out.last().unwrap();
     assert!(last.starts_with("Instrument not loaded: ") && last.contains("no_zones") && last.ends_with("zones: at least one [[zones]] table is needed"), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("No zones")), "{out:?}");
+}
+
+/// The names of the recorded instruments that come with the app: the `name` of every recipe in
+/// `instruments_src`. The built folders have the same names, and their audio is not in the
+/// repository, so the recipes are what is read here.
+fn recipe_names() -> Vec<String> {
+    let dir = code().join("instruments_src");
+    let mut names = vec![];
+    for e in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
+        let path = e.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("toml") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let t: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        names.push(t.get("name").and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{}: no name", path.display())).to_string());
+    }
+    names
+}
+
+#[test]
+fn no_two_instruments_that_come_with_the_app_have_the_same_name() {
+    let recipes = recipe_names();
+    assert!(recipes.len() >= 90, "{} recipes in instruments_src", recipes.len());
+    let mut all: Vec<(String, &str)> = recipes.into_iter().map(|n| (n, "recorded")).collect();
+    all.extend(music_model::named::generated().into_iter().map(|n| (n.name, if n.preset.is_empty() { "generated" } else { "synth preset" })));
+    let plain = |n: &str| n.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let mut twice = vec![];
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            if plain(&a.0) == plain(&b.0) {
+                twice.push(format!("\"{}\" ({}) and \"{}\" ({})", a.0, a.1, b.0, b.1));
+            }
+        }
+    }
+    assert!(twice.is_empty(), "the same name twice: {}", twice.join("; "));
 }
 
 /// A row of the Instruments section that loads a synth preset.
@@ -381,7 +417,7 @@ fn a_kit_is_found_by_the_name_of_a_key_and_the_row_says_which_key() {
 fn the_instrument_asked_for_comes_first_then_related_ones_and_no_other() {
     let mut e = T::new("order");
     // the pianos, then the organ (its search words say keys); the upright bass is no piano
-    assert_eq!(named_rows(&mut e, "piano"), ["track set <track> instrument=\"Electric piano\"", "track set <track> instrument=\"Grand piano\"", "track set <track> instrument=\"Grand organ\""]);
+    assert_eq!(named_rows(&mut e, "piano"), ["track set <track> instrument=\"Grand piano\"", "track set <track> instrument=\"Electric piano\"", "track set <track> instrument=\"Grand organ\""]);
     // the name before a search word, and the rest of the family after both
     let rows = named_rows(&mut e, "trombone");
     assert_eq!(rows, ["track set <track> instrument=\"Trombone\" (warm, sustains, attack 40 ms, plays A#1-F4)", "track set <track> instrument=\"Brass section\""]);

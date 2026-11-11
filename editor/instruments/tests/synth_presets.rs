@@ -131,7 +131,7 @@ const WANT: [Want; presets::COUNT] = [
     w("Synth brass 1", Some(0), (5.0, 80.0), Holds, (600.0, 3000.0), (0.0, 0.7), TONE, Brighter, Poly),
     w("Synth brass 2", Some(0), (20.0, 150.0), Holds, (300.0, 1500.0), (0.0, 0.95), TONE, Brighter, Poly),
     w("Bell", Some(0), (0.0, 15.0), Fades(600.0, 3500.0), (600.0, 4000.0), (0.0, 0.2), TONE, Timbre, Poly),
-    w("FM electric piano", Some(0), (0.0, 15.0), Fades(800.0, 4000.0), (250.0, 1500.0), (0.2, 1.0), TONE, Timbre, Poly),
+    w("Synth electric piano", Some(0), (0.0, 15.0), Fades(800.0, 4000.0), (250.0, 1500.0), (0.2, 1.0), TONE, Timbre, Poly),
     w("Synth organ", Some(0), (0.0, 20.0), Holds, (200.0, 1200.0), (0.3, 1.0), TONE, Vibrato, Poly),
     w("Rain", Some(0), (0.0, 20.0), Holds, (1200.0, 6000.0), (0.0, 0.6), TONE, Darker, Poly),
     w("Soundtrack", Some(0), (300.0, 2500.0), Holds, (150.0, 2000.0), (0.2, 1.0), TONE, Brighter, Poly),
@@ -167,7 +167,7 @@ const BRIGHTER_THAN: [(&str, &str); 9] = [
 ];
 
 /// (longer, shorter): the first takes longer to fade while held.
-const LONGER_THAN: [(&str, &str); 5] = [("Pluck", "Arp pluck"), ("Synth open hat", "Synth closed hat"), ("Bell", "Crystal"), ("808 bass", "Synth kick"), ("FM electric piano", "Pluck")];
+const LONGER_THAN: [(&str, &str); 5] = [("Pluck", "Arp pluck"), ("Synth open hat", "Synth closed hat"), ("Bell", "Crystal"), ("808 bass", "Synth kick"), ("Synth electric piano", "Pluck")];
 
 /// (noisier, cleaner).
 const NOISIER_THAN: [(&str, &str); 3] = [("Halo pad", "Choir pad"), ("Calliope lead", "Square lead"), ("Synth snare", "Synth tom")];

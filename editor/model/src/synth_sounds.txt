@@ -37,7 +37,7 @@ Supersaw|0|127|5|true|warm|861|0|0.01|follows|0|0
 Synth brass 1|0|127|12|true|dark|484|0|0.00|follows|0|0
 Synth brass 2|0|127|23|true|dark|304|0|0.00|follows|-12|0
 Bell|0|127|2|false|bright|3827|1180|0.00||0|0
-FM electric piano|0|127|2|false|warm|590|1300|0.00|follows|0|0
+Synth electric piano|0|127|2|false|warm|590|1300|0.00|follows|0|0
 Synth organ|0|127|4|true|dark|385|0|0.00|follows|-12|0
 Rain|0|127|4|true|warm|978|0|0.00|follows|0|0
 Soundtrack|0|127|582|true|dark|303|0|0.00|follows|-12|0

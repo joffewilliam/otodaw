@@ -71,7 +71,7 @@ pub const LIST: [Info; COUNT] = [
     i("Synth brass 1", "Keys", "saw horn", &[62], 60),
     i("Synth brass 2", "Keys", "soft horn", &[63], 60),
     i("Bell", "Keys", "fm chime", &[], 72),
-    i("FM electric piano", "Keys", "ep dx rhodes", &[5], 60),
+    i("Synth electric piano", "Keys", "fm ep dx rhodes", &[5], 60),
     i("Synth organ", "Keys", "sine drawbar", &[], 60),
     i("Rain", "Effects", "ice bright", &[96], 60),
     i("Soundtrack", "Effects", "fifth pad film", &[97], 60),
@@ -666,7 +666,7 @@ pub fn apply(s: &mut Synth, name: &str) -> bool {
                 .v(p::GAIN, -16.2)
                 .wheel(dst::OSC_FM, 0.25);
         }
-        "FM electric piano" => {
+        "Synth electric piano" => {
             // a sine phase-modulated at its own pitch, more for a harder hit, with a short
             // high tine at the start
             x.on(0, SINE, 0.8).osc(0, p::FM_FROM, FROM_B).osc(0, p::FM, 0.03)
