@@ -1197,8 +1197,8 @@ mod tests {
         assert_eq!(tool_line(&status), None);
         let refined = json!({"_meta": {"claudeCode": {"toolName": "mcp__music-editor__run"}}, "rawInput": {"commands": "show tracks"}});
         assert_eq!(tool_line(&refined).as_deref(), Some("1 command"));
-        let read = json!({"title": "Read docs/daw_commands.md\nmore", "rawInput": {"file_path": "x"}});
-        assert_eq!(tool_line(&read).as_deref(), Some("Read docs/daw_commands.md"));
+        let read = json!({"title": "Read docs/guide/index.md\nmore", "rawInput": {"file_path": "x"}});
+        assert_eq!(tool_line(&read).as_deref(), Some("Read docs/guide/index.md"));
         assert_eq!(tool_line(&json!({"title": "mcp__music-editor__changes"})).as_deref(), Some("Changes"));
         assert_eq!(tool_line(&json!({"title": "mcp__blender__get_scene"})).as_deref(), Some("Get scene (blender)"));
         assert_eq!(tool_line(&json!({"title": "mcp.music-editor.picks"})).as_deref(), Some("Picks"));

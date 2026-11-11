@@ -1,5 +1,5 @@
 //! Plugin commands and the plugin parts of the song file (Rust only; docs/model.md "Plugins",
-//! docs/daw_commands.md "Plugins"). The installed plugins come from `FakePlugins`, set as the
+//! docs/guide/instruments.md). The installed plugins come from `FakePlugins`, set as the
 //! process's plugin list: two effects (one in both formats) and an instrument.
 
 use music_model::changes::ChangesLog;

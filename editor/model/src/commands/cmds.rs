@@ -4641,7 +4641,7 @@ pub(crate) fn help_lines(a: &[String]) -> Result<Vec<String>, String> {
     }
     let mut lines = vec![s_("daw.py <song> <command>   or   daw.py <song> -   (commands from stdin, one per line, # comments)")];
     lines.extend(COMMANDS.iter().map(|c| format!("  {}", c.usage[0])));
-    lines.push(s_("help <command> shows options and examples; docs/daw_commands.md is the full guide"));
+    lines.push(s_("help <command> shows options and examples; docs/guide/index.md lists the guide's topics"));
     Ok(lines)
 }
 

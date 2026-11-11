@@ -1,6 +1,6 @@
 // The row above the playlist's ruler: the song's tempo changes, time signatures and markers
 // (`[[tempo]]`, `[[signature]]`, `[[marker]]`). Each edit is one command line from
-// docs/daw_commands.md (`tempo 17 150`, `signature 9 7/8`, `marker 9 Drop`, `... off`,
+// `help tempo`, `help signature` and `help marker` (`tempo 17 150`, `signature 9 7/8`, `marker 9 Drop`, `... off`,
 // `... move 9 to 13`), so it is one undo step. No drawing and no DOM here (tests/marks.test.ts).
 import { quote, num, type Song } from "./model.ts";
 import { timingOf } from "./timing.ts";

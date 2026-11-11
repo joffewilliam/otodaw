@@ -1,4 +1,4 @@
-//! Layer tracks and the channel arpeggiator (Rust only; docs/daw_commands.md, docs/model.md):
+//! Layer tracks and the channel arpeggiator (Rust only; docs/guide/layers.md, docs/model.md):
 //! `track layer` and `track arp`, their errors, undo, renames and the song file.
 //!
 //! Run: cargo test --release -p music-model --test layer_arp

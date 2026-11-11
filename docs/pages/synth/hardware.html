@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>otodaw: synth as equipment</title>
+<style>
+  body { margin: 0; padding: 20px 24px 60px; background: #121317; color: #e8e8e8; font: 15px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .lead { color: #9aa0a8; margin: 0 0 22px; font-size: 14px; max-width: 900px; }
+  .sec { margin: 0 0 44px; padding-top: 14px; border-top: 1px solid #2a2e35; }
+  .q { color: #9aa0a8; margin: 0 0 12px; font-size: 14px; }
+  .pbtn { background: #2a2e35; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; margin-top: 12px; }
+  .pbtn:hover { background: #333842; }
+  .pbtn.on { background: #2f8a46; border-color: #2f8a46; }
+  textarea.pnotes { width: 100%; box-sizing: border-box; min-height: 110px; background: #1e2126; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 10px; font: 14px/1.4 system-ui, sans-serif; }
+  #saved { position: fixed; top: 8px; right: 12px; z-index: 50; color: #9aa0a8; font-size: 13px; background: #16181c; padding: 2px 8px; border-radius: 4px; border: 1px solid #2a2e35; }
+  #saved:empty { display: none; }
+  #saved.bad { color: #e5745f; border-color: #e5745f; }
+  .fit { position: relative; overflow: hidden; }
+  .fit > .S { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+  /* ================= the synth: structure ================= */
+  .S { width: 1180px; display: flex; flex-direction: column; gap: var(--gap); padding-bottom: var(--pad); box-sizing: border-box; font: 11px/1.2 "Segoe UI", system-ui, sans-serif;
+    color: var(--txt); background: var(--bg); border-radius: 8px; overflow: hidden; user-select: none; --sc: var(--c); }
+  .S * { box-sizing: border-box; }
+  .S-head { height: 52px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 14px; }
+  .S-id { display: flex; align-items: center; gap: 8px; }
+  .S-id i { width: 4px; height: 24px; border-radius: 2px; background: var(--c); }
+  .S-id b { font-size: 14px; font-weight: 600; color: #fff; }
+  .S-id span { color: var(--dim); letter-spacing: 0.24em; text-transform: uppercase; font-size: 10px; }
+  .S-pre { display: flex; align-items: center; height: 32px; margin-left: 18px; border-radius: 5px; background: var(--disp); border: 1px solid var(--dispb); }
+  .S-pre i { width: 30px; text-align: center; font-style: normal; color: var(--dim); cursor: pointer; }
+  .S-pre b { width: 220px; text-align: center; font-size: 13px; font-weight: 600; color: #fff; }
+  .S-btn { height: 28px; padding: 0 12px; border-radius: 5px; display: flex; align-items: center; background: var(--sel); border: 1px solid var(--selb); cursor: pointer; }
+  .grow { flex: 1; }
+  .S-stat { display: flex; flex-direction: column; align-items: flex-end; }
+  .S-stat small { font-size: 9px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
+  .S-stat b { font-size: 13px; color: #fff; font-variant-numeric: tabular-nums; }
+  .S-scope { width: 150px; height: 32px; border-radius: 4px; background: var(--disp); border: 1px solid var(--dispb); position: relative; overflow: hidden; }
+  .S-scope svg, .D svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .S-meter { display: flex; flex-direction: column; gap: 3px; width: 90px; }
+  .S-meter i { height: 5px; border-radius: 2px; background: var(--disp); position: relative; overflow: hidden; }
+  .S-meter i::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 40%); background: linear-gradient(90deg, var(--c), var(--c) 80%, #ffd166); }
+  .S-row { display: flex; gap: var(--gap); padding: 0 var(--pad); flex: none; }
+  .B { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; gap: 7px; background: var(--blk); border-radius: var(--rad); }
+  .B header { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; }
+  .B h4 { margin: 0; flex: 1; font: 600 11px "Segoe UI", system-ui, sans-serif; white-space: nowrap; color: var(--head); }
+  .led { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); flex: none; }
+  .B.off .led { background: #3a3d44; box-shadow: none !important; }
+  .B.off .D, .B.off .Kr { opacity: 0.3; }
+  .sel { height: 18px; padding: 0 6px; border-radius: 3px; display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--txt); background: var(--sel); border: 1px solid var(--selb); white-space: nowrap; cursor: pointer; }
+  .sel em { font-style: normal; font-size: 8px; color: var(--dim); }
+  .sel.on { color: #fff; border-color: var(--sc); }
+  .D { position: relative; flex: 1; min-height: 40px; background: var(--disp); border: 1px solid var(--dispb); border-radius: var(--drad); overflow: hidden; }
+  .tr { fill: none; stroke: var(--sc); stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+  .tr.dimtr { stroke-width: 1; opacity: 0.3; }
+  .gr { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
+  .hd { fill: var(--disp); stroke: var(--sc); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+  .dot { fill: #fff; stroke: var(--sc); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .Kr { display: flex; align-items: flex-end; gap: 8px; flex: none; }
+  .Kg { display: grid; grid-template-columns: repeat(var(--n), 1fr); row-gap: 5px; flex: 1; align-items: end; }
+  .K { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: ns-resize; touch-action: none; }
+  .K span { font-size: 9.5px; color: var(--dim); white-space: nowrap; }
+  .kw { position: relative; flex: none; }
+  .kw svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .kt { fill: none; stroke: var(--ktrack); stroke-width: var(--kwid); stroke-linecap: round; }
+  .kv { fill: none; stroke: var(--sc); stroke-width: var(--kwid); stroke-linecap: round; }
+  .cap, .ptr { position: absolute; inset: var(--ki); border-radius: 50%; }
+  .ptr b { position: absolute; left: 50%; top: 9%; width: 2px; height: 30%; margin-left: -1px; border-radius: 1px; background: var(--kptr); }
+  .k56 { --ki: 8px; } .k40 { --ki: 6px; } .k30 { --ki: 5px; }
+  .K:hover span { color: #fff; }
+  .mm { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+  .mm > div { display: grid; grid-template-columns: 1fr 14px 1fr 96px; gap: 5px; align-items: center; height: 19px; }
+  .mm s { text-decoration: none; text-align: center; color: var(--dim); font-size: 9px; }
+  .mm .sel { height: 19px; }
+  .amt { height: 7px; border-radius: 4px; background: var(--disp); border: 1px solid var(--dispb); position: relative; }
+  .amt::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--dim); opacity: 0.6; }
+  .amt i { position: absolute; top: 0; bottom: 0; background: var(--sc); border-radius: 3px; }
+  .mm .none { opacity: 0.35; }
+  .S-keys { height: 46px; flex: none; margin: 0 var(--pad); position: relative; display: flex; gap: 1px; border-radius: 0 0 4px 4px; overflow: hidden; }
+  .S-keys i { flex: 1; background: linear-gradient(#b9bdc4, #e9ebee 70%, #c9ccd2); border-radius: 0 0 2px 2px; }
+  .S-keys i.on { background: linear-gradient(var(--c), var(--c)); }
+  .S-keys u { position: absolute; top: 0; height: 60%; width: 1.7%; background: linear-gradient(#1c1e22, #33363c); border-radius: 0 0 2px 2px; box-shadow: 0 2px 2px #0008; }
+
+  /* ================= hardware parts (all three looks) ================= */
+  .S { padding: 0 var(--side) 14px; gap: 0; --pad: 0px; --gap: 0px; --rad: 0px; }
+  .S::before, .S::after { content: ""; position: absolute; top: 0; bottom: 0; width: var(--side); z-index: 2; }
+  .S::before { left: 0; } .S::after { right: 0; }
+  .screw { position: absolute; z-index: 3; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f1f2f4, #8b8f96 55%, #3f4246); box-shadow: 0 1px 2px #000c, inset 0 0 0 1px #0006; }
+  .screw::after { content: ""; position: absolute; left: 2px; right: 2px; top: 6px; height: 2px; border-radius: 1px; background: #1d1e21; transform: rotate(var(--r)); box-shadow: 0 1px 0 #ffffff66; }
+  .s0 { left: var(--sx); top: 12px; } .s1 { right: var(--sx); top: 12px; } .s2 { left: var(--sx); bottom: 12px; } .s3 { right: var(--sx); bottom: 12px; }
+  .brand { font: italic 700 18px Georgia, "Times New Roman", serif; color: var(--brand); }
+  .S-id span { color: var(--brand); font-size: 11px; letter-spacing: 0.34em; }
+  .tape { display: flex; align-items: center; gap: 7px; height: 21px; padding-right: 10px; margin-left: 12px; background: #ebe6d6; color: #1b1b1c; font: 600 12px "Segoe UI", system-ui, sans-serif; transform: rotate(-1.2deg); box-shadow: 0 1px 3px #000a; }
+  .S-id .tape i { width: 7px; height: 21px; border-radius: 0; }
+  .tk { stroke: var(--tick); stroke-width: 1.3; stroke-linecap: round; }
+  .hw-sw { display: flex; align-items: center; gap: 5px; font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); white-space: nowrap; cursor: pointer; }
+  .hw-sw i { position: relative; flex: none; }
+  .D::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: repeating-linear-gradient(transparent 0 2px, #00000040 2px 3px); }
+  .D::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(160deg, #ffffff1c, transparent 36%); }
+  .tr:not(.dimtr) { filter: drop-shadow(0 0 3px var(--sc)); }
+  .led { box-shadow: 0 0 6px var(--sc), inset 0 -1px 1px #0006; border: 1px solid #000; }
+  .B h4 { letter-spacing: 0.16em; text-transform: uppercase; font-size: 10.5px; }
+  .K span { text-transform: uppercase; font-size: 8.5px; letter-spacing: 0.07em; }
+  .S-bottom { display: flex; gap: 14px; height: 104px; padding: 12px 14px 0; flex: none; }
+  .wheels { display: flex; gap: 10px; width: 84px; flex: none; }
+  .wheels i { flex: 1; border-radius: 5px; background: #040405; box-shadow: inset 0 2px 6px #000, 0 1px 0 #ffffff26; position: relative; }
+  .wheels i::after { content: ""; position: absolute; left: 4px; right: 4px; top: 7px; bottom: 7px; border-radius: 3px;
+    background: repeating-linear-gradient(transparent 0 4px, #000000aa 4px 5px), linear-gradient(#0a0a0b, #5f6269 46%, #7a7d84 50%, #34363b 64%, #070708); }
+  .wheels i:first-child::before { content: ""; position: absolute; z-index: 1; left: 4px; right: 4px; top: 50%; height: 3px; margin-top: -1px; background: #e8e2d0; opacity: 0.8; }
+  .S-bottom .S-keys { flex: 1; height: auto; margin: 0; gap: 1px; background: #060606; border-top: 4px solid #6b1414; border-radius: 0 0 3px 3px; box-shadow: 0 0 0 2px #050505, 0 3px 6px #000a; }
+  .S-keys i { background: linear-gradient(#f6f6f2, #e6e6e0 82%, #b4b4ad); border-radius: 0 0 3px 3px; box-shadow: inset -1px 0 0 #00000022, inset 0 -3px 2px #00000030; }
+  .S-keys i.on { background: linear-gradient(#f6f6f2, var(--c) 90%); }
+  .S-keys u { height: 60%; background: linear-gradient(90deg, #050505, #2f3034 28%, #111 70%, #000); box-shadow: 0 4px 4px #000b, inset 0 -5px 3px #ffffff14; border-radius: 0 0 3px 3px; }
+
+  /* ================= A: black aluminium ================= */
+  .skin-r { --side: 30px; --sx: 8px; --txt: #d9dce1; --dim: #a9aeb6; --head: #eceef0; --brand: #eceef0; --disp: #050807; --dispb: #000; --drad: 3px; --sel: #0c0d0f; --selb: #000;
+    --grid: #0f1a18; --ktrack: #0c0d0f; --kwid: 3; --kptr: #fff; border: 1px solid #000; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.8' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.22 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(#3a3c42, #25272b); }
+  .skin-r::before, .skin-r::after { background: linear-gradient(90deg, #0b0c0e, #2c2e33 45%, #141518); box-shadow: inset -1px 0 0 #000, inset 1px 0 0 #ffffff1a; }
+  .skin-r .tk { display: none; }
+  .skin-r .S-head { border-bottom: 1px solid #141518; box-shadow: 0 1px 0 #ffffff14; }
+  .skin-r .S-row { border-bottom: 1px solid #141518; box-shadow: 0 1px 0 #ffffff14; }
+  .skin-r .B { border-right: 1px solid #141518; box-shadow: 1px 0 0 #ffffff12; padding: 9px 12px; }
+  .skin-r .B:last-child { border-right: 0; box-shadow: none; }
+  .skin-r .B h4, .skin-r .K span, .skin-r .hw-sw { text-shadow: 0 -1px 0 #000; }
+  .skin-r .S-pre, .skin-r .S-scope, .skin-r .D { border: 2px solid #050505; box-shadow: inset 0 3px 10px #000, 0 1px 0 #ffffff24, 0 0 0 1px #3d4046; }
+  .skin-r .S-pre b { color: var(--c); text-shadow: 0 0 8px var(--c); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 400; }
+  .skin-r .cap { background: conic-gradient(#8a8e95, #f1f2f4, #7a7e85, #c9ccd1, #63666c, #dfe1e4, #8a8e95, #f1f2f4, #7a7e85, #c9ccd1, #63666c, #dfe1e4, #8a8e95);
+    box-shadow: 0 5px 7px #000c, 0 0 0 2px #121316, inset 0 0 0 1px #ffffff40; }
+  .skin-r .cap::after { content: ""; position: absolute; inset: 16%; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #4a4d54, #1b1c1f); box-shadow: 0 1px 2px #000a; }
+  .skin-r .ptr b { top: 18%; height: 26%; }
+  .skin-r .sel { box-shadow: inset 0 1px 3px #000, 0 1px 0 #ffffff14; color: var(--c); }
+  .skin-r .S-btn { background: linear-gradient(#4a4d54, #2e3035); border-color: #000; box-shadow: inset 0 1px 0 #ffffff2a, 0 2px 3px #0009; }
+  .skin-r .hw-sw i { width: 20px; height: 12px; border-radius: 2px; background: linear-gradient(#45484e, #1d1e21); box-shadow: 0 2px 3px #000b, inset 0 1px 0 #ffffff33; }
+  .skin-r .hw-sw i::after { content: ""; position: absolute; left: 4px; right: 4px; top: 4px; height: 3px; border-radius: 1px; background: #16211f; }
+  .skin-r .hw-sw.on { color: #fff; }
+  .skin-r .hw-sw.on i::after { background: var(--sc); box-shadow: 0 0 6px var(--sc); }
+
+  /* ================= B: wood sides, printed panel ================= */
+  .skin-v { --side: 38px; --sx: 12px; --txt: #e8e2d0; --dim: #cfc9b8; --head: #e8e2d0; --brand: #e8e2d0; --disp: #030605; --dispb: #000; --drad: 10px; --sel: #060606; --selb: #3a3a3c;
+    --grid: #0c1614; --kptr: #fff; --tick: #e8e2d0; border: 1px solid #000; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9 0.9' numOctaves='2' seed='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.09 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), #161617; }
+  .skin-v::before, .skin-v::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.5 0.012' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.75 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), repeating-linear-gradient(91deg, transparent 0 9px, #00000026 9px 10px, transparent 10px 23px), linear-gradient(90deg, #4a2810, #94592a 35%, #7a4720 65%, #432409);
+    box-shadow: inset -2px 0 3px #000a, inset 2px 0 2px #ffffff22; }
+  .skin-v .screw { background: radial-gradient(circle at 35% 30%, #e8c98a, #9a7434 55%, #4f3812); }
+  .skin-v .kt, .skin-v .kv { display: none; }
+  .skin-v .S-head { border-bottom: 1.5px solid #e8e2d099; margin: 0 6px; padding: 0 8px; }
+  .skin-v .B { margin: 14px 5px 6px; padding: 0 10px 8px; border: 1.5px solid #e8e2d099; border-radius: 8px; }
+  .skin-v .B header { margin-top: -11px; }
+  .skin-v .B h4 { flex: none; margin-right: auto; padding: 0 7px; background: #161617; }
+  .skin-v .B header .hw-sw { padding: 0 5px; background: #161617; }
+  .skin-v .led { box-shadow: 0 0 0 4px #161617, 0 0 8px var(--sc); }
+  .skin-v .S-pre, .skin-v .S-scope, .skin-v .D { border: 3px solid #2b2b2d; box-shadow: inset 0 4px 14px #000, inset 0 0 26px -8px var(--sc), 0 1px 0 #ffffff1c; }
+  .skin-v .S-pre { border-radius: 6px; }
+  .skin-v .S-pre b { color: var(--c); text-shadow: 0 0 8px var(--c); font: 400 14px Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
+  .skin-v .cap { background: radial-gradient(circle at 50% 30%, #3c3c3f, #0b0b0c 72%); box-shadow: 0 0 0 2px #1d1d1f, 0 0 0 3px #000, 0 6px 8px #000d, inset 0 1px 0 #ffffff26; }
+  .skin-v .cap::after { content: ""; position: absolute; inset: 27%; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #fff, #b9bcc2 45%, #62656b); box-shadow: 0 1px 2px #000; }
+  .skin-v .ptr b { top: 3%; height: 22%; width: 2.5px; margin-left: -1.25px; }
+  .skin-v .k56 { --ki: 9px; } .skin-v .k40 { --ki: 7px; } .skin-v .k30 { --ki: 6px; }
+  .skin-v .sel { border-radius: 2px; color: var(--c); font-family: Consolas, monospace; box-shadow: inset 0 1px 3px #000; }
+  .skin-v .S-btn { background: linear-gradient(#e8e2d0, #b9b3a2); color: #161617; border-color: #000; font-weight: 600; box-shadow: 0 2px 3px #000a; }
+  .skin-v .hw-sw i { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #c9ccd1, #55585e); box-shadow: 0 1px 2px #000; }
+  .skin-v .hw-sw i::after { content: ""; position: absolute; left: 4px; top: 6px; width: 6px; height: 13px; border-radius: 3px; background: linear-gradient(90deg, #7c8087, #f4f5f6 45%, #8d9096); box-shadow: 0 2px 3px #000c; }
+  .skin-v .hw-sw.on { color: #fff; }
+  .skin-v .hw-sw.on i::after { top: -5px; box-shadow: 0 -1px 3px #000c; }
+  .skin-v .amt { border-color: #3a3a3c; }
+
+  /* ================= C: silver ================= */
+  .skin-s { --side: 22px; --sx: 4px; --txt: #1d1f23; --dim: #3f434a; --head: #111214; --brand: #111214; --disp: #040506; --dispb: #000; --drad: 4px; --sel: #0a0b0d; --selb: #5a5e66;
+    --grid: #0e1517; --kptr: #fff; --tick: #2b2e34; border: 1px solid #000; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.8' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.22 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.8' numOctaves='2' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(#dfe2e6, #b3b7be 60%, #c6c9cf); }
+  .skin-s::before, .skin-s::after { background: linear-gradient(90deg, #060607, #2b2d31 50%, #0c0c0d); box-shadow: inset 0 1px 0 #ffffff33; }
+  .skin-s .screw { width: 12px; height: 12px; background: radial-gradient(circle at 35% 30%, #5a5d63, #1f2023 60%); }
+  .skin-s .screw::after { left: 2px; right: 2px; top: 5px; background: #000; box-shadow: none; }
+  .skin-s .kt, .skin-s .kv { display: none; }
+  .skin-s .kw::before { content: ""; position: absolute; inset: -1px; border-radius: 50%; background: #0b0c0e; box-shadow: 0 1px 0 #ffffffb0, inset 0 2px 4px #000; }
+  .skin-s .tk.lit { stroke: var(--sc); filter: drop-shadow(0 0 2px var(--sc)); }
+  .skin-s .S-head, .skin-s .S-row { border-bottom: 1px solid #8a8e96; box-shadow: 0 1px 0 #ffffffa0; }
+  .skin-s .B { border-right: 1px solid #8a8e96; box-shadow: 1px 0 0 #ffffff90; padding: 9px 12px; }
+  .skin-s .B:last-child { border-right: 0; box-shadow: none; }
+  .skin-s .B h4, .skin-s .K span, .skin-s .hw-sw { text-shadow: 0 1px 0 #ffffff80; }
+  .skin-s .K span { font-weight: 600; }
+  .skin-s .K:hover span { color: #000; }
+  .skin-s .S-stat b { color: #111214; }
+  .skin-s .S-pre, .skin-s .S-scope, .skin-s .D { border: 1px solid #000; box-shadow: 0 0 0 2px #eceef0, 0 0 0 3px #7c8087, inset 0 3px 10px #000; }
+  .skin-s .S-pre b { letter-spacing: 0.08em; }
+  .skin-s .cap { background: radial-gradient(circle at 50% 28%, #51545b, #18191b 76%); box-shadow: 0 5px 7px #0009, 0 0 0 1px #000, inset 0 1px 0 #ffffff30; }
+  .skin-s .ptr b { top: 6%; height: 30%; }
+  .skin-s .k56 { --ki: 9px; } .skin-s .k40 { --ki: 7px; } .skin-s .k30 { --ki: 6px; }
+  .skin-s .sel { color: #e6e8eb; box-shadow: 0 1px 0 #ffffffa0; }
+  .skin-s .sel em { color: #8b9099; }
+  .skin-s .mm .sel, .skin-s .mm s { color: #e6e8eb; }
+  .skin-s .mm s { color: #3f434a; }
+  .skin-s .S-btn { background: linear-gradient(#f4f5f6, #c3c6cc); color: #111214; border-color: #6e7279; box-shadow: 0 2px 3px #0006, inset 0 1px 0 #fff; font-weight: 600; }
+  .skin-s .hw-sw i { width: 20px; height: 12px; border-radius: 2px; background: linear-gradient(#f4f5f6, #b9bcc2); box-shadow: 0 2px 3px #0008, 0 0 0 1px #6e7279; }
+  .skin-s .hw-sw i::after { content: ""; position: absolute; left: 4px; right: 4px; top: 4px; height: 4px; border-radius: 1px; background: #1b1c1f; }
+  .skin-s .hw-sw.on { color: #000; font-weight: 700; }
+  .skin-s .hw-sw.on i::after { background: var(--sc); box-shadow: 0 0 5px var(--sc); }
+  .skin-s .S-meter i { box-shadow: 0 1px 0 #ffffffa0; }
+</style>
+</head>
+<body>
+<div id="saved"></div>
+<h1>Synth screen: equipment looks</h1>
+<p class="lead">The same controls as three pieces of equipment. Drag a knob up or down to turn it. Position, Width, Cutoff, Resonance, Drive, Rate and the envelope knobs redraw their displays.</p>
+<div id="looks"></div>
+<div class="sec">
+  <h2>Notes</h2>
+  <textarea class="pnotes" id="pnotes"></textarea>
+</div>
+
+<script>
+// ================================================================== picks (saved to disk)
+const NAME = "synth_hardware";
+let picks = {};
+let wanted = 0, stored = 0, sending = false, loaded = false;
+const savedEl = document.getElementById("saved");
+function showSaved(t, bad) { savedEl.textContent = t; savedEl.className = bad ? "bad" : ""; }
+function save() { wanted++; showSaved("Saving"); flush(); }
+async function flush() {
+  if (sending || !loaded) return;
+  sending = true;
+  while (stored < wanted) {
+    const n = wanted;
+    try {
+      const r = await fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) });
+      if (!r.ok) throw new Error(r.status);
+      stored = n;
+    } catch (e) {
+      showSaved("Not saved, retrying", true);
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+  sending = false;
+  showSaved("Saved");
+}
+addEventListener("beforeunload", e => { if (stored < wanted) { e.preventDefault(); e.returnValue = ""; } });
+function loadPicks() {
+  fetch("/picks/" + NAME).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(p => {
+    picks = Object.assign(p || {}, picks);
+    loaded = true;
+    document.getElementById("pnotes").value = picks.notes || "";
+    drawPicks();
+    if (stored < wanted) flush(); else showSaved("");
+  }).catch(() => { showSaved("Not connected, retrying", true); setTimeout(loadPicks, 1500); });
+}
+let nt = 0;
+document.getElementById("pnotes").addEventListener("input", e => {
+  picks.notes = e.target.value;
+  clearTimeout(nt);
+  nt = setTimeout(save, 400);
+});
+
+// ================================================================== the track shown
+const TRACK = { name: "Pad", color: "#4fd1c5", preset: "Pad", osc: [["Wavetable", "Vowel"], ["Wavetable", "FM"], ["Classic", "Saw"]] };
+const LOOKS = [
+  ["r", "A. Black aluminium", "Brushed black panel, knurled metal knobs with lit rings, buttons with lights."],
+  ["v", "B. Wood sides, printed panel", "Wooden end cheeks, matte black panel with printed outlines, bakelite knobs with printed scales, toggle switches, tube-style screens."],
+  ["s", "C. Silver", "Brushed silver panel, rubber knobs in black rings with lit scales, black glass screens."],
+];
+function rng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) >>> 0;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// ================================================================== knobs
+const f1 = n => n.toFixed(1);
+function K(label, v, size, bind) {
+  const r = size / 2 - 2.5, c = size / 2, C = 2 * Math.PI * r, lit = Math.round(v * 10);
+  let ticks = "";
+  for (let j = 0; j <= 10; j++) {
+    const a = (-135 + 27 * j) * Math.PI / 180, r1 = size / 2 - 0.5, r2 = size / 2 - (j % 5 ? 3 : 4.5);
+    ticks += `<line class="tk${j <= lit ? " lit" : ""}" x1="${f1(c + r1 * Math.sin(a))}" y1="${f1(c - r1 * Math.cos(a))}" x2="${f1(c + r2 * Math.sin(a))}" y2="${f1(c - r2 * Math.cos(a))}"/>`;
+  }
+  return `<div class="K k${size}" data-v="${v.toFixed(3)}" data-c="${f1(C)}"${bind ? ` data-p="${bind}"` : ""}><div class="kw" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}">${ticks}
+    <circle class="kt" cx="${c}" cy="${c}" r="${r}" stroke-dasharray="${f1(0.75 * C)} ${f1(C)}" transform="rotate(135 ${c} ${c})"/>
+    <circle class="kv" cx="${c}" cy="${c}" r="${r}" stroke-dasharray="${f1(Math.max(0.001, v) * 0.75 * C)} ${f1(C)}" transform="rotate(135 ${c} ${c})"/></svg>
+    <i class="cap"></i><i class="ptr" style="transform:rotate(${f1(-135 + 270 * v)}deg)"><b></b></i></div><span>${label}</span></div>`;
+}
+function setKnob(el, v) {
+  el.dataset.v = v.toFixed(3);
+  const C = Number(el.dataset.c), lit = Math.round(v * 10);
+  el.querySelector(".kv").setAttribute("stroke-dasharray", `${f1(Math.max(0.001, v) * 0.75 * C)} ${f1(C)}`);
+  el.querySelector(".ptr").style.transform = `rotate(${f1(-135 + 270 * v)}deg)`;
+  el.querySelectorAll(".tk").forEach((t, j) => t.classList.toggle("lit", j <= lit));
+}
+const sel = (t, on) => `<span class="sel${on ? " on" : ""}">${t}<em>&#9662;</em></span>`;
+const sw = (t, on) => `<span class="hw-sw${on ? " on" : ""}"><i></i>${t}</span>`;
+
+// ================================================================== displays (viewBox 300 x 100)
+let uid = 0;
+const line = pts => pts.map((p, i) => (i ? "L" : "M") + f1(p[0]) + " " + f1(p[1])).join("");
+const GRID = `<path class="gr" d="M0 50H300M75 0V100M150 0V100M225 0V100M0 25H300M0 75H300"/>`;
+function fillUnder(path, close) {
+  const id = "g" + (++uid);
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sc);stop-opacity:.42"/><stop offset="1" style="stop-color:var(--sc);stop-opacity:0"/></linearGradient></defs><path d="${path}${close}" fill="url(#${id})"/>`;
+}
+const svg = b => `<svg viewBox="0 0 300 100" preserveAspectRatio="none">${b}</svg>`;
+function tableVal(kind, m, ph) {
+  if (kind === "FM") return Math.sin(2 * Math.PI * ph + m * 3.2 * Math.sin(2 * Math.PI * 2 * ph));
+  if (kind === "Analog") return (1 - m) * Math.sin(2 * Math.PI * ph) + m * (2 * ph - 1);
+  return (Math.sin(2 * Math.PI * ph) * (1 - m * 0.45) + m * 0.6 * Math.sin(2 * Math.PI * 3 * ph) + m * m * 0.45 * Math.sin(2 * Math.PI * 5 * ph)) * 0.85;
+}
+function tableD(kind, pos) {
+  const F = 14;
+  let out = "";
+  const frame = (m, cls) => {
+    const pts = [], f = m * (F - 1);
+    for (let i = 0; i <= 72; i++) { const ph = i / 72; pts.push([24 + f * 6.6 + ph * 166, 86 - f * 4.6 - tableVal(kind, m, ph) * 13]); }
+    const base = 86 - f * 4.6 + 18;
+    return `<path d="${line(pts)}L${f1(pts[72][0])} ${f1(base)}L${f1(pts[0][0])} ${f1(base)}Z" style="fill:var(--disp)"/><path class="tr ${cls}" d="${line(pts)}"/>`;
+  };
+  // back to front; the frame at the position is drawn where it sits in the stack
+  for (let f = F - 1; f >= 0; f--) {
+    const m = f / (F - 1);
+    if (pos > m && pos <= m + 1 / (F - 1)) out += frame(pos, "");
+    out += frame(m, "dimtr");
+  }
+  if (pos <= 0) out += frame(0, "");
+  return svg(out);
+}
+function waveVal(shape, ph, w) {
+  if (shape === "Saw") return 2 * ph - 1;
+  if (shape === "Square") return ph < w ? 1 : -1;
+  if (shape === "Triangle") return 1 - 4 * Math.abs(ph - 0.5);
+  return Math.sin(2 * Math.PI * ph);
+}
+function waveD(shape, width) {
+  const pts = [], w = 0.1 + width * 0.8;
+  for (let i = 0; i <= 300; i++) pts.push([i, 50 - waveVal(shape, (i / 300 * 2.5) % 1, w) * 34]);
+  const p = line(pts);
+  return svg(GRID + fillUnder(p, "L300 50L0 50Z") + `<path class="tr" d="${p}"/>`);
+}
+function filtD(type, cut, res) {
+  const Q = 0.7 + res * 8, pts = [];
+  for (let i = 0; i <= 150; i++) {
+    const f = Math.pow(2, (i / 150 - cut) * 10), den = Math.sqrt((1 - f * f) ** 2 + (f / Q) ** 2);
+    let H = type === "band" ? (f / Q) / den : 1 / den;
+    if (type === "low24") H *= H;
+    const db = 20 * Math.log10(Math.max(H, 1e-6));
+    pts.push([i * 2, Math.min(104, 22 + (16 - db) * 1.15)]);
+  }
+  const p = line(pts), cx = cut * 300;
+  return svg(GRID + fillUnder(p, "L300 100L0 100Z") + `<path class="gr" style="stroke:var(--sc);opacity:.35" d="M${f1(cx)} 0V100"/><path class="tr" d="${p}"/>`);
+}
+function envD(a, d, s, r) {
+  const xa = 8 + a * 62, xd = xa + 10 + d * 62, xs = xd + 66, xr = xs + 10 + r * 62, ys = 90 - s * 76;
+  const p = `M6 90C${f1(6 + (xa - 6) * 0.2)} ${f1(40)} ${f1(xa - (xa - 6) * 0.4)} 14 ${f1(xa)} 14C${f1(xa + (xd - xa) * 0.15)} ${f1(ys - (ys - 14) * 0.2)} ${f1(xa + (xd - xa) * 0.45)} ${f1(ys)} ${f1(xd)} ${f1(ys)}L${f1(xs)} ${f1(ys)}C${f1(xs + (xr - xs) * 0.15)} ${f1(90 - (90 - ys) * 0.25)} ${f1(xs + (xr - xs) * 0.45)} 90 ${f1(xr)} 90`;
+  const hs = [[xa, 14], [xd, ys], [xs, ys], [xr, 90]].map(h => `<circle class="hd" cx="${f1(h[0])}" cy="${f1(h[1])}" r="4"/>`).join("");
+  return svg(GRID + fillUnder(p, `L${f1(xr)} 100L6 100Z`) + `<path class="tr" d="${p}"/>${hs}`);
+}
+function shapD(drive) {
+  const pts = [], k = 0.6 + drive * 7;
+  for (let i = 0; i <= 100; i++) { const x = i / 50 - 1; pts.push([i * 3, 50 - Math.tanh(x * k) / Math.tanh(k) * 40]); }
+  return svg(GRID + `<path class="gr" d="M0 90L300 10"/><path class="tr" d="${line(pts)}"/>`);
+}
+function lfoD(shape, ph) {
+  const pts = [];
+  for (let i = 0; i <= 300; i++) pts.push([i, 50 - waveVal(shape, (i / 300 * 2) % 1, 0.5) * 34]);
+  const x = (ph % 1) * 150, p = line(pts);
+  return svg(GRID + fillUnder(p, "L300 50L0 50Z") + `<path class="tr" d="${p}"/><circle class="dot" cx="${f1(x)}" cy="${f1(50 - waveVal(shape, ph % 1, 0.5) * 34)}" r="4.5"/>`);
+}
+function scopeD(t, amp) {
+  const pts = [];
+  for (let i = 0; i <= 150; i++) {
+    const x = i / 150;
+    pts.push([i * 2, 50 - (Math.sin(x * 22 + t * 9) * 0.6 + Math.sin(x * 47 - t * 13) * 0.25 + Math.sin(x * 9 + t * 3) * 0.3) * 30 * amp * (0.6 + 0.4 * Math.sin(x * Math.PI))]);
+  }
+  return svg(`<path class="gr" d="M0 50H300"/><path class="tr" d="${line(pts)}"/>`);
+}
+function voiceD(n) {
+  let o = "";
+  for (let i = 0; i < 16; i++) o += `<rect x="${12 + i * 17.6}" y="${i < n ? 22 : 44}" width="12" height="${i < n ? 56 : 12}" rx="2" style="fill:var(--sc);opacity:${i < n ? 0.85 : 0.14}"/>`;
+  return svg(o);
+}
+function subD(t) {
+  const pts = [], r = rng("noise" + Math.floor(t * 12));
+  for (let i = 0; i <= 100; i++) pts.push([i * 3, 50 - Math.sin(i / 100 * Math.PI * 2 * 1.5) * 26 - (r() - 0.5) * 12]);
+  return svg(GRID + `<path class="tr" d="${line(pts)}"/>`);
+}
+
+// ================================================================== one synth
+const MM = [["LFO 1", "Filter 1 cutoff", 0.5], ["Envelope 2", "A position", 0.7], ["Velocity", "Amp level", 0.35], ["Mod wheel", "LFO 1 rate", -0.3], ["Key", "Filter 2 cutoff", 0.22], ["LFO 2", "Pan", -0.45]];
+function build(skin) {
+  const r = rng("look"), small = names => names.map(n => K(n, 0.1 + 0.8 * r(), 30)).join("");
+  const P = { "o0.pos": 0.42, "o1.pos": 0.3, "o2.pos": 0.5, "f1.cut": 0.56, "f1.res": 0.5, "f2.cut": 0.62, "f2.res": 0.35, "sh.drive": 0.4, "env.a": 0.12, "env.d": 0.45, "env.s": 0.6, "env.r": 0.5, "l1.rate": 0.3, "l2.rate": 0.55 };
+  const osc = i => {
+    const o = TRACK.osc[i], wt = o[0] === "Wavetable";
+    return `<section class="B t-osc" style="flex:354 1 0"><header><i class="led"></i><h4>Oscillator ${"ABC"[i]}</h4>${sel(o[0])}${sel(o[1])}</header><div class="D" data-d="o${i}"></div>
+      <div class="Kr">${K(wt ? "Position" : "Width", P[`o${i}.pos`], 56, `o${i}.pos`)}<div class="Kg" style="--n:6">${small(["Octave", "Semi", "Fine", "Level", "Pan", "Random", "Unison", "Detune", "Spread", "Phase", "FM"])}</div></div></section>`;
+  };
+  const mm = MM.map(m => `<div>${sel(m[0])}<s>&#9654;</s>${sel(m[1])}<span class="amt"><i style="${m[2] >= 0 ? `left:50%;width:${m[2] * 50}%` : `left:${50 + m[2] * 50}%;width:${-m[2] * 50}%`}"></i></span></div>`).join("") +
+    `<div class="none">${sel("None")}<s>&#9654;</s>${sel("None")}<span class="amt"></span></div>`.repeat(2);
+  let keys = "";
+  for (let i = 0; i < 42; i++) keys += `<i${[16, 18, 20].includes(i) ? ' class="on"' : ""}></i>`;
+  for (let i = 0; i < 41; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) keys += `<u style="left:${((i + 1) / 42 * 100 - 0.85).toFixed(2)}%"></u>`;
+  const html = `<div class="S skin-${skin}" style="--c:${TRACK.color}">${[25, -40, 70, 10].map((a, n) => `<i class="screw s${n}" style="--r:${a}deg"></i>`).join("")}
+    <div class="S-head"><div class="S-id"><em class="brand">otodaw</em><span>Synth</span><div class="tape"><i></i>${TRACK.name}</div></div><div class="S-pre"><i>&#9664;</i><b>${TRACK.preset}</b><i>&#9654;</i></div><span class="S-btn">Save</span>
+      <i class="grow"></i><div class="S-stat"><small>Voices</small><b data-voices>4</b></div><div class="S-scope" data-d="scope"></div><div class="S-meter"><i></i><i></i></div></div>
+    <div class="S-row" style="height:262px">${osc(0)}${osc(1)}${osc(2)}
+      <section class="B t-sub" style="flex:118 1 0"><header><h4>Sub, noise</h4></header><div class="D" data-d="sub"></div><div class="Kg" style="--n:2;flex:none">${small(["Sub", "Octave", "Noise", "Colour"])}</div></section></div>
+    <div class="S-row" style="height:214px">
+      <section class="B t-filter" style="flex:4.4 1 0"><header><h4>Filter 1</h4>${sel("Low 24")}</header><div class="D" data-d="f1"></div><div class="Kr">${K("Cutoff", P["f1.cut"], 56, "f1.cut")}${K("Resonance", P["f1.res"], 40, "f1.res")}<div class="Kg" style="--n:3">${small(["Drive", "Key", "Envelope"])}</div></div></section>
+      <section class="B t-shaper" style="flex:2.4 1 0"><header><h4>Shaper</h4>${sel("Soft")}</header><div class="D" data-d="sh"></div><div class="Kr" style="justify-content:space-around">${K("Drive", P["sh.drive"], 40, "sh.drive")}${K("Mix", 0.7, 40)}</div></section>
+      <section class="B t-filter" style="flex:4 1 0"><header><h4>Filter 2</h4>${sel("Band 12")}${sel("Serial")}</header><div class="D" data-d="f2"></div><div class="Kr">${K("Cutoff", P["f2.cut"], 56, "f2.cut")}${K("Resonance", P["f2.res"], 40, "f2.res")}<div class="Kg" style="--n:1">${small(["Key"])}</div></div></section>
+      <section class="B t-amp" style="flex:2.6 1 0"><header><h4>Amp</h4></header><div class="D" data-d="amp"></div><div class="Kr" style="justify-content:space-around">${K("Gain", 0.7, 40)}${small(["Pan", "Velocity"])}</div></section>
+      <section class="B t-voice" style="flex:4.6 1 0"><header><h4>Voice</h4>${sw("Mono")}${sw("Legato")}${sw("MPE")}</header><div class="D" data-d="voice"></div><div class="Kg" style="--n:4;flex:none">${small(["Voices", "Glide", "Bend", "Tune"])}</div></section></div>
+    <div class="S-row" style="height:204px">
+      <section class="B t-env" style="flex:5 1 0"><header><h4>Envelope</h4>${sw("Amp", true)}${sw("2")}${sw("3")}</header><div class="D" data-d="env"></div><div class="Kr" style="justify-content:space-around">${["Attack", "Decay", "Sustain", "Release"].map((n, i) => K(n, P["env." + "adsr"[i]], 40, "env." + "adsr"[i])).join("")}</div></section>
+      <section class="B t-lfo" style="flex:3.2 1 0"><header><h4>LFO 1</h4>${sel("Sine")}${sel("1/2")}</header><div class="D" data-d="l1"></div><div class="Kr" style="justify-content:space-around">${K("Rate", P["l1.rate"], 40, "l1.rate")}${small(["Phase"])}${sw("Retrigger", true)}</div></section>
+      <section class="B t-lfo" style="flex:3.2 1 0"><header><h4>LFO 2</h4>${sel("Triangle")}${sel("Free")}</header><div class="D" data-d="l2"></div><div class="Kr" style="justify-content:space-around">${K("Rate", P["l2.rate"], 40, "l2.rate")}${small(["Phase"])}${sw("Retrigger")}</div></section>
+      <section class="B t-mod" style="flex:6 1 0"><header><h4>Modulation</h4></header><div class="mm">${mm}</div></section></div>
+    <div class="S-bottom"><div class="wheels"><i></i><i></i></div><div class="S-keys">${keys}</div></div></div>`;
+  return { html, P, skin, d: {}, ph: [0, 0] };
+}
+const STATIC = {
+  f1: i => filtD("low24", i.P["f1.cut"], i.P["f1.res"]), f2: i => filtD("band", i.P["f2.cut"], i.P["f2.res"]), sh: i => shapD(i.P["sh.drive"]),
+  env: i => envD(i.P["env.a"], i.P["env.d"], i.P["env.s"], i.P["env.r"]), o2: i => waveD(TRACK.osc[2][1], i.P["o2.pos"]),
+};
+const insts = [];
+function drawStatic(inst, id) { if (STATIC[id]) inst.d[id].innerHTML = STATIC[id](inst); }
+
+function drawPicks() {
+  document.querySelectorAll("[data-pick]").forEach(b => {
+    const on = picks.look === b.dataset.pick;
+    b.className = "pbtn" + (on ? " on" : "");
+    b.textContent = (on ? "Picked " : "Pick ") + b.dataset.letter;
+  });
+}
+function fitAll() {
+  for (const inst of insts) {
+    const outer = inst.root.parentElement, s = Math.min(1, outer.clientWidth / 1180);
+    inst.root.style.transform = `scale(${s})`;
+    inst.scale = s;
+    outer.style.height = Math.ceil(inst.root.offsetHeight * s) + "px";
+  }
+}
+{
+  const root = document.getElementById("looks");
+  for (const [k, title, text] of LOOKS) {
+    const inst = build(k);
+    const sec = document.createElement("div");
+    sec.className = "sec";
+    sec.innerHTML = `<h2>${title}</h2><p class="q">${text}</p><div class="fit">${inst.html}</div><button class="pbtn" data-pick="${k}" data-letter="${title[0]}"></button>`;
+    root.append(sec);
+    inst.root = sec.querySelector(".S");
+    inst.root.querySelectorAll("[data-d]").forEach(e => { inst.d[e.dataset.d] = e; });
+    inst.voices = inst.root.querySelector("[data-voices]");
+    inst.meters = inst.root.querySelectorAll(".S-meter i");
+    for (const id of Object.keys(STATIC)) drawStatic(inst, id);
+    insts.push(inst);
+  }
+  drawPicks();
+  fitAll();
+}
+addEventListener("resize", fitAll);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pick]");
+  if (!b) return;
+  if (picks.look === b.dataset.pick) delete picks.look; else picks.look = b.dataset.pick;
+  save();
+  drawPicks();
+});
+
+document.addEventListener("click", e => {
+  const t = e.target.closest(".hw-sw");
+  if (t) t.classList.toggle("on");
+});
+// turn a knob: drag up or down, double-click for the middle
+document.addEventListener("pointerdown", e => {
+  const k = e.target.closest(".K");
+  if (!k || e.button !== 0) return;
+  const inst = insts.find(i => i.root.contains(k)), y0 = e.clientY, v0 = Number(k.dataset.v);
+  const move = ev => {
+    const v = Math.max(0, Math.min(1, v0 - (ev.clientY - y0) / 160));
+    setKnob(k, v);
+    const p = k.dataset.p;
+    if (p) { inst.P[p] = v; drawStatic(inst, p.split(".")[0]); }
+  };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  e.preventDefault();
+});
+document.addEventListener("dblclick", e => {
+  const k = e.target.closest(".K");
+  if (!k) return;
+  const inst = insts.find(i => i.root.contains(k));
+  setKnob(k, 0.5);
+  if (k.dataset.p) { inst.P[k.dataset.p] = 0.5; drawStatic(inst, k.dataset.p.split(".")[0]); }
+});
+
+// the moving parts: wavetable position (moved by LFO 1), LFO dots, scopes, voices, meters
+let last = 0, prev = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  if (ms - last < 45) return;
+  const dt = Math.min(0.2, (ms - (prev || ms)) / 1000), t = ms / 1000;
+  last = ms;
+  prev = ms;
+  for (const inst of insts) {
+    const b = inst.root.getBoundingClientRect();
+    if (inst.drawn && (b.bottom < 0 || b.top > innerHeight)) continue;
+    inst.drawn = true;
+    inst.ph[0] += dt * (0.08 + inst.P["l1.rate"] * 1.6);
+    inst.ph[1] += dt * (0.08 + inst.P["l2.rate"] * 1.6);
+    const l1 = Math.sin(2 * Math.PI * inst.ph[0]);
+    for (let i = 0; i < 2; i++) inst.d["o" + i].innerHTML = tableD(TRACK.osc[i][1], Math.max(0, Math.min(1, inst.P[`o${i}.pos`] + (i ? -0.1 : 0.16) * l1)));
+    inst.d.l1.innerHTML = lfoD("Sine", inst.ph[0]);
+    inst.d.l2.innerHTML = lfoD("Triangle", inst.ph[1]);
+    const amp = 0.65 + 0.3 * Math.sin(t * 1.3);
+    inst.d.scope.innerHTML = scopeD(t, amp);
+    inst.d.amp.innerHTML = scopeD(t * 0.7 + 4, amp);
+    inst.d.sub.innerHTML = subD(t);
+    const n = 3 + Math.round(1.5 + 1.5 * Math.sin(t * 0.9));
+    inst.d.voice.innerHTML = voiceD(n);
+    inst.voices.textContent = n;
+    inst.meters[0].style.setProperty("--w", (38 + amp * 45 + Math.sin(t * 17) * 4).toFixed(0) + "%");
+    inst.meters[1].style.setProperty("--w", (36 + amp * 45 + Math.sin(t * 19 + 1) * 4).toFixed(0) + "%");
+  }
+}
+requestAnimationFrame(frame);
+loadPicks();
+</script>
+</body>
+</html>

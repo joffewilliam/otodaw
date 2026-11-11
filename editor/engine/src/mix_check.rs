@@ -5,7 +5,7 @@
 //! when there are any. Lives in this crate so `editor/model` and `editor/core` can both call it.
 //!
 //! The thresholds come from real renders (the song `Testing`, `daw_test_riddim`) against
-//! professional mixes the user owns (docs/daw_commands.md, "Problems in a render"). A window is
+//! professional mixes the user owns (docs/guide/levels.md, "Problems in a render"). A window is
 //! about three seconds of music, as in that calibration.
 
 use crate::fft::Rfft;

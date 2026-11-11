@@ -1,4 +1,4 @@
-"""The command layer of the music creator app (docs/daw.md, docs/daw_commands.md).
+"""The command layer of the music creator app (docs/daw.md, docs/guide).
 
     python tools/music/daw/daw.py [--who <name>] <song> <command ...>   one command
     python tools/music/daw/daw.py [--who <name>] <song> -              many commands from stdin, one per line
@@ -2547,7 +2547,7 @@ def c_help(s, a):
     lines = ["daw.py <song> <command>   or   daw.py <song> -   (commands from stdin, one per line, # comments)"]
     for c in COMMANDS.values():
         lines.append(f"  {c.usage[0]}")
-    lines.append("help <command> shows options and examples; docs/daw_commands.md is the full guide")
+    lines.append("help <command> shows options and examples; docs/guide/index.md lists the guide's topics")
     return lines
 
 

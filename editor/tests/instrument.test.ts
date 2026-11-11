@@ -1,5 +1,5 @@
 // Tests for src/rack/instrument_model.ts: what a track plays, the command lines the instrument
-// panel sends (docs/daw_commands.md, "Built-in instruments"), and how values show and move.
+// panel sends (docs/guide/instruments.md, "Built-in instruments"), and how values show and move.
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -137,7 +137,7 @@ test("a layer track and an arpeggiator are read with the song file's defaults", 
   assert.deepEqual(layerChoices(lay, "plain"), ["bass", "lead"]);
 });
 
-test("the layer and arpeggiator lines are the commands in docs/daw_commands.md", () => {
+test("the layer and arpeggiator lines are the commands in docs/guide/layers.md", () => {
   assert.equal(arpLine("bass", { mode: "updown" }), "track arp bass updown");
   assert.equal(arpLine("bass", { rate: "1/16t" }), "track arp bass rate=1/16t");
   assert.equal(arpLine("bass", { gate: 0.5 }), "track arp bass gate=0.5");

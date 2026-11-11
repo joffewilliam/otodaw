@@ -434,7 +434,7 @@ async fn lists_the_tools_with_instructions() {
     let (c, _g) = connect_as(&srv, "claude").await;
     let info = c.peer_info().unwrap();
     assert_eq!(info.server_info.as_ref().unwrap().name, "music-editor");
-    assert!(info.instructions.as_deref().unwrap().contains("Call guide once"));
+    assert!(info.instructions.as_deref().unwrap().contains("Call guide first, with no topic"));
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
@@ -454,8 +454,13 @@ async fn lists_the_tools_with_instructions() {
             || (!a.read_only_hint.unwrap_or(false) && (a.destructive_hint.unwrap_or(true) || a.open_world_hint.unwrap_or(true)));
         assert!(!asks, "Codex would ask before {}", t.name);
     }
+    // guide takes an optional topic
+    let guide = tools.iter().find(|t| t.name == "guide").unwrap();
+    assert_eq!(guide.input_schema["properties"]["topic"]["type"], "string");
+    assert!(guide.input_schema.get("required").is_none());
+    assert!(guide.description.as_deref().unwrap().contains("Call it first"));
     let (g, err) = call(&c, "guide", json!({})).await;
-    assert!(!err && g.starts_with("# Music creator app: commands"), "{}", &g[..80.min(g.len())]);
+    assert!(!err && g.starts_with("# Song agent guide"), "{}", &g[..80.min(g.len())]);
     c.cancel().await.unwrap();
 }
 
@@ -1020,7 +1025,9 @@ async fn no_tool_runs_while_the_user_records() {
     let (t, err) = call(&c, "status", json!({})).await;
     assert!(!err && t.contains("song:"), "{t}");
     let (g, err) = call(&c, "guide", json!({})).await;
-    assert!(!err && g.starts_with("# Music creator app"));
+    assert!(!err && g.starts_with("# Song agent guide"));
+    let (g, err) = call(&c, "guide", json!({"topic": "levels"})).await;
+    assert!(!err && g.starts_with("# The levels tool"), "{g}");
     // and everything works again once the user stops
     host.recording.store(false, AtomicOrdering::SeqCst);
     let (t, err) = call(&c, "run", json!({"commands": "show tracks"})).await;
@@ -1085,6 +1092,39 @@ async fn levels_render_and_measure() {
     c.cancel().await.unwrap();
 }
 
+/// `guide` gives a small index; `guide` with a topic gives that topic's file. Every topic the
+/// index names answers, and an unknown one is an error that lists the topics.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guide_is_an_index_and_one_file_per_topic() {
+    use crate::mcp::guide;
+    let s = Scratch::new("guide_tree");
+    let (srv, _) = start(&s);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    let (index, err) = call(&c, "guide", json!({})).await;
+    assert!(!err && index.starts_with("# Song agent guide"), "{}", &index[..80.min(index.len())]);
+    assert!(index.chars().count() <= guide::INDEX_LIMIT, "the index has {} characters", index.chars().count());
+    assert!(index.contains("`help <command>` prints the usage, options and examples") && index.contains("## Order of work"));
+    let names = guide::listed(&index);
+    assert!(names.len() >= 26 && names.contains(&"clips".to_string()), "{names:?}");
+    for name in &names {
+        let (t, err) = call(&c, "guide", json!({"topic": name})).await;
+        assert!(!err, "{name}: {t}");
+        let n = t.chars().count();
+        assert!(n > 200 && n <= guide::TOPIC_LIMIT, "{name} has {n} characters");
+        assert_ne!(t, index, "{name}");
+    }
+    // an empty topic is the index
+    let (t, err) = call(&c, "guide", json!({"topic": " "})).await;
+    assert!(!err && t == index);
+    let (t, err) = call(&c, "guide", json!({"topic": "drums"})).await;
+    assert!(err, "{t}");
+    assert!(t.starts_with("No guide topic 'drums'. The topics are: "), "{t}");
+    for name in &names {
+        assert!(t.contains(name.as_str()), "the error lacks {name}: {t}");
+    }
+    c.cancel().await.unwrap();
+}
+
 /// The guide and the server's instructions tell the agent about the transport tools, `levels` and
 /// the newer commands.
 #[tokio::test(flavor = "multi_thread")]
@@ -1092,13 +1132,21 @@ async fn the_guide_covers_the_new_tools_and_commands() {
     let s = Scratch::new("guide_new");
     let (srv, _) = start(&s);
     let (c, _g) = connect_as(&srv, "codex").await;
-    let (g, err) = call(&c, "guide", json!({})).await;
-    assert!(!err);
-    for word in [
-        "## The editor's tools: transport and levels", "levels render=", "levels source=live", "`play`", "`seek`", "`loop`", "`record`",
-        "clip take", "automate clip", "clip warp", "track layer", "track arp", "consolidate", "template new", "plate", "convolution", "vocoder", "spectrum", "x@80p-40t7",
+    for (topic, words) in [
+        ("levels", &["## Transport tools", "levels render=", "levels source=live", "`play`", "`seek`", "`loop`", "`record`"][..]),
+        ("audio_clips", &["clip take", "clip warp"][..]),
+        ("automation", &["automate clip"][..]),
+        ("layers", &["track layer", "track arp"][..]),
+        ("clips", &["consolidate"][..]),
+        ("song", &["template new"][..]),
+        ("effect_types", &["plate", "convolution", "vocoder", "spectrum"][..]),
+        ("named_patterns", &["x@80p-40t7"][..]),
     ] {
-        assert!(g.contains(word), "the guide lacks {word}");
+        let (g, err) = call(&c, "guide", json!({"topic": topic})).await;
+        assert!(!err, "{topic}: {g}");
+        for word in words {
+            assert!(g.contains(word), "the guide topic {topic} lacks {word}");
+        }
     }
     let info = c.peer_info().unwrap();
     let ins = info.instructions.as_deref().unwrap();

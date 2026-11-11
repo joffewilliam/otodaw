@@ -6,7 +6,7 @@
     "createUpdaterArtifacts": true,
     "resources": {
       "../target/release/music-plughost.exe": "music-plughost.exe",
-      "gen/public/daw_commands.md": "docs/daw_commands.md",
+      "gen/public/guide/": "docs/guide/",
       "../../docs/licences.md": "docs/licences.md",
       "../../docs/licences.txt": "docs/licences.txt",
       "../../docs/music_research/genres/": "docs/music_research/genres/",

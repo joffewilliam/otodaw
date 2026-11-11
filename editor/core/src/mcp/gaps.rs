@@ -1,6 +1,5 @@
 //! The project and library tools: what the page does with its File menu, Versions list, Open backup,
-//! plugin presets and sample folders, for the agent (docs/daw_commands.md, "Projects, versions and
-//! library tools"). Each tool runs the code the page's handler runs (the `Host` methods, `project`,
+//! plugin presets and sample folders, for the agent (docs/guide/projects.md). Each tool runs the code the page's handler runs (the `Host` methods, `project`,
 //! `backups`, `versions`, `presets`, `midi`), under the rules the other tools keep:
 //!
 //! - A tool that changes something works only during an agent turn, never while a recording is

@@ -488,11 +488,12 @@ pub fn project_close(handle: AppHandle) {
     close_open(&handle);
 }
 
-/// Help > Agent command guide: docs/daw_commands.md in the default app for .md files.
+/// Help > Agent command guide: docs/guide/index.md in the default app for .md files. The topic
+/// files it names are beside it.
 #[tauri::command]
 pub fn open_guide(app: State<App>) -> Result<(), String> {
     let s = settings(&app)?;
-    let f = s.code.join("docs").join("daw_commands.md");
+    let f = s.code.join("docs").join("guide").join("index.md");
     if !f.is_file() {
         return Err(format!("No guide at {}.", f.display()));
     }

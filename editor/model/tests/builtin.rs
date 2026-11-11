@@ -1,4 +1,4 @@
-//! Built-in instruments on tracks (Rust only; docs/daw_commands.md "Built-in instruments",
+//! Built-in instruments on tracks (Rust only; docs/guide/instruments.md "Built-in instruments",
 //! docs/model.md "Built-in instruments"): `track set <t> instrument=synth|drums|sampler`, their
 //! presets, samples and values, undo, automation and the song file.
 

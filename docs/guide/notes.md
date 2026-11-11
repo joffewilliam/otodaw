@@ -1,0 +1,59 @@
+# Note text, swing, accents and keys on note clips
+
+`clip <track> <bars> <sample> notes "<text>"` places a note clip (topic `clips`). To change single
+notes, use `roll` (topic `roll`).
+
+## Note text
+
+A note clip's `notes` are scale degrees, one token a step, `|` between bars. They read against the clip's `key=`, else the key of the section the clip starts in, else the song key.
+
+| Token | Means |
+|---|---|
+| `5` | the 5th of the scale in the clip's octave (`octave=`, 1 by default) |
+| `5'`, `5,` | an octave up, an octave down (`5''` two up) |
+| `b3`, `#4` | a degree of the major scale lowered or raised a semitone |
+| `n3` | the major scale's 3rd, as it is (a note outside a minor key) |
+| `.` | hold the note one more step |
+| `-` | rest |
+| `5v90` | velocity 90 (1 to 127; no `v` is 127). The clip's `vel=` scales it |
+| `5p-40` | pan: -100 (left) to 100 (right); no `p` is centred. A balance like a track's: the far side keeps its level, the near side drops to 1 - \|pan\| |
+| `5c15` | fine pitch in cents: -100 to 100; no `c` is in tune |
+| `5r64` | release velocity 1 to 127, the velocity of the note off (MIDI, VST3, CLAP); no `r` is the default, 0, as before the mark existed |
+| `5m` | muted: kept in the text, not played |
+| `~5` | slide: the note before glides into it without a new attack, even with gaps or no `glide=` (60 ms then) |
+| `;` | starts another voice: the voices play at once and have the same number of bars (chords) |
+
+A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, so a note can start and end
+on a 1/48 beat. Marks combine in this order: `~b3'v90p-40c15r64m`. A `+` may come before a pan or
+fine pitch (`p+40`); 0 is the same as no mark and is written without it (`r` has no 0: no mark is
+the default). Text written before the
+marks existed reads and plays as it always did. A plugin instrument gets pan and
+fine pitch as note expressions (pan and tuning). A plugin instrument gets the
+release velocity as the velocity of the note off; the built-in instruments ignore it, and
+`export midi` writes it as the note off velocity.
+
+`clip split` on a note clip needs a place on its 1/12-beat grid (1/48 for text with marks). A place is kept
+to a millionth of a beat, so a third (`1.333333`) or a sixth (`1.166667`) of a beat counts as on the grid.
+
+## Swing, accents and keys on note clips
+
+`swing=` and `accent=` go on a note clip or on its track (`track set <track> swing=58`). A clip's value beats its track's.
+
+- `swing=` is a percent from 50 to 80, as in patterns: 50 is straight, 66.7 is triplet, and every second step of a bar plays later. The step is the bar's own cell: a bar of 16 cells swings 16ths, a bar of 8 cells swings 8ths. A note that ends on a late step ends later too.
+- `accent=` is a list of velocity scales from 0 to 2, one a step (`accent="1 .6 .8 .6"`). The list repeats and starts over at each bar. It scales velocities typed on notes too, the result stays in 1 to 127, and the clip's `vel=` applies after it.
+- `swing=none` and `accent=none` clear the value. On a clip that means following the track again. To play one clip plain under a swung or accented track, use `swing=50` or `accent=1` on the clip.
+- `key="E major"` on a clip, or on a section (`section end 57-64 key="E major"`), sets the key the degrees read against. `key=none` clears it. A clip reads its own key, else the key of the section it starts in, else the song key. A clip plays its whole length in that one key.
+- The notes of a pattern (`pattern notes`) stay as the pattern writes them: a track's `swing=` and `accent=` are for its note clips, and a section's `key=` doesn't change them. They read the song key.
+
+## Writing bounce
+
+A part bounces when it leaves space and leans off the beat.
+
+- Use 16 cells to a bar for busy parts.
+- Leave space on the beat and put notes on off-beats: `- 1 - 5 - - 3 -`.
+- Use short notes rather than held ones: follow a note with `-`, not `.`.
+- Set `swing=` from 54 to 62 for a loose bounce, or 66.7 for triplet.
+- Set `accent=` for the pulse rather than typing a velocity on every note.
+- Use `sidechain <tracks...> from <key>` so the mix pumps with the kick, where the style has one: `sidechain bass pad from kick depth=6dB`.
+
+An example with all of it: `clip marimba 9-24 notes "- 1 - 5 - - 3 - - 1 - 5 - 1' - 3" octave=4 swing=58 accent="1 .6 .8 .6"`.

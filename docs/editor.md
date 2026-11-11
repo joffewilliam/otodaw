@@ -157,7 +157,7 @@ What this means for the swap:
   track includes the render window, so it also can't reuse the whole-song cache. The worker
   renders the whole song.
 - A new sound costs more. The first `synth` build of a Surge sound takes about 2 minutes, then
-  it's cached (`docs/daw_commands.md`). Loading a VST3 in Pedalboard on Windows waits 10 to 40
+  it's cached (`docs/guide/samples.md`). Loading a VST3 in Pedalboard on Windows waits 10 to 40
   seconds (`engine.py`), so the worker keeps loaded plugins.
 
 ## 4. Hand edits guide the agent
@@ -177,7 +177,7 @@ first and takes them as direction.
 
 - When an agent command touches a track or clip you changed since its last turn, the command's
   output adds one line: `you changed hat volume at 22:04 (-3 dB -> -6 dB)`.
-- The agent guide (`docs/daw_commands.md`) gets these rules:
+- The agent guide (`docs/guide/user.md`) gets these rules:
   - Treat the user's edits as direction. Keep them, and carry the same intent to similar places
     when it fits (the hats in `drop2a` went down 3 dB, so check the hats in `drop1a`).
   - Change something the user edited only when the song needs it, and say why in the turn
@@ -407,7 +407,7 @@ Ctrl+Y) are `edit` with `undo` or `redo`. A simple edit on `riddim_01` (7082 lin
 | `changes` | What the user or another agent changed since the agent's last `changes` (part 4). |
 | `picks` | The user's picks since the last `picks`, and the offers still open (part 6). |
 | `status` | The open song, the play position in bars, the loop, whether the render worker is busy, and a batch running in the background with its output. |
-| `guide` | The full command guide, `docs/daw_commands.md`. |
+| `guide` | The command guide (`docs/guide`). With no `topic`: a short index with how commands are run, the order of work and the list of topics. With a `topic`: that topic's file. An unknown topic is an error that lists the topics. |
 | `play` | Starts the open song, from a bar or section when given. |
 | `stop` | Stops playback the agent started. |
 | `seek` | Moves the play position to a bar or the start of a section. |
@@ -630,7 +630,7 @@ New commands:
 | `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
-| `roll <track> <bar[:beat]> ...` | A note clip's notes one by one: add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip, bars (`docs/daw_commands.md`, Note text) |
+| `roll <track> <bar[:beat]> ...` | A note clip's notes one by one: add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip, bars (`docs/guide/roll.md`) |
 
 ### The piano roll
 
@@ -719,7 +719,7 @@ to stamp it with its first note on the clicked pitch; in a song with a key, a ri
 follows it (the same scale steps from the clicked note). Notes past the clip's end are left out.
 The stamp is a few `roll add` lines sent as one batch, so one undo step (notes that start
 together are one line). An agent has no riff list: it adds a chord with `roll ... add` and the
-note names, and inverts by `roll ... set <note> note=` (`docs/daw_commands.md`).
+note names, and inverts by `roll ... set <note> note=` (`docs/guide/roll.md`).
 
 **Tools list.** Picking an entry runs it on the selected notes, or on every note when none is
 selected; each is one `roll` line, so one undo step. Chop in 2, 4 or 8, or by the snap. Arp up,
@@ -738,7 +738,7 @@ value of the notes under the pointer to its height (only the selected notes, whe
 selected). Double-click a bar to set it back to the default (127, centred, in tune, release 0). Each drag or
 double-click is one `roll ... set <notes> vel=|pan=|fine=|release=` line, so it is one undo step. A click
 without a drag waits 280 ms before it is sent, so a double-click makes one edit, not two. The
-values are the note text's `v`, `p`, `c` and `r` marks (`docs/daw_commands.md`, "Note text"); the
+values are the note text's `v`, `p`, `c` and `r` marks (`docs/guide/notes.md`, "Note text"); the
 offline render and live playback both play velocity, pan and fine pitch
 (`editor/songrender/src/notes.rs`).
 
@@ -791,7 +791,7 @@ They are kept in `sample-tags.json` beside the settings file (`%APPDATA%\music-e
 folder of `MUSIC_SETTINGS`), keyed by library id: `{ "favourites": [ids], "tags": { id: [tags] } }`
 (`music_model::userlib`). Plugin preset favourites are in `settings.toml` (`[preset_favourites]`);
 that file is written only by the app (`editor_core::settings`, with comment-keeping TOML editing),
-while the `favourite` and `tag` commands (`docs/daw_commands.md`) run in the model, which has no
+while the `favourite` and `tag` commands (`docs/guide/samples.md`) run in the model, which has no
 settings writer, so the library marks have a file of their own. The file is written whole through a
 temp file, so a kill leaves the old or the new one. It is not touched by a rescan of the library,
 a restart, or song undo; marks of a sample the index no longer has stay in the file and are not
@@ -883,7 +883,7 @@ waveform and the slices come from the peak cache (`waveform.ts`), so the lines a
 Each change is one command, so one undo step. Until the new peaks come in, the panel shows the
 starts it sent. A slice of a sample (`loop.3`) as the sampler's sample has no editor.
 
-Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
+Model commands (`docs/guide/named_patterns.md`): `pattern new`, `clone`, `rename`,
 `set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
 works.
 
@@ -1039,7 +1039,7 @@ them and refuses to render a sample that has one.
 the selected clips of one track become one new sample and one clip, as one Undo step. The render has
 each clip's gain, fades, stretch and reverse, not the track's effects. Clips on more than one track,
 and note clips, are refused with the reason. A right-click on a clip still deletes it (FL Studio); the clip menu below has Delete too. Line: `consolidateLine` in `model.ts`; command:
-`daw_commands.md`.
+`docs/guide/clips.md`.
 
 - Paste puts the copied clips at the playhead, snapped (Snap in the corner), keeping their places
   around the first one. Clips copied from one track go on the selected track: the plain track all

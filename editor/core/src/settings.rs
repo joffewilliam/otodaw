@@ -1061,8 +1061,8 @@ mod tests {
     fn install_folder(d: &Path) -> PathBuf {
         let code = d.join("Music editor");
         std::fs::create_dir_all(code.join("tools/music/framework/recipes")).unwrap();
-        std::fs::create_dir_all(code.join("docs")).unwrap();
-        std::fs::write(code.join("docs/daw_commands.md"), "").unwrap();
+        std::fs::create_dir_all(code.join("docs/guide")).unwrap();
+        std::fs::write(code.join("docs/guide/index.md"), "").unwrap();
         assert!(music_model::paths::installed_code(&code));
         code
     }
