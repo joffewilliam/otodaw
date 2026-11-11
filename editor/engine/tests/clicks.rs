@@ -96,11 +96,12 @@ impl Stepper {
     }
 }
 
-/// Worst sideband (dBc) of a 1 kHz tone while `set` gets a sweep at `rate` updates a second.
-fn sideband(rate: f64, spec: GraphSpec, mut set: impl FnMut(&mut Engine, f64)) -> f64 {
+/// Worst sideband (dBc) of a 1 kHz tone while `set` gets a sweep at `rate` updates a second,
+/// through `cb`-frame device callbacks.
+fn sideband(rate: f64, cb: usize, spec: GraphSpec, mut set: impl FnMut(&mut Engine, f64)) -> f64 {
     let (mut eng, mut audio) = start(spec);
     let mut st = Stepper { rate, last: -1 };
-    let out = run(&mut eng, &mut audio, 2 * 48000 + BLOCK, BLOCK, |f, e| {
+    let out = run(&mut eng, &mut audio, 2 * 48000 + 1024, cb, |f, e| {
         if let Some(x) = st.due(f) {
             set(e, x);
         }
@@ -112,11 +113,13 @@ fn sideband(rate: f64, spec: GraphSpec, mut set: impl FnMut(&mut Engine, f64)) -
 #[test]
 fn a_fader_moved_30_or_60_times_a_second_makes_no_zipper_noise() {
     let src = data(sine(1000.0, 0.5, LEN));
-    for rate in [30.0, 60.0] {
-        let vol = sideband(rate, song(&src, |_, _| {}), |e, x| e.set_fader(NodeId(1), (-40.0 * x) as f32, 0.0, false));
-        let pan = sideband(rate, song(&src, |_, n| n.pan = -1.0), |e, x| e.set_fader(NodeId(1), 0.0, (-1.0 + 2.0 * x) as f32, false));
+    // device callbacks of 256 frames, 10 ms (480, a shared-mode Windows device) and 1024
+    for (rate, cb) in [(30.0, 256), (60.0, 256), (30.0, 480), (60.0, 480), (30.0, 1024), (60.0, 1024)] {
+        let vol = sideband(rate, cb, song(&src, |_, _| {}), |e, x| e.set_fader(NodeId(1), (-40.0 * x) as f32, 0.0, false));
+        let pan = sideband(rate, cb, song(&src, |_, n| n.pan = -1.0), |e, x| e.set_fader(NodeId(1), 0.0, (-1.0 + 2.0 * x) as f32, false));
         let send = sideband(
             rate,
+            cb,
             song(&src, |s, n| {
                 n.output = Output::None;
                 n.sends.push(SendSpec { to: NodeId(2), level_db: 0.0, pre_fader: false });
@@ -124,9 +127,10 @@ fn a_fader_moved_30_or_60_times_a_second_makes_no_zipper_noise() {
             }),
             |e, x| e.set_send(NodeId(1), 0, (-40.0 * x) as f32),
         );
-        let master = sideband(rate, song(&src, |_, _| {}), |e, x| e.set_master_gain((-40.0 * x) as f32));
+        let master = sideband(rate, cb, song(&src, |_, _| {}), |e, x| e.set_master_gain((-40.0 * x) as f32));
         for (name, v) in [("volume", vol), ("pan", pan), ("send", send), ("master gain", master)] {
-            assert!(v < -70.0, "{name} at {rate} updates a second: sidebands at {v:.1} dBc");
+            println!("{name} at {rate} updates a second, {cb}-frame callbacks: sidebands at {v:.1} dBc");
+            assert!(v < -70.0, "{name} at {rate} updates a second, {cb}-frame callbacks: sidebands at {v:.1} dBc");
         }
     }
 }
