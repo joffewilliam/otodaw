@@ -374,6 +374,8 @@ struct Row {
     /// Half points for everything else: 2 for each other word in the name and for each
     /// describing word the sound fits, 1 for one it partly fits.
     fit: i32,
+    /// The search is this instrument's whole name: it is listed first of its kind.
+    whole: bool,
     /// Per term of the search: this row matched it.
     hit: Vec<bool>,
     facts: Option<SoundFacts>,
@@ -406,7 +408,7 @@ impl Row {
     fn new(text: String, test: Option<(String, Option<String>)>, own: Vec<String>, more: Vec<String>, group: String) -> Row {
         let mut have = own.clone();
         have.extend(more);
-        Row { text, test, have, own, group, kind: 0, fit: 0, hit: vec![], facts: None, named: None }
+        Row { text, test, have, own, group, kind: 0, fit: 0, whole: false, hit: vec![], facts: None, named: None }
     }
 
     /// Points from the name alone.
@@ -414,6 +416,7 @@ impl Row {
         self.hit = vec![false; want.terms.len()];
         self.kind = 0;
         self.fit = 0;
+        self.whole = false;
         let asked: Vec<&String> = want.terms.iter().filter(|t| t.kind).filter_map(|t| t.name.as_ref()).collect();
         // a describing word relates a name to a kind only when the name names no other kind
         let another = names_another_kind(&self.have, &asked);
@@ -454,11 +457,12 @@ impl Row {
             key_hits.extend(on_keys);
         }
         // an instrument asked for by its whole name comes first, whatever its words say about a
-        // sound: `warm pad` is the Warm pad before the pads that measure warmer
+        // sound: `warm pad` is the Warm pad before the pads that measure warmer. It is not points:
+        // `harp` still lists the Folk harp after the Harp
         if self.named.is_some() && !self.own.is_empty() {
             let typed: Vec<&String> = want.terms.iter().filter_map(|t| t.name.as_ref()).collect();
             if typed.len() == want.terms.len() && typed.len() == self.own.len() && self.own.iter().all(|w| typed.contains(&w)) {
-                self.fit += 6;
+                self.whole = true;
             }
         }
         key_hits.sort_unstable();
@@ -564,7 +568,7 @@ fn fit_by_name(mut rows: Vec<Row>, want: &Want, named: bool) -> Vec<Row> {
 /// Best first: the kind of instrument, then the rest. Then the shortest name: `Violins - Long` is
 /// the plain form of `Violins - Long Flautando`.
 fn by_fit(a: &Row, b: &Row) -> std::cmp::Ordering {
-    b.kind.cmp(&a.kind).then_with(|| b.fit.cmp(&a.fit)).then_with(|| a.text.len().cmp(&b.text.len())).then_with(|| a.text.cmp(&b.text))
+    b.kind.cmp(&a.kind).then_with(|| b.whole.cmp(&a.whole)).then_with(|| b.fit.cmp(&a.fit)).then_with(|| a.text.len().cmp(&b.text.len())).then_with(|| a.text.cmp(&b.text))
 }
 
 /// Reads the kept test result of every row, tests the rows that have none while there is time,
@@ -632,7 +636,7 @@ fn in_order(mut rows: Vec<Row>, want: &Want) -> Vec<Row> {
     let mut rest = rows.into_iter().peekable();
     while let Some(first) = rest.next() {
         let mut same = vec![first];
-        while rest.peek().is_some_and(|r| r.kind == same[0].kind && r.fit == same[0].fit) {
+        while rest.peek().is_some_and(|r| r.kind == same[0].kind && r.whole == same[0].whole && r.fit == same[0].fit) {
             same.extend(rest.next());
         }
         out.extend(spread_rows(same));
@@ -963,6 +967,25 @@ mod tests {
         let listed = in_order(fit_by_name(vec![pad, ep, warm_ep], &want, true), &want);
         let names: Vec<&str> = listed.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(names, [plugin_cmd("Synth", Some("Keys/Dream EP")), plugin_cmd("Synth", Some("Keys/Mellow EP"))]);
+    }
+
+    #[test]
+    fn a_whole_name_is_listed_first_and_the_other_names_with_the_word_stay() {
+        for search in ["harp", "banjo thing"] {
+            let want = want(search);
+            let named = |name: &str| {
+                let mut r = Row::new(name.to_string(), None, words(name), vec![], "strings".into());
+                r.named = Some(NamedRow { cmd: String::new(), keys: vec![], key_hits: vec![], set: String::new() });
+                r.read_name(&want);
+                r
+            };
+            let first = words(search).join(" ");
+            let rows = vec![named(&format!("folk {first}")), named(&first), named(&format!("big wide {first}"))];
+            let listed = in_order(fit_by_name(rows, &want, true), &want);
+            let names: Vec<&str> = listed.iter().map(|r| r.text.as_str()).collect();
+            assert_eq!(names.len(), 3, "{search}: {names:?}");
+            assert_eq!(names[0], first, "{search}: {names:?}");
+        }
     }
 
     #[test]
