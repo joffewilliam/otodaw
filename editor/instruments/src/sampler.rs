@@ -10,7 +10,7 @@
 //! start, with short fades at both ends, and loops over itself when the loop is on.
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
-use crate::env::{Adsr, AdsrTimes};
+use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
 use crate::filter::{g_of, Mode, StereoFilter};
 use crate::params::{put_f32, put_u32, put_u64, Params, Reader, CONTROL};
@@ -220,11 +220,13 @@ struct Voice {
     fenv: Adsr,
     filter: StereoFilter,
     ex: VoiceExpr,
-    /// Expression gain (note volume, pressure) and its ramp, and the pan gains.
+    /// Expression gain (note volume, pressure) and its ramp, and the pan gains and their ramps.
     xg: f32,
     xg_step: f32,
     pl: f32,
     pr: f32,
+    pl_step: f32,
+    pr_step: f32,
 }
 
 impl VoiceSlot for Voice {
@@ -259,6 +261,11 @@ pub struct Sampler {
     frame: u64,
     gain_cur: f32,
     gain_step: f32,
+    /// Filter resonance and drive (as a gain), moved every frame toward the control step's value.
+    res_cur: f32,
+    res_step: f32,
+    drive_cur: f32,
+    drive_step: f32,
     amp_t: AdsrTimes,
     fenv_t: AdsrTimes,
     ch: Channels,
@@ -268,8 +275,13 @@ pub struct Sampler {
 impl Sampler {
     /// An empty sampler; add samples with `set_zones` or `with_sample` before it plays.
     pub fn new() -> Sampler {
+        let params = build_params();
         Sampler {
-            params: build_params(),
+            res_cur: params.cur(p::RES),
+            res_step: 0.0,
+            drive_cur: db2a(params.cur(p::DRIVE)),
+            drive_step: 0.0,
+            params,
             zones: Vec::new(),
             slices: Vec::new(),
             voices: vec![Voice::default(); MAX_VOICES + alloc::SPARE],
@@ -345,7 +357,9 @@ impl Sampler {
 
     fn times(&mut self) {
         let ps = &self.params;
-        self.amp_t = AdsrTimes::from_ms(ps.cur(p::ATTACK), ps.cur(p::DECAY), ps.cur(p::SUSTAIN), ps.cur(p::RELEASE), self.sr);
+        // a note starts where its sample (or slice, with its edge fade) starts, so an attack of
+        // 0 stays exact; a note off lands anywhere in the wave, so the release has a floor
+        self.amp_t = AdsrTimes::from_ms(ps.cur(p::ATTACK), ps.cur(p::DECAY), ps.cur(p::SUSTAIN), ps.cur(p::RELEASE).max(MIN_EDGE_MS), self.sr);
         self.fenv_t = AdsrTimes::from_ms(ps.cur(p::F_ATTACK), ps.cur(p::F_DECAY), ps.cur(p::F_SUSTAIN), ps.cur(p::F_RELEASE), self.sr);
     }
 
@@ -612,7 +626,14 @@ impl Sampler {
         } else {
             v.xg_step = (xg - v.xg) / CONTROL as f32;
         }
-        (v.pl, v.pr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
+        let (gl, gr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
+        if jump {
+            (v.pl, v.pr) = (gl, gr);
+            (v.pl_step, v.pr_step) = (0.0, 0.0);
+        } else {
+            v.pl_step = (gl - v.pl) / CONTROL as f32;
+            v.pr_step = (gr - v.pr) / CONTROL as f32;
+        }
         let mode = Mode::from_index(ps.int(p::FILTER));
         if mode != Mode::Off {
             let st = ps.cur(p::FENV_AMT) * v.fenv.level + ps.cur(p::KEY_TRACK) * (v.key_now as f32 - 60.0) + ps.cur(p::VEL_FILTER) * (v.vel - 1.0)
@@ -659,8 +680,11 @@ impl Sampler {
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
         let interp = if self.params.int(p::INTERP) == 0 { Interp::Linear } else { Interp::Sinc };
         let mode = Mode::from_index(self.params.int(p::FILTER));
-        let res = self.params.cur(p::RES);
-        let drive = db2a(self.params.cur(p::DRIVE));
+        // resonance and drive where this stretch starts within the control step
+        let into = (self.frame % CONTROL as u64) as f32;
+        let (res_step, drive_step) = (self.res_step, self.drive_step);
+        let mut res = self.res_cur + res_step * into;
+        let mut drive = self.drive_cur + drive_step * into;
         let (at, ft) = (self.amp_t, self.fenv_t);
         let v = &mut self.voices[i];
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
@@ -693,11 +717,15 @@ impl Sampler {
             if mode != Mode::Off {
                 y = v.filter.tick(mode, y, v.g, res, drive);
                 v.g += v.g_step;
+                res += res_step;
+                drive += drive_step;
             }
             let gn = env * v.gain * edge * v.xg;
             v.xg += v.xg_step;
             ol[k] += y[0] * gn * v.pl;
             or[k] += y[1] * gn * v.pr;
+            v.pl += v.pl_step;
+            v.pr += v.pr_step;
             v.ratio += v.ratio_step;
             if !Self::advance(v) || v.amp.is_off() {
                 v.on = false;
@@ -755,6 +783,8 @@ impl Device for Sampler {
                 }
                 let g = db2a(self.params.cur(p::GAIN));
                 self.gain_step = (g - self.gain_cur) / CONTROL as f32;
+                self.res_step = (self.params.cur(p::RES) - self.res_cur) / CONTROL as f32;
+                self.drive_step = (db2a(self.params.cur(p::DRIVE)) - self.drive_cur) / CONTROL as f32;
             }
             while let Some(e) = cur.due(events, i) {
                 self.event(e);
@@ -773,6 +803,8 @@ impl Device for Sampler {
                 ol[k] *= self.gain_cur;
                 or[k] *= self.gain_cur;
             }
+            self.res_cur += self.res_step * (end - i) as f32;
+            self.drive_cur += self.drive_step * (end - i) as f32;
             self.frame += (end - i) as u64;
             i = end;
         }
@@ -787,6 +819,10 @@ impl Device for Sampler {
         self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));
         self.gain_step = 0.0;
+        self.res_cur = self.params.cur(p::RES);
+        self.res_step = 0.0;
+        self.drive_cur = db2a(self.params.cur(p::DRIVE));
+        self.drive_step = 0.0;
         self.frame = 0;
     }
     fn param(&self, id: u32) -> f64 {
