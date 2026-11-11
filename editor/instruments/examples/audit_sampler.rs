@@ -1,5 +1,5 @@
-//! Temporary audit: the sampler's and drum sampler's reading when repitched (fold-back, images,
-//! top-end loss), loops, and the engine's test sampler. Untracked; safe to delete.
+//! Audit: the sampler's and drum sampler's reading when repitched (fold-back, images, top-end
+//! loss), loops, and the engine's test sampler.
 //! Run: cargo run -p music-instruments --example audit_sampler [section]
 //! Sections: pure, fold, droop, down, loop, drums, test (default: all).
 
@@ -22,13 +22,12 @@ fn sine(hz: f64, rate: f64, frames: usize) -> Vec<f32> {
 
 /// Plays a sine sample of `src_hz` recorded at `rate`, `semis` above its root (semis may be a
 /// fraction), on an engine at `sr`. Returns the steady part.
-fn play(src_hz: f64, rate: f64, sr: f64, semis: f64, linear: bool) -> Vec<f32> {
+fn play(src_hz: f64, rate: f64, sr: f64, semis: f64) -> Vec<f32> {
     let ratio = (semis / 12.0).exp2() * rate / sr;
     let frames = ((SKIP + N) as f64 * ratio) as usize + 4000;
     let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(sine(src_hz, rate, frames), rate)), 60.0);
     let key = 60.0 + semis.floor();
     s.set_param(p::FINE, (semis - semis.floor()) * 100.0);
-    s.set_param(p::INTERP, if linear { 0.0 } else { 1.0 });
     let (l, _) = render(&mut s, sr, SKIP + N, &[on(0, key as u8, 1)]);
     l[SKIP..].to_vec()
 }
@@ -41,21 +40,17 @@ fn pure() {
             if f > 0.45 * sr {
                 continue;
             }
-            let x = play(1000.0, rate, sr, semis, false);
+            let x = play(1000.0, rate, sr, semis);
             row(&format!("sinc, file {rate} engine {sr}, {semis:+} st"), &harmonic_report(&x, sr, &[f], 1));
         }
-    }
-    for semis in [7.0, 12.0, 19.0, 24.0] {
-        let x = play(1000.0, 48000.0, 48000.0, semis, true);
-        row(&format!("LINEAR option, {semis:+} st"), &harmonic_report(&x, 48000.0, &[1000.0 * (semis / 12.0f64).exp2()], 1));
     }
 }
 
 /// A source tone that lands at `out_hz` after pitching: the level where it belongs (if under
 /// Nyquist) and the strongest other component, in dB against the source's level (0 dB = unity).
-fn fold_case(rate: f64, sr: f64, semis: f64, out_hz: f64, linear: bool) -> (f64, f64, f64) {
+fn fold_case(rate: f64, sr: f64, semis: f64, out_hz: f64) -> (f64, f64, f64) {
     let src = out_hz / (semis / 12.0f64).exp2();
-    let x = play(src, rate, sr, semis, linear);
+    let x = play(src, rate, sr, semis);
     let s = spectrum(&x);
     let hz = sr / N as f64;
     let mut want = 0f64;
@@ -83,7 +78,7 @@ fn fold() {
             if out / (semis / 12.0f64).exp2() > 0.499 * rate {
                 continue;
             }
-            let (_want, other, at) = fold_case(rate, sr, semis, out, false);
+            let (_want, other, at) = fold_case(rate, sr, semis, out);
             if other > worst.0 {
                 worst = (other, at, out);
             }
@@ -98,13 +93,9 @@ fn fold() {
         );
     }
     for out in [23800.0, 24600.0, 26000.0, 28000.0, 38000.0] {
-        let (want, other, at) = fold_case(48000.0, 48000.0, 24.0, out, false);
+        let (want, other, at) = fold_case(48000.0, 48000.0, 24.0, out);
         println!("  detail +24 st, tone landing at {out}: at its place {want:.1} dB, strongest elsewhere {other:.1} dB at {at:.0} Hz");
     }
-    let (_, other, at) = fold_case(48000.0, 48000.0, 24.0, 28000.0, true);
-    println!("LINEAR option, +24 st, tone landing at 28000: strongest {other:.1} dB at {at:.0} Hz");
-    let (_, other, at) = fold_case(48000.0, 48000.0, 19.0, 30000.0, true);
-    println!("LINEAR option, +19 st, tone landing at 30000: strongest {other:.1} dB at {at:.0} Hz");
 }
 
 fn droop() {
@@ -116,7 +107,7 @@ fn droop() {
             if src > 0.499 * rate {
                 continue;
             }
-            let (want, _, _) = fold_case(rate, sr, semis, f, false);
+            let (want, _, _) = fold_case(rate, sr, semis, f);
             out += &format!(" {:.0}k {want:+.2}", f / 1000.0);
         }
         println!("{name}:{out}");
@@ -128,7 +119,7 @@ fn down() {
     for semis in [-12.0, -7.0, -24.0] {
         for src in [20000.0, 22000.0, 23000.0, 23500.0, 23900.0] {
             let ratio = (semis / 12.0f64).exp2();
-            let x = play(src, 48000.0, 48000.0, semis, false);
+            let x = play(src, 48000.0, 48000.0, semis);
             let s = spectrum(&x);
             let hz = 48000.0 / N as f64;
             let at = |f: f64| {
@@ -182,12 +173,6 @@ fn looped() {
             }
         }
     }
-    // the same with the LINEAR option at the whole-sample loop
-    let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(cyc(2048), sr)), 60.0);
-    s.set_param(p::LOOP, 1.0);
-    s.set_param(p::INTERP, 0.0);
-    let (l, _) = render(&mut s, sr, SKIP + N, &[on(0, 67, 1)]);
-    row("LINEAR option, loop = whole sample, +7 st", &harmonic_report(&l[SKIP..], sr, &[base * (7.0f64 / 12.0).exp2()], 1));
     // time domain: the largest frame-to-frame change around the loop point against the steady one
     let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(cyc(2048), sr)), 60.0);
     s.set_param(p::LOOP, 1.0);

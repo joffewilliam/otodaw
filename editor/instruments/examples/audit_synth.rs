@@ -1,5 +1,5 @@
-//! Temporary audit: aliasing of the synth's sound sources, filter and shaper, and envelope jumps.
-//! Untracked; safe to delete. Run: cargo run -p music-instruments --example audit_synth [section]
+//! Audit: aliasing of the synth's sound sources, filter and shaper, and envelope jumps.
+//! Run: cargo run -p music-instruments --example audit_synth [section]
 //! Sections: osc, wt, unison, vibrato, pwm, exact, mip, zipper, fm, filter, shaper, stability, env, test (default: all).
 
 #[path = "audit_common/mod.rs"]

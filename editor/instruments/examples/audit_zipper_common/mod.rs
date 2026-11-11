@@ -1,4 +1,4 @@
-//! Audit helpers (temporary, untracked): spectra of a 1 s sweep and step measures.
+//! Audit helpers: spectra of a 1 s sweep and step measures.
 #![allow(dead_code)]
 use engine::fft::Rfft;
 

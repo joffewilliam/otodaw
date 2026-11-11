@@ -1,4 +1,4 @@
-//! Audit (temporary, untracked): zipper noise and clicks in the instruments (Synth, Sampler).
+//! Audit: zipper noise and clicks in the instruments (Synth, Sampler).
 //!
 //!     cargo run -p music-instruments --example audit_zipper
 
@@ -111,7 +111,7 @@ impl SetNow for Sampler {
 fn sampler(data: Vec<f32>) -> Sampler {
     let mut s = Sampler::new();
     s.set_zones(vec![Zone::new(Arc::new(SampleBuf::mono(data, SR)), 60.0)]);
-    for (n, v) in [("Attack", 0.0), ("Interpolation", 0.0)] {
+    for (n, v) in [("Attack", 0.0)] {
         if let Some(id) = s.param_id(n) {
             s.handle_param(id, v);
         }

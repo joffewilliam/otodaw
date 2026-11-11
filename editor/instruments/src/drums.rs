@@ -11,7 +11,7 @@
 
 use crate::alloc::{self, VoiceSlot};
 use crate::params::{Params, CONTROL};
-use crate::sample::{Interp, SampleBuf};
+use crate::sample::SampleBuf;
 use crate::util::{db2a, pan_gains, Cursor};
 use engine::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
 use std::sync::Arc;
@@ -38,6 +38,8 @@ pub mod p {
     pub const MASTER: u32 = 96;
     pub const VEL_AMP: u32 = 97;
     pub const BASE_KEY: u32 = 98;
+    /// Retired: reading is always band-limited (linear reading aliased when pitching up and
+    /// dulled the top). Kept so older states load.
     pub const INTERP: u32 = 99;
 }
 
@@ -114,6 +116,7 @@ impl Drums {
         ps.add("Velocity to level", "", 0.0, 1.0, 0.8);
         ps.add_steps("Base key", "", 0.0, 112.0, 36.0, 113);
         ps.add_steps("Interpolation", "linear, sinc", 0.0, 1.0, 1.0, 2);
+        ps.retire(p::INTERP);
         Drums { params: ps, pads: vec![None; PADS], voices: vec![Voice::default(); MAX_VOICES + alloc::SPARE], age: 0, sr: 48000.0, frame: 0 }
     }
 
@@ -206,7 +209,6 @@ impl Drums {
     }
 
     fn render(&mut self, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
-        let interp = if self.params.int(p::INTERP) == 0 { Interp::Linear } else { Interp::Sinc };
         let end_fade = END_FADE_MS / 1000.0 * self.sr as f32;
         for v in self.voices.iter_mut().filter(|v| v.on) {
             let Some(smp) = &self.pads[v.pad] else {
@@ -219,7 +221,7 @@ impl Drums {
                     v.on = false;
                     break;
                 }
-                let (a, b) = smp.read(v.pos, v.step, interp);
+                let (a, b) = smp.read(v.pos, v.step);
                 ol[k] += a * v.env * v.gl;
                 or[k] += b * v.env * v.gr;
                 v.pos += if v.reverse { -v.step } else { v.step };

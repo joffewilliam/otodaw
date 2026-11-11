@@ -1,5 +1,5 @@
-//! Sampler sound-quality checks by measurement: values that move every frame, and the 0 ms
-//! release.
+//! Sampler sound-quality checks by measurement: the reading kernel's pass band and fold-back,
+//! values that move every frame, and the 0 ms release.
 //!
 //! Spectra use the audit programs' measurement (examples/audit_common): a Kaiser window with
 //! side lobes under -150 dB.
@@ -23,6 +23,17 @@ fn sine(hz: f64, frames: usize) -> Vec<f32> {
     (0..frames).map(|i| (2.0 * PI * hz * i as f64 / SR).sin() as f32).collect()
 }
 
+/// A sine sample of `src_hz` at 48 kHz played `semis` above its root on a 48 kHz engine; the
+/// steady part.
+fn play(src_hz: f64, semis: f64) -> Vec<f32> {
+    let ratio = (semis / 12.0).exp2();
+    let frames = ((SKIP + N) as f64 * ratio) as usize + 8000;
+    let mut s = Sampler::with_sample(Arc::new(SampleBuf::mono(sine(src_hz, frames), SR)), 60.0);
+    s.set_param(p::FINE, (semis - semis.floor()) * 100.0);
+    let (l, _) = render(&mut s, SR, SKIP + N, &[on(0, (60.0 + semis.floor()) as u8, 1)]);
+    l[SKIP..].to_vec()
+}
+
 /// Amplitude of the component at exactly `hz` (a windowed correlation, so no scalloping).
 fn level_at(x: &[f32], hz: f64) -> f64 {
     let w = window(x.len());
@@ -34,6 +45,40 @@ fn level_at(x: &[f32], hz: f64) -> f64 {
         sum += wi;
     }
     2.0 * (re * re + im * im).sqrt() / sum
+}
+
+#[test]
+fn reading_is_flat_to_20_khz() {
+    // the old kernel (cutoff 0.45, 16 zero crossings) was 0.7 dB down at 20 kHz
+    for semis in [0.05, -0.05, 7.37, 12.0, 24.0] {
+        let ratio = (semis / 12.0f64).exp2();
+        let low = db(level_at(&play(1000.0 / ratio, semis), 1000.0));
+        let top = db(level_at(&play(20000.0 / ratio, semis), 20000.0));
+        println!("{semis:+} st: 20 kHz {:+.3} dB against 1 kHz", top - low);
+        assert!((top - low).abs() < 0.1, "{semis:+} st: {:+.3} dB", top - low);
+    }
+}
+
+#[test]
+fn pitching_up_does_not_fold_back() {
+    // tones that land above the output's Nyquist frequency must vanish; at exactly an octave or
+    // two up, a halved copy was read with the ratio-1 cutoff and folded back at -54 dB
+    for semis in [3.0, 7.0, 12.0, 19.0, 24.0, 36.0] {
+        let ratio = (semis / 12.0f64).exp2();
+        let mut worst = (-999.0f64, 0.0, 0.0);
+        for out in [24600.0, 26000.0, 28000.0, 34000.0, 43000.0] {
+            if out / ratio > 0.47 * SR {
+                continue;
+            }
+            let s = spectrum(&play(out / ratio, semis));
+            let (i, a) = s.iter().enumerate().skip(14).fold((0, 0f64), |m, (i, &v)| if v > m.1 { (i, v) } else { m });
+            if db(a) > worst.0 {
+                worst = (db(a), i as f64 * SR / N as f64, out);
+            }
+        }
+        println!("{semis:+} st: strongest fold-back {:.1} dB at {:.0} Hz (tone landing at {:.0} Hz)", worst.0, worst.1, worst.2);
+        assert!(worst.0 < -100.0, "{semis:+} st: {:.1} dB at {:.0} Hz", worst.0, worst.1);
+    }
 }
 
 /// Largest frame-to-frame change in `x[a..b]`.
@@ -89,3 +134,16 @@ fn zero_release_takes_a_millisecond() {
     assert!(s < 0.2, "{s:.3}");
 }
 
+#[test]
+fn the_retired_linear_setting_changes_nothing() {
+    let src = Arc::new(SampleBuf::mono(sine(1000.0, 48000), SR));
+    let run = |interp: Option<f64>| {
+        let mut s = Sampler::with_sample(src.clone(), 60.0);
+        if let Some(v) = interp {
+            s.set_param(p::INTERP, v);
+        }
+        render(&mut s, SR, 24000, &[on(0, 67, 1)]).0
+    };
+    assert_eq!(run(None), run(Some(0.0)));
+    assert!(Sampler::new().param_id("Interpolation").is_none(), "no longer listed");
+}

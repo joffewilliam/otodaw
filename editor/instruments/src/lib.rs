@@ -20,7 +20,7 @@ pub mod synth;
 pub mod util;
 pub mod wavetable;
 
-pub use sample::{Interp, SampleBuf};
+pub use sample::SampleBuf;
 pub use sampler::{Sampler, Slice, Zone};
 pub use drums::Drums;
 pub use synth::Synth;

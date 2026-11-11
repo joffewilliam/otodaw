@@ -14,7 +14,7 @@ use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
 use crate::filter::{g_of, Mode, StereoFilter};
 use crate::params::{put_f32, put_u32, put_u64, Params, Reader, CONTROL};
-use crate::sample::{Interp, SampleBuf};
+use crate::sample::SampleBuf;
 use crate::slices::{self, DetectOptions};
 use crate::util::{db2a, pan_gains, Cursor};
 use engine::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
@@ -112,6 +112,8 @@ pub mod p {
     /// Retired: pitch bend is `Event::PitchBend` now. Kept so older states load; a saved value
     /// becomes every channel's starting bend.
     pub const BEND: u32 = 33;
+    /// Retired: reading is always band-limited (linear reading aliased when pitching up and
+    /// dulled the top). Kept so older states load.
     pub const INTERP: u32 = 34;
     pub const SLICE_MODE: u32 = 35;
     pub const SLICE_KEY: u32 = 36;
@@ -176,6 +178,7 @@ fn build_params() -> Params {
     ps.add("Aftertouch to level", "", 0.0, 1.0, 0.0);
     ps.add("Brightness to cutoff", "st", -96.0, 96.0, 0.0);
     ps.retire(p::BEND);
+    ps.retire(p::INTERP);
     ps
 }
 
@@ -678,7 +681,6 @@ impl Sampler {
     }
 
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
-        let interp = if self.params.int(p::INTERP) == 0 { Interp::Linear } else { Interp::Sinc };
         let mode = Mode::from_index(self.params.int(p::FILTER));
         // resonance and drive where this stretch starts within the control step
         let into = (self.frame % CONTROL as u64) as f32;
@@ -691,13 +693,13 @@ impl Sampler {
         let smp = &*z.sample;
         for k in from..to {
             let phys = if v.reverse { v.s + v.e - 1.0 - v.pos } else { v.pos };
-            let (mut a, mut b) = smp.read(phys, v.ratio, interp);
+            let (mut a, mut b) = smp.read(phys, v.ratio);
             if v.xfade > 0.0 && v.pos >= v.le - v.xfade {
                 // blend toward the frames before the loop start
                 let w = ((v.pos - (v.le - v.xfade)) / v.xfade) as f32;
                 let q = v.pos - (v.le - v.ls);
                 let qp = if v.reverse { v.s + v.e - 1.0 - q } else { q };
-                let (c, d) = smp.read(qp, v.ratio, interp);
+                let (c, d) = smp.read(qp, v.ratio);
                 a = a * (1.0 - w) + c * w;
                 b = b * (1.0 - w) + d * w;
             }
