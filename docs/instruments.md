@@ -140,8 +140,10 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
   sample rate. A change to the path while a note plays (drive coming in, for example) does not
   click.
 - Three envelopes (amp, 2, 3), two LFOs (7 shapes, free or synced to the song, retrigger), and
-  an 8-slot mod matrix with 12 sources and 27 targets. Envelope attacks and releases of 0 ms play
-  as 1 ms, so a note doesn't start or stop mid-wave in one frame.
+  an 8-slot mod matrix with 14 sources and 27 targets. Two of the sources are an LFO scaled by
+  the mod wheel ("LFO 1 x mod wheel", "LFO 2 x mod wheel"), so the wheel can bring in vibrato.
+  Envelope attacks and releases of 0 ms play as 1 ms, so a note doesn't start or stop mid-wave in
+  one frame.
 - Mono or poly up to 32 voices, legato, glide, stealing without clicks. A stolen voice fades over
   4 ms, or over one cycle of its pitch for a note under 250 Hz, up to 20 ms. Expression: see
   "Expression".
