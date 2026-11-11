@@ -104,11 +104,12 @@ fn song() -> Song {
 
 #[test]
 fn wav_bytes_follow_libsndfile() {
-    // values and results from soundfile.write(..., subtype="PCM_24"): round the 31-bit value to
-    // even, then floor to 24 bits (so 2.5 LSB writes 2 and -2.5 LSB writes -3)
+    // each value goes to the nearest 24-bit step, a tie to the even one. soundfile.write(...,
+    // subtype="PCM_24") cuts the low bits off instead, which rounds down: it writes -3 for
+    // -2.5 LSB, 3 for 3.5 LSB and 2 for 2.75 LSB.
     let lsb = 1.0 / 8388608.0;
-    let x: Vec<f32> = vec![0.0, 0.5, 1.0, -1.0, 1.5, -1.5, 2.5 * lsb, -2.5 * lsb, 3.5 * lsb, 0.99999994];
-    let want = [0, 4194304, 8388607, -8388608, 8388607, -8388608, 2, -3, 3, 8388607];
+    let x: Vec<f32> = vec![0.0, 0.5, 1.0, -1.0, 1.5, -1.5, 2.5 * lsb, -2.5 * lsb, 3.5 * lsb, 0.99999994, 2.75 * lsb, -2.75 * lsb, 0.25 * lsb, -0.25 * lsb];
+    let want = [0, 4194304, 8388607, -8388608, 8388607, -8388608, 2, -2, 4, 8388607, 3, -3, 0, 0];
     let d = scratch("wav");
     let f = d.join("a.wav");
     write_wav(&f, [&x, &x], 24).unwrap();

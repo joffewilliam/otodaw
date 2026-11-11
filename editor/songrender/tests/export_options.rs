@@ -211,6 +211,130 @@ fn dither_is_the_same_every_time_and_comes_after_resampling() {
 }
 
 #[test]
+fn the_mix_and_each_stem_have_their_own_dither() {
+    // every file had the same noise, so the stems' noise added up in step when they were summed
+    let (a, b) = (scratch("dither_files_a"), scratch("dither_files_b"));
+    let rep = run_with(&a, Format::Wav16, Stems::Tracks, ExportOptions::default());
+    run_with(&b, Format::Wav16, Stems::Tracks, ExportOptions::default());
+    let wavs: Vec<_> = rep.files.iter().filter(|f| f.extension().is_some_and(|e| e == "wav")).collect();
+    assert!(wavs.len() >= 3, "the mix and the stems");
+    let mut tails: Vec<(String, Vec<i32>)> = vec![];
+    for f in &wavs {
+        // the same bytes again
+        let again = b.join(f.strip_prefix(&*a).unwrap());
+        assert_eq!(std::fs::read(f).unwrap(), std::fs::read(&again).unwrap(), "{}", f.display());
+        // the last second is the dither alone
+        let x = ints(f);
+        let tail = x[11 * 48000 * 2..].to_vec();
+        assert!(tail.iter().any(|v| *v != 0) && tail.iter().all(|v| v.abs() <= 1), "{}", f.display());
+        tails.push((f.display().to_string(), tail));
+    }
+    for i in 0..tails.len() {
+        for j in i + 1..tails.len() {
+            let (x, y) = (&tails[i].1, &tails[j].1);
+            let (mut dot, mut xx, mut yy) = (0f64, 0f64, 0f64);
+            for (p, q) in x.iter().zip(y) {
+                dot += (*p * *q) as f64;
+                xx += (*p * *p) as f64;
+                yy += (*q * *q) as f64;
+            }
+            let corr = dot / (xx * yy).sqrt();
+            assert!(corr.abs() < 0.03, "{} and {}: the noise is related ({corr})", tails[i].0, tails[j].0);
+        }
+    }
+}
+
+/// The test tone 26 dB louder: its tracks' stems go over full scale.
+fn hot_renderer() -> songrender::seam::RustRenderer {
+    let n = 48000;
+    let l: Vec<f32> = (0..n).map(|i| (2.0 * (-(i as f64) / 9000.0).exp() * (2.0 * std::f64::consts::PI * 100.0 * i as f64 / 48000.0).sin()) as f32).collect();
+    let tone = Tone(std::sync::Arc::new(songrender::samples::Built { data: std::sync::Arc::new(engine::clip::AudioData::stereo(l.clone(), l)), slices: vec![] }));
+    songrender::seam::RustRenderer::new(&repo(), Box::new(tone))
+}
+
+#[test]
+fn a_stem_that_clips_in_its_file_is_named_with_how_far_it_is_over() {
+    let export = |format: Format| {
+        let d = scratch("hot_stems");
+        let rep = hot_renderer().export(&song(), &with(&d, format, Stems::Tracks, ExportOptions::default()), &mut NoCtl).unwrap_or_else(|e| panic!("{e}"));
+        (d, rep)
+    };
+    // the float stems hold the peaks as they are
+    let (d, rep) = export(Format::Wav32f);
+    let peak_db = |name: &str| {
+        let x = floats(&d.join(format!("t_stems/{name}.wav")));
+        20.0 * (x[0].iter().chain(&x[1]).fold(0f32, |m, v| m.max(v.abs())) as f64).log10()
+    };
+    let (lead, late) = (peak_db("lead"), peak_db("late"));
+    assert!(lead > 1.0 && late > 1.0, "the test stems are over full scale: {lead} and {late} dB");
+    assert!(songrender::seam::export::clip_warnings(&rep.lines).is_empty(), "a float file does not clip: {:?}", rep.lines);
+    let peaks = rep.lines.iter().find(|l| l.starts_with("stem peaks (dBFS): ")).unwrap_or_else(|| panic!("{:?}", rep.lines));
+    assert!(peaks.contains(&format!("lead {lead:+.1}")) && peaks.contains(&format!("late {late:+.1}")), "{peaks}");
+
+    for format in [Format::Wav16, Format::Wav24, Format::Flac] {
+        let (w, rep) = export(format);
+        for (name, over) in [("lead", lead), ("late", late)] {
+            let want = format!("Stem \"{name}\" clips by {over:.1} dB.");
+            assert!(rep.lines.contains(&want), "{format:?}: no line '{want}' in {:?}", rep.lines);
+        }
+        let warnings = songrender::seam::export::clip_warnings(&rep.lines);
+        assert!(warnings.len() >= 2 && warnings.iter().all(|l| l.starts_with("Stem \"")), "{format:?}: {warnings:?}");
+        // the stem's level is not changed: it is in the file at full scale where it was over
+        if format != Format::Flac {
+            let x = ints(&w.join("t_stems/lead.wav"));
+            let full = if format == Format::Wav16 { 32767 } else { 8388607 };
+            assert_eq!(x.iter().copied().max(), Some(full), "{format:?}");
+            assert_eq!(x.iter().copied().min(), Some(-full - 1), "{format:?}");
+        }
+    }
+    // a song whose stems stay under full scale has no such line
+    let q = scratch("quiet_stems");
+    let rep = run_with(&q, Format::Wav24, Stems::Tracks, ExportOptions::default());
+    assert!(songrender::seam::export::clip_warnings(&rep.lines).is_empty(), "{:?}", rep.lines);
+    assert!(rep.lines.iter().any(|l| l.starts_with("stem peaks (dBFS): ")));
+}
+
+#[test]
+fn the_report_gives_the_true_peak_of_the_file_at_its_rate() {
+    for hz in [44100u32, 48000, 96000] {
+        let d = scratch("file_peak");
+        let rep = run_with(&d, Format::Wav32f, Stems::None, rate(hz));
+        let x = floats(&d.join("t.wav"));
+        let tp = songrender::resample::true_peak_db([&x[0], &x[1]]);
+        assert!(tp <= -1.0, "{hz}: the file is at {tp} dBTP");
+        assert!((rep.true_peak - tp).abs() < 1e-9, "{hz}: reported {} dBTP, the file has {tp}", rep.true_peak);
+        // a file at another rate than the render's has its own line; at 48 kHz it is the render
+        let line = rep.lines.iter().find(|l| l.starts_with("file: "));
+        if hz == 48000 {
+            assert_eq!(line, None);
+        } else {
+            let line = line.unwrap_or_else(|| panic!("{:?}", rep.lines));
+            assert!(line.starts_with(&format!("file: {hz} Hz, true peak {tp:.2} dBTP")), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_cut_to_whole_numbers_goes_to_the_nearest_step() {
+    // it went down, which put half a step of offset on every sample
+    use songrender::samples::quantize;
+    for bits in [16u16, 24] {
+        let full = (1i64 << (bits - 1)) as f64;
+        let (mut sum, mut worst, n) = (0f64, 0f64, 20001);
+        for i in 0..n {
+            let v = (0.37 * (i as f64 * 0.7311).sin()) as f32;
+            let e = quantize(v, bits) as f64 - v as f64 * full;
+            sum += e;
+            worst = worst.max(e.abs());
+        }
+        assert!(worst <= 0.5, "{bits} bits: {worst} steps away");
+        assert!((sum / n as f64).abs() < 0.01, "{bits} bits: an offset of {} steps", sum / n as f64);
+        assert_eq!((quantize(0.4 / full as f32, bits), quantize(0.6 / full as f32, bits), quantize(-0.4 / full as f32, bits), quantize(-0.6 / full as f32, bits)), (0, 1, 0, -1));
+        assert_eq!((quantize(2.0, bits), quantize(-2.0, bits), quantize(f32::NAN, bits)), (full as i32 - 1, -(full as i32), 0));
+    }
+}
+
+#[test]
 fn bits_that_the_render_has_are_not_dithered() {
     // the silent tail stays exactly silent, and the 24-bit numbers are the plain cut
     let d = scratch("nodither");
@@ -275,13 +399,16 @@ fn bad_options_are_refused_and_nothing_is_written() {
 }
 
 /// SHA-256 of the mix and of the `lead` stem of the default export of each format, taken from
-/// the code as it was before the options were added.
+/// the code as it was before the options were added. Since then, on purpose: every mix changed
+/// with the master (the limiter holds its gain for 20 ms, the bus clipper runs at 8x), and the
+/// 24-bit WAV and FLAC stems changed with the rounding (to the nearest step, not down). The
+/// float, MP3 and Ogg stems are the files they were.
 const BEFORE: &[(Format, &str, &str, &str)] = &[
-    (Format::Wav24, "t.wav", "0a96a7df88b87154742ffa20f11e82636f6f2537a6a09d2fcfc586fbca1abeb1", "d1df5d66a960f2548fec12c166b828c4e4b156820de999a4d4aa0d73410ffe49"),
-    (Format::Wav32f, "t.wav", "4cb6f257ace7ac2abe0c67045b1e0f8ec5f69565935e7f7b629ac32f2a2465cb", "f7a010a7b2b4292d9a994681693096e4a3fb6535802ad31f5143e59b57160570"),
-    (Format::Mp3, "t.mp3", "5bc72b206a0a737cc0ec7099e672d0f0838582d14efad58054c2c9a93f0a5b9c", "9aa82ad05efb0f5c1d683a8cdfcc4c189b092883b107d7331bc5086a5c6168a2"),
-    (Format::Flac, "t.flac", "3af80c2e4d7aaf7a9cb08d10d740fd9be134fc165f3b182850f5386326e6f63d", "9c886b399bee6910b910a3a2ea02c5f695777ffb631eeee8f36608d9b5b12f8c"),
-    (Format::Ogg, "t.ogg", "3b55168556cdccb5ac97b7a304cc87e655780e9b8a6179acd5ae75383c64d65f", "fdaf14565312ac3b35409f23de1c96c884a899dc13dd3a7604a8f2dbfc3adc9f"),
+    (Format::Wav24, "t.wav", "e3e7922ae2276da73dab0dc060421312f9a18b3fdea85da7cecfeb72ecc47d90", "407552eaac3bc187bd560f9391421ff1ef967926e007325651261f3e77b437df"),
+    (Format::Wav32f, "t.wav", "ae5fbf2479c6c9486db6bf1509179f4f4283e005263fadc1f295cba33f811cef", "f7a010a7b2b4292d9a994681693096e4a3fb6535802ad31f5143e59b57160570"),
+    (Format::Mp3, "t.mp3", "32bfd443f82b42107addf1314632c0b8752b04c7fa82370e7a88668ae7ebfe61", "9aa82ad05efb0f5c1d683a8cdfcc4c189b092883b107d7331bc5086a5c6168a2"),
+    (Format::Flac, "t.flac", "4a4a7c152ee1b62474b32120d7e5b7466731049ca05a08ea898e17f0488831dd", "470eae41cc85b68f36f10600e229c74113180d13a5b27900fde623c7a6d51699"),
+    (Format::Ogg, "t.ogg", "3556b3b333a473c223ccabea6ad9251b6d332af106987d9e93f13cd172417920", "fdaf14565312ac3b35409f23de1c96c884a899dc13dd3a7604a8f2dbfc3adc9f"),
 ];
 
 fn hash(f: &Path) -> String {
