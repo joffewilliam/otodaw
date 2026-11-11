@@ -1,0 +1,298 @@
+name = "Hand drums kit"
+family = "drums"
+kind = "kit"
+programs = []
+words = ["hand percussion", "cajon", "bobobo", "bongos", "congas", "darbuka", "frame drum", "world", "africa", "latin"]
+licence = "CC0-1.0"
+credit = "Gogodze Phu Vol I (Karoryfer Samples): bobobo drums and cajon; bongos, congas, darbuka and frame drums from the Versilian Community Sample Library, Versilian Studios LLC"
+source = "libs/gogodze_phu_1"
+licence_files = { "libs/gogodze_phu_1" = "Gogodze_Phu_vol_I/LICENSE", "VCSL" = "LICENSE" }
+demo_notes = [[0.000, 0.1, 37, 110], [0.250, 0.1, 40, 50], [0.500, 0.1, 36, 100], [0.750, 0.1, 40, 56], [1.000, 0.1, 37, 104], [1.250, 0.1, 37, 80], [1.500, 0.1, 36, 108], [1.750, 0.1, 42, 70], [2.000, 0.1, 37, 110], [2.250, 0.1, 40, 50], [2.500, 0.1, 36, 100], [2.750, 0.1, 40, 56], [3.000, 0.1, 37, 104], [3.250, 0.1, 37, 80], [3.500, 0.1, 36, 108], [3.750, 0.1, 42, 70], [4.000, 0.1, 45, 84], [4.250, 0.1, 46, 88], [4.500, 0.1, 48, 92], [4.750, 0.1, 50, 96], [5.000, 0.1, 52, 100], [5.250, 0.1, 47, 104], [5.500, 0.1, 49, 108], [5.750, 0.1, 51, 112], [6.000, 0.1, 64, 100], [6.250, 0.1, 63, 90], [6.500, 0.1, 62, 70], [6.750, 0.1, 63, 96], [7.000, 0.1, 60, 90], [7.250, 0.1, 61, 96], [7.500, 0.1, 60, 70], [7.750, 0.1, 61, 104], [8.000, 0.1, 70, 104], [8.250, 0.1, 72, 80], [8.500, 0.1, 73, 84], [8.750, 0.1, 70, 100], [9.000, 0.1, 75, 104], [9.250, 0.1, 77, 90], [9.500, 0.1, 76, 80], [9.750, 0.1, 75, 116]]
+
+[envelope]
+release_ms = 60
+
+[options]
+layer_range_db = 8
+layers = 3
+round_robins = 2
+max_seconds = 4
+fade_seconds = 0.8
+
+[[keys]]
+key = 36
+name = "Cajon position 1"
+match = '^cajon_sl1_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 37
+name = "Cajon position 2"
+match = '^cajon_sl2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 38
+name = "Cajon position 3"
+match = '^cajon_sl3_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 39
+name = "Cajon position 4"
+match = '^cajon_sl4_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 40
+name = "Cajon position 5"
+match = '^cajon_sl5_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 41
+name = "Cajon side tap"
+match = '^cajon_sl6_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 42
+name = "Cajon side"
+match = '^cajon_sl7_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 43
+name = "Cajon without snare 1"
+match = '^cajon_sr1_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 44
+name = "Cajon without snare 2"
+match = '^cajon_sr2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+folder = "Gogodze_Phu_vol_I/Samples/cajon"
+mic_folders = ["dyn", "cnd"]
+mic_suffixes = ["_dyn", "_cnd"]
+
+[[keys]]
+key = 45
+name = "Bobobo bass"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_bass_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 46
+name = "Bobobo tenor large"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_tenor_l_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 47
+name = "Bobobo tenor large (short)"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_tenor_l2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 48
+name = "Bobobo tenor small"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_tenor_s_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 49
+name = "Bobobo tenor small (short)"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_tenor_s2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 50
+name = "Bobobo treble large"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_treble_l_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 51
+name = "Bobobo treble large (short)"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_treble_l2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 52
+name = "Bobobo treble small"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_treble_s_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 53
+name = "Bobobo treble small (short)"
+folder = "Gogodze_Phu_vol_I/Samples/bobobo"
+match = '^bobobo_treble_s2_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+
+[[keys]]
+key = 60
+name = "High bongo"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoH_Hit1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 61
+name = "Low bongo"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoL_Hit1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 62
+name = "Mute high conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Quinto_HitFM1_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 63
+name = "Open high conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Quinto_HitN_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 64
+name = "Low conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Tumba_HitN_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 65
+name = "Mid conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Conga_HitN_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 66
+name = "Mute mid conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Conga_HitFM_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 67
+name = "Mute low conga"
+folder = "Membranophones/Struck Membranophones/Conga"
+match = '^Tumba_HitFM_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 68
+name = "Mute high bongo"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoH_HitMuted1_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 69
+name = "Mute low bongo"
+folder = "Membranophones/Struck Membranophones/Bongos"
+match = '^BongoL_HitMuted2_v(?P<dyn>\d)_rr(?P<rr>\d)_Mid$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 70
+name = "Darbuka stroke 1"
+folder = "Membranophones/Struck Membranophones/Darbuka"
+match = '^Darbuka_1_hit_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 71
+name = "Darbuka stroke 2"
+folder = "Membranophones/Struck Membranophones/Darbuka"
+match = '^Darbuka_2_hit_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 72
+name = "Darbuka stroke 3"
+folder = "Membranophones/Struck Membranophones/Darbuka"
+match = '^Darbuka_3_hit_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 73
+name = "Darbuka stroke 4"
+folder = "Membranophones/Struck Membranophones/Darbuka"
+match = '^Darbuka_4_hit_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 74
+name = "Darbuka stroke 5"
+folder = "Membranophones/Struck Membranophones/Darbuka"
+match = '^Darbuka_5_hit_vl(?P<dyn>\d)_rr(?P<rr>\d)$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 75
+name = "Large frame drum"
+folder = "Membranophones/Struck Membranophones/Frame Drum"
+match = '^HDrumL_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 76
+name = "Large frame drum (muted)"
+folder = "Membranophones/Struck Membranophones/Frame Drum"
+match = '^HDrumL_HitMuted_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 77
+name = "Small frame drum"
+folder = "Membranophones/Struck Membranophones/Frame Drum"
+match = '^HDrumS_Hit_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0
+
+[[keys]]
+key = 78
+name = "Small frame drum (muted)"
+folder = "Membranophones/Struck Membranophones/Frame Drum"
+match = '^HDrumS_HitMuted_v(?P<dyn>\d)_rr(?P<rr>\d)_Sum$'
+source = "VCSL"
+level_db = -3.0

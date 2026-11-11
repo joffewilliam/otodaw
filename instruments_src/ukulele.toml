@@ -1,0 +1,23 @@
+name = "Ukulele"
+family = "guitar"
+kind = "pitched"
+programs = []
+words = ["uke", "tenor ukulele", "hawaii", "nylon strings", "plucked", "folk"]
+licence = "CC0-1.0"
+credit = "FreePats Ukulele; a Flight Fireball tenor ukulele recorded by Mateusz Dąbrowski"
+source = "libs/ukulele"
+licence_file = "Ukulele SFZ+WAV-20260811/LICENSE.txt"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 250
+
+[options]
+step = 1
+max_seconds = 5
+fade_seconds = 1.5
+
+[[parts]]
+folder = "Ukulele SFZ+WAV-20260811/samples"
+skip = '^(body-tap|chuck)$'

@@ -1,0 +1,23 @@
+name = "Rock organ"
+family = "organ"
+kind = "pitched"
+programs = [18]
+words = ["hammond", "tonewheel organ", "electric organ", "overdriven", "rotary speaker", "keys"]
+licence = "CC0-1.0"
+credit = "FreePats Rock Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team"
+source = "libs/freepats_organ"
+licence_file = "RockOrganEmulation-SFZ-20190715/readme.txt"
+demo = "chordal"
+
+[envelope]
+attack_ms = 2
+release_ms = 80
+
+[options]
+step = 1
+
+[[parts]]
+folder = "RockOrganEmulation-SFZ-20190715/samples"
+match = '^(?P<note>[A-G]#?\d)L$'
+loops = true
+sfz = ["RockOrganEmulation-SFZ-20190715/RockOrganEmulation-20190715.sfz"]

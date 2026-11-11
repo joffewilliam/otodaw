@@ -1,0 +1,22 @@
+name = "Hand chimes"
+family = "mallets"
+kind = "pitched"
+programs = []
+words = ["chimes", "tone chimes", "choir chimes", "metal", "struck"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 800
+
+[options]
+step = 1
+max_seconds = 8
+fade_seconds = 2.5
+
+[[parts]]
+folder = "Idiophones/Struck Idiophones/Hand Chimes"

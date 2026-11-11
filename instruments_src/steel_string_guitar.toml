@@ -1,0 +1,25 @@
+name = "Steel-string guitar"
+family = "guitar"
+kind = "pitched"
+programs = [25]
+words = ["acoustic", "archtop", "steel string", "folk", "strummed", "plucked"]
+licence = "CC0-1.0"
+credit = "Shinyguitar (Karoryfer Samples); an archtop guitar played and mapped by D. Smolken, microphone signal"
+source = "libs/shinyguitar"
+licence_file = "karoryfer.shinyguitar-master/LICENSE"
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 350
+
+[options]
+step = 3
+layers = 3
+round_robins = 2
+max_seconds = 7
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.shinyguitar-master/Samples/acoustic"
+match = '^(?P<note>[a-g]b?\d)_vl(?P<dyn>\d)_rr(?P<rr>\d)_1$'

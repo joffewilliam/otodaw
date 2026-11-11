@@ -1,0 +1,23 @@
+name = "FM electric piano"
+family = "keys"
+kind = "pitched"
+programs = [5]
+words = ["digital piano", "fm synthesis", "eighties", "ballad", "bell", "epiano"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+range = [24, 96]
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 300
+
+[options]
+step = 3
+max_seconds = 5
+fade_seconds = 2.0
+
+[[parts]]
+folder = "Electrophones/TX81Z/FM Piano"

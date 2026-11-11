@@ -1,0 +1,72 @@
+name = "Kalimba"
+family = "world"
+kind = "pitched"
+programs = [108]
+words = ["thumb piano", "lamellophone", "africa", "plucked", "tines"]
+licence = "CC0-1.0"
+credit = "FreePats Kalimba; recorded by Xavimart, Gonzalo and Roberto, zenvoid.org"
+source = "libs/freepats_kalimba"
+licence_file = "Kalimba-SFZ-20190723/readme.txt"
+range = [48, 79]
+demo = "melody"
+
+[envelope]
+attack_ms = 1
+release_ms = 400
+
+[options]
+step = 1
+round_robins = 3
+max_seconds = 5
+fade_seconds = 1.5
+
+[[parts]]
+folder = "Kalimba-SFZ-20190723/samples"
+match = '_(?P<rr>\d+)$'
+
+[parts.files]
+"F3_01" = 53
+"F3_03" = 53
+"F3_04" = 53
+"F3_05" = 53
+"1_01" = 60
+"1_02" = 60
+"1_03" = 60
+"1_04" = 60
+"1_05" = 60
+"2_01" = 63
+"2_02" = 63
+"2_03" = 63
+"2_04" = 63
+"2_05" = 63
+"3_01" = 64
+"3_02" = 64
+"3_03" = 64
+"3_04" = 64
+"3_05" = 64
+"3_06" = 64
+"3_07" = 64
+"4_01" = 67
+"4_02" = 67
+"4_03" = 67
+"4_04" = 67
+"4_05" = 67
+"4_06" = 67
+"4_07" = 67
+"5_01" = 68
+"5_02" = 68
+"5_03" = 68
+"5_04" = 68
+"5_05" = 68
+"5_06" = 68
+"5_07" = 68
+"6_01" = 72
+"6_02" = 72
+"6_03" = 72
+"6_04" = 72
+"6_05" = 72
+"7_01" = 73
+"7_02" = 73
+"7_03" = 73
+"7_04" = 73
+"7_05" = 73

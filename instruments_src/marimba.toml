@@ -1,0 +1,25 @@
+name = "Marimba"
+family = "mallets"
+kind = "pitched"
+programs = [12]
+words = ["mallet", "wooden bars", "percussion", "orchestra", "struck"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+range = [41, 91]
+demo = "chordal"
+
+[envelope]
+attack_ms = 1
+release_ms = 400
+
+[options]
+step = 1
+max_seconds = 5
+fade_seconds = 1.0
+
+[[parts]]
+folder = "Idiophones/Struck Idiophones/Marimba"
+match = '^Marimba_hit_Outrigger_(?P<note>[A-G]#?\d)_(?P<dyn>soft|med|loud)_(?P<rr>\d+)$'
+dyn = ["soft", "med", "loud"]

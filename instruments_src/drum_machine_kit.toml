@@ -1,0 +1,261 @@
+name = "Drum machine kit"
+family = "drums"
+kind = "kit"
+programs = []
+words = ["808", "tr-808", "727", "electro", "hip hop", "electronic drums", "beatbox", "analog"]
+licence = "CC0-1.0"
+credit = "MckSamplePacks, MckAudio; one-shots of a Roland TR-8 (808 and 727 sounds, a 909 ride, a 707 tambourine)"
+source = "libs/mck_drum_machines"
+licence_file = "MckSamplePacks-main/LICENSE"
+demo = "kit"
+
+[envelope]
+release_ms = 60
+
+[options]
+round_robins = 1
+max_seconds = 5
+fade_seconds = 0.3
+
+[[keys]]
+key = 35
+name = "Kick (long)"
+folder = "MckSamplePacks-main/TR8/BD"
+match = '^007_808_Bass_Drum_Long_1$'
+
+[[keys]]
+key = 36
+name = "Kick"
+folder = "MckSamplePacks-main/TR8/BD"
+match = '^001_808_Bass_Drum_1$'
+
+[[keys]]
+key = 37
+name = "Rim shot"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^008_808_Rim_Shot$'
+
+[[keys]]
+key = 38
+name = "Snare"
+folder = "MckSamplePacks-main/TR8/SD"
+match = '^002_808_Snare_Drum_2$'
+
+[[keys]]
+key = 39
+name = "Hand clap"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^017_808_Hand_Clap$'
+
+[[keys]]
+key = 40
+name = "Snare (dark)"
+folder = "MckSamplePacks-main/TR8/SD"
+match = '^001_808_Snare_Drum_1$'
+
+[[keys]]
+key = 41
+name = "Low tom (long)"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^007_808_Low_Tom_Long$'
+
+[[keys]]
+key = 42
+name = "Closed hi-hat"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^002_808_Closed_HiHat$'
+choke = 1
+
+[[keys]]
+key = 43
+name = "Low tom"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^001_808_Low_Tom$'
+
+[[keys]]
+key = 44
+name = "Closed hi-hat (short)"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^004_808_Closed_HiHat_Short$'
+choke = 1
+
+[[keys]]
+key = 45
+name = "Mid tom (long)"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^008_808_Mid_Tom_Long$'
+
+[[keys]]
+key = 46
+name = "Open hi-hat"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^001_808_Open_HiHat$'
+choke = 1
+
+[[keys]]
+key = 47
+name = "Mid tom"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^002_808_Mid_Tom$'
+
+[[keys]]
+key = 48
+name = "High tom (long)"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^009_808_High_Tom_Long$'
+
+[[keys]]
+key = 49
+name = "Crash cymbal"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^017_808_Crash_Cymbal$'
+
+[[keys]]
+key = 50
+name = "High tom"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^003_808_High_Tom$'
+
+[[keys]]
+key = 51
+name = "Ride cymbal"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^026_909_Ride_Cymbal$'
+
+[[keys]]
+key = 54
+name = "Tambourine"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^036_707_Tambourine$'
+
+[[keys]]
+key = 56
+name = "Cowbell"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^033_808_Cowbell$'
+
+[[keys]]
+key = 57
+name = "Crash cymbal (long)"
+folder = "MckSamplePacks-main/TR8/HATS"
+match = '^019_808_Crash_Cymbal_Long$'
+
+[[keys]]
+key = 58
+name = "Quijada"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^031_727_Quijada$'
+
+[[keys]]
+key = 60
+name = "High bongo"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^007_727_High_Bongo$'
+
+[[keys]]
+key = 61
+name = "Low bongo"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^006_727_Low_Bongo$'
+
+[[keys]]
+key = 62
+name = "Mute high conga"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^003_727_Mute_High_Conga$'
+
+[[keys]]
+key = 63
+name = "Open high conga"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^002_727_Open_High_Conga$'
+
+[[keys]]
+key = 64
+name = "Low conga"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^001_727_Low_Conga$'
+
+[[keys]]
+key = 65
+name = "High timbale"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^005_727_High_Timbale$'
+
+[[keys]]
+key = 66
+name = "Low timbale"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^004_727_Low_Timbale$'
+
+[[keys]]
+key = 67
+name = "High agogo"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^016_727_Agogo_High$'
+
+[[keys]]
+key = 68
+name = "Low agogo"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^014_727_Agogo_Low$'
+
+[[keys]]
+key = 69
+name = "Cabasa"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^028_727_Cabasa$'
+
+[[keys]]
+key = 70
+name = "Maracas"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^027_808_Maracas_Long$'
+
+[[keys]]
+key = 71
+name = "Short whistle"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^029_727_Short_Whistle$'
+
+[[keys]]
+key = 72
+name = "Long whistle"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^030_727_Long_Whistle$'
+
+[[keys]]
+key = 75
+name = "Claves"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^010_808_Claves_1$'
+
+[[keys]]
+key = 84
+name = "Star chime"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^035_727_Star_Chime$'
+
+[[keys]]
+key = 85
+name = "Finger snap"
+folder = "MckSamplePacks-main/TR8/PERC"
+match = '^024_808_Finger_Snap$'
+
+[[keys]]
+key = 86
+name = "Analog low conga"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^019_808_Low_Conga$'
+
+[[keys]]
+key = 87
+name = "Analog mid conga"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^020_808_Mid_Conga$'
+
+[[keys]]
+key = 88
+name = "Analog high conga"
+folder = "MckSamplePacks-main/TR8/TOMS"
+match = '^021_808_High_Conga$'

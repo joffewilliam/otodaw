@@ -1,0 +1,24 @@
+name = "Guitar harmonics"
+family = "guitar"
+kind = "pitched"
+programs = [31]
+words = ["electric", "natural harmonics", "chime", "bell", "plucked"]
+licence = "MIT"
+credit = "Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw"
+source = "libs/bjam"
+licence_file = "documentation/Blue Jeans and Moonbeams v5.pdf"
+range = [54, 79]
+demo = "melody"
+
+[envelope]
+attack_ms = 1
+release_ms = 400
+
+[options]
+step = 1
+max_seconds = 7
+fade_seconds = 2.0
+
+[[parts]]
+folder = "BJAM 5"
+files = { "bridge harmonic 2-5A" = 57, "bridge harmonic 2-4D" = 62, "bridge harmonic 2-3G" = 67, "bridge harmonic 2-2B" = 71, "bridge harmonic 2-1E" = 76 }

@@ -1,0 +1,22 @@
+name = "Harmon mute trumpet"
+family = "brass"
+kind = "pitched"
+programs = []
+words = ["muted trumpet", "wah-wah mute", "jazz", "solo", "thin"]
+licence = "CC0-1.0"
+credit = "VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote"
+source = "VSCO-2-CE"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 5
+release_ms = 150
+
+[options]
+step = 3
+max_seconds = 5
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Brass/Trumpet/harmonM-sus"

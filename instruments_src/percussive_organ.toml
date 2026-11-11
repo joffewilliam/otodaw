@@ -1,0 +1,23 @@
+name = "Percussive organ"
+family = "organ"
+kind = "pitched"
+programs = [17]
+words = ["hammond", "tonewheel organ", "electric organ", "jazz", "click", "keys"]
+licence = "CC0-1.0"
+credit = "FreePats Percussive Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team"
+source = "libs/freepats_organ"
+licence_file = "PercussiveOrganEmulation-SFZ-20190715/readme.txt"
+demo = "chordal"
+
+[envelope]
+attack_ms = 2
+release_ms = 80
+
+[options]
+step = 1
+
+[[parts]]
+folder = "PercussiveOrganEmulation-SFZ-20190715/samples"
+match = '^(?P<note>[A-G]#?\d)L$'
+loops = true
+sfz = ["PercussiveOrganEmulation-SFZ-20190715/PercussiveOrganEmulation-20190715.sfz"]

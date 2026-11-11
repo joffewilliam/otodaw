@@ -16648,21 +16648,35 @@ here; the text of the Apache 2.0, MIT and BSD licences is printed above.
 Recorded instruments that come with the app
 ==============================================================================
 
-Each instrument is built from the recordings named here. CC0-1.0 recordings are in the
-public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.
+Each instrument is built from the recordings named here. CC0-1.0 and Unlicense recordings are
+in the public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.
 
+  1970s drum kit: CC0-1.0
+    Gogodze Phu Vol II (Karoryfer Samples)
   Accordion: CC0-1.0
     FreePats Button Accordion HN; a Hohner accordion recorded by Jeff Stauffer, sound bank by michael02022
   Alto recorder: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
   Alto sax: CC0-1.0
     Weresax (Karoryfer Samples)
+  Analog drum machine kit: CC0-1.0
+    MckSamplePacks, MckAudio; one-shots of a Behringer RD-6
   Bagpipe: CC0-1.0
     FreePats Bagpipe; recorded by Gilles Sadowski on a bagpipe in G designed by Rémy Dubois and built by Olle Geris
+  Balafon: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Banjo: CC0-1.0
+    Ganjo; an SX six-string banjo recorded, edited and mapped by itsclipping
   Baritone sax: CC0-1.0
     Bear Sax (Karoryfer Samples); a 1926 Conn baritone saxophone
+  Bass recorder: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Bassoon: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Bowed psaltery: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Bowed vibraphone: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Brass section: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Brush kit: CC0-1.0
@@ -16679,38 +16693,112 @@ public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.
     Versilian Community Sample Library, Versilian Studios LLC
   Clarinet: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Clean electric guitar: CC0-1.0
+    Emilyguitar (Karoryfer Samples); an Epiphone Emily the Strange guitar played and mapped by D. Smolken
+  Dan tranh: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Double bass bowed: CC0-1.0
     Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof
   Double bass plucked: CC0-1.0
     Meatbass (Karoryfer Samples); a 1958 Otto Rubner double bass played and mapped by Drogomir Smolken, recorded by Ludwik Zamenhof
+  Drawbar organ: CC0-1.0
+    FreePats Drawbar Organ Emulation; recorded from the setBfree organ by Roberto, zenvoid.org
   Drum kit: CC0-1.0
     Big Rusty Drums (Karoryfer Samples); hand percussion from the Versilian Community Sample Library, Versilian Studios LLC
+  Drum machine kit: CC0-1.0
+    MckSamplePacks, MckAudio; one-shots of a Roland TR-8 (808 and 727 sounds, a 909 ride, a 707 tambourine)
+  Electric bass finger: CC0-1.0
+    Fashionbass (Karoryfer Samples); a Killer KB-Simmony bass guitar played and mapped by D. Smolken
+  Electric bass pick: CC0-1.0
+    Black And Blue Basses (Karoryfer Samples); the baby blue bass, played with a pick on the bridge pickup
+  Electric piano: CC0-1.0
+    jRhodes3c, General MIDI version; a 1977 Rhodes Mark I recorded by Jeff Learman
   Erhu: CC0-1.0
     Aliexpress Erhu (sfzinstruments)
+  FM clavinet: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  FM electric piano: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  FM piano: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Flatwound bass: CC0-1.0
+    Swagbass (Karoryfer Samples); a bass guitar with flatwound strings played and mapped by D. Smolken
   Flute: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Folk harp: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   French horn: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Glockenspiel: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Grand piano: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
+  Guitar harmonics: MIT
+    Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw
+  Hand chimes: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Hand drums kit: CC0-1.0
+    Gogodze Phu Vol I (Karoryfer Samples): bobobo drums and cajon; bongos, congas, darbuka and frame drums from the Versilian Community Sample Library, Versilian Studios LLC
+  Harmon mute trumpet: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Harmonica: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Harp: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
   Harpsichord: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
+  Hollowbody bass: CC0-1.0
+    Big Little Bass (Karoryfer Samples); a Washburn AB95 hollowbody bass guitar
+  Jazz guitar: CC0-1.0
+    FreePats Electric Guitar FSBS (jazz); a Fender electric guitar sampled direct and processed through an amplifier and effects rack by the FreePats project
+  Kalimba: CC0-1.0
+    FreePats Kalimba; recorded by Xavimart, Gonzalo and Roberto, zenvoid.org
+  Male voice: CC0-1.0
+    Legato vocal tutorial; the voice of Karoryfer Hadzi-Fia, Karoryfer Samples
+  Marimba: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Muted French horn: CC0-1.0
+    VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Muted guitar: MIT
+    Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw
   Muted trumpet: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Nylon guitar: CC0-1.0
+    FreePats Spanish Classical Guitar; recorded and edited by Roberto for the FreePats project
   Oboe: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Ocarina: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Orchestral percussion kit: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Pan flute: MIT
     Party Pipes (Singing Straws) by Malaclypse the Younger, MIT License; samples trimmed, levelled and converted to FLAC for otodaw
+  Percussive organ: CC0-1.0
+    FreePats Percussive Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team
   Piccolo: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Pizzicato strings: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Plucked psaltery: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Renaissance organ: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Rock organ: CC0-1.0
+    FreePats Rock Organ Emulation; recorded from the setBfree organ by the Strix SoundFont Team
+  Soprano recorder: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Soprano sax: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
+  Steel drums: Unlicense
+    jSteelDrum; a hand-made Trinidad steel drum recorded by Jeff Learman
+  Steel-string guitar: CC0-1.0
+    Shinyguitar (Karoryfer Samples); an archtop guitar played and mapped by D. Smolken, microphone signal
   String section: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Strumstick: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Tenor recorder: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Tenor sax: CC0-1.0
     Versilian Community Sample Library, Versilian Studios LLC
   Timpani: CC0-1.0
@@ -16723,14 +16811,58 @@ public domain. The notices of the CC-BY-4.0 and MIT recordings follow the list.
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Tuba: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Tubular bells: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Tubular glockenspiel: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Ukulele: CC0-1.0
+    FreePats Ukulele; a Flight Fireball tenor ukulele recorded by Mateusz Dąbrowski
   Upright piano: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Vibraphone: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
   Violas: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Violin: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
   Violins: CC0-1.0
     VS Chamber Orchestra: Community Edition, recorded by Sam Gossner & Simon Dalzell, sample cutting by Elan Hickler/Soundemote
+  Wine glasses: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+  Xylophone: CC0-1.0
+    Versilian Community Sample Library, Versilian Studios LLC
+
+==============================================================================
+Used by:
+  Guitar harmonics (instrument)
+  Muted guitar (instrument)
+==============================================================================
+
+Blue Jeans and Moonbeams (BJAM 5) by Malaclypse the Younger
+The notice below is the licence in the user guide, Blue Jeans and Moonbeams v5.pdf.
+Alterations: the samples were trimmed, levelled and converted to FLAC for otodaw.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software. Additionally, all
+alterations which are distributed are to be attributed to the person or
+organization making them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 Used by:

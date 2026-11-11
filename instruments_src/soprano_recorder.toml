@@ -1,0 +1,22 @@
+name = "Soprano recorder"
+family = "woodwind"
+kind = "pitched"
+programs = []
+words = ["descant", "solo", "baroque", "flute", "early music", "school"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+demo = "melody"
+
+[envelope]
+attack_ms = 4
+release_ms = 130
+
+[options]
+step = 3
+max_seconds = 6
+fade_seconds = 0.5
+
+[[parts]]
+folder = "Aerophones/Edge-blown Aerophones/Baroque Soprano Recorder/Sustain"

@@ -1,0 +1,105 @@
+name = "Analog drum machine kit"
+family = "drums"
+kind = "kit"
+programs = []
+words = ["606", "tr-606", "rd-6", "acid", "techno", "electronic drums", "beatbox"]
+licence = "CC0-1.0"
+credit = "MckSamplePacks, MckAudio; one-shots of a Behringer RD-6"
+source = "libs/mck_drum_machines"
+licence_file = "MckSamplePacks-main/LICENSE"
+demo = "kit"
+
+[envelope]
+release_ms = 60
+
+[options]
+round_robins = 1
+max_seconds = 4
+fade_seconds = 0.3
+
+[[keys]]
+key = 35
+name = "Kick (long)"
+folder = "MckSamplePacks-main/RD6/BD"
+match = '^004$'
+
+[[keys]]
+key = 36
+name = "Kick"
+folder = "MckSamplePacks-main/RD6/BD"
+match = '^001$'
+
+[[keys]]
+key = 38
+name = "Snare"
+folder = "MckSamplePacks-main/RD6/SD"
+match = '^002$'
+
+[[keys]]
+key = 39
+name = "Hand clap"
+folder = "MckSamplePacks-main/RD6/CLAP"
+match = '^002$'
+
+[[keys]]
+key = 40
+name = "Snare (dark)"
+folder = "MckSamplePacks-main/RD6/SD"
+match = '^001$'
+
+[[keys]]
+key = 41
+name = "Low tom (long)"
+folder = "MckSamplePacks-main/RD6/TOMS"
+match = '^005$'
+
+[[keys]]
+key = 42
+name = "Closed hi-hat"
+folder = "MckSamplePacks-main/RD6/HATS"
+match = '^001$'
+choke = 1
+
+[[keys]]
+key = 44
+name = "Closed hi-hat (dark)"
+folder = "MckSamplePacks-main/RD6/HATS"
+match = '^003$'
+choke = 1
+
+[[keys]]
+key = 45
+name = "Low tom"
+folder = "MckSamplePacks-main/RD6/TOMS"
+match = '^001$'
+
+[[keys]]
+key = 46
+name = "Open hi-hat"
+folder = "MckSamplePacks-main/RD6/HATS"
+match = '^006$'
+choke = 1
+
+[[keys]]
+key = 48
+name = "High tom (long)"
+folder = "MckSamplePacks-main/RD6/TOMS"
+match = '^009$'
+
+[[keys]]
+key = 49
+name = "Cymbal"
+folder = "MckSamplePacks-main/RD6/HATS"
+match = '^004$'
+
+[[keys]]
+key = 50
+name = "High tom"
+folder = "MckSamplePacks-main/RD6/TOMS"
+match = '^006$'
+
+[[keys]]
+key = 57
+name = "Cymbal (long)"
+folder = "MckSamplePacks-main/RD6/HATS"
+match = '^015$'

@@ -1,0 +1,22 @@
+name = "Drawbar organ"
+family = "organ"
+kind = "pitched"
+programs = [16]
+words = ["hammond", "tonewheel organ", "electric organ", "jazz", "gospel", "keys"]
+licence = "CC0-1.0"
+credit = "FreePats Drawbar Organ Emulation; recorded from the setBfree organ by Roberto, zenvoid.org"
+source = "libs/freepats_organ"
+licence_file = "DrawbarOrganEmulation-SFZ-20190712/readme.txt"
+demo = "chordal"
+
+[envelope]
+attack_ms = 2
+release_ms = 80
+
+[options]
+step = 1
+
+[[parts]]
+folder = "DrawbarOrganEmulation-SFZ-20190712/samples"
+loops = true
+sfz = ["DrawbarOrganEmulation-SFZ-20190712/DrawbarOrganEmulation-20190712.sfz"]

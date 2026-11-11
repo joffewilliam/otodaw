@@ -1,0 +1,23 @@
+name = "Wine glasses"
+family = "world"
+kind = "pitched"
+programs = []
+words = ["glass harp", "musical glasses", "rubbed", "glassy", "ethereal"]
+licence = "CC0-1.0"
+credit = "Versilian Community Sample Library, Versilian Studios LLC"
+source = "VCSL"
+licence_file = "LICENSE"
+range = [72, 88]
+demo = "melody"
+
+[envelope]
+attack_ms = 20
+release_ms = 900
+
+[options]
+step = 1
+max_seconds = 12
+fade_seconds = 2.5
+
+[[parts]]
+folder = "Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow"

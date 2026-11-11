@@ -1,0 +1,24 @@
+name = "Hollowbody bass"
+family = "bass"
+kind = "pitched"
+programs = []
+words = ["bass guitar", "electric bass", "hollow body", "semi-acoustic", "plucked"]
+licence = "CC0-1.0"
+credit = "Big Little Bass (Karoryfer Samples); a Washburn AB95 hollowbody bass guitar"
+source = "libs/big_little_bass"
+licence_file = "karoryfer.big-little-bass-main/LICENSE"
+demo = "pluck"
+
+[envelope]
+attack_ms = 1
+release_ms = 120
+
+[options]
+step = 2
+round_robins = 3
+max_seconds = 6
+fade_seconds = 1.5
+
+[[parts]]
+folder = "karoryfer.big-little-bass-main/Samples"
+match = '^big_little_pluck_(?P<note>[a-g]b?\d)_(?P<dyn>p|f)_rr(?P<rr>\d)$'
