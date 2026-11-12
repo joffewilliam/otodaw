@@ -141,7 +141,11 @@ impl SampleBuilder for Fake {
     }
     /// A sample whose name starts with `w` measures: even slices low, loud hits; odd ones high,
     /// quiet tails. Every other sample gets no measurements, like an audio side without them.
+    /// A sample whose name starts with `boom` panics, as a bug in the audio side does.
     fn slice_facts(&mut self, song: &Song, name: &str) -> SR<Vec<SliceFacts>> {
+        if name.starts_with("boom") {
+            panic!("index out of bounds: the len is 5760 but the index is 9000");
+        }
         if !name.starts_with('w') {
             return Ok(vec![]);
         }
@@ -482,6 +486,21 @@ fn slice_points() {
 }
 
 /// `slice <sample> set <n> ...`: pitch, gain and reverse per slice, stored on the sample.
+/// A command that panics fails its line like an internal error: the song stays as it was, the
+/// lock goes, and the next command runs. Unwinding out of `run`, the panic ended the thread that
+/// runs every song command, and the editor took no command until it restarted (2026-11-11).
+#[test]
+fn a_command_that_panics_fails_and_the_next_one_runs() {
+    let mut e = T::new("panic").basic(4);
+    let hit = e.files["hit"].clone();
+    let err = e.fails(&format!("sample boom \"{hit}\" chop at 0.05"), "internal error in sample: index out of bounds: the len is 5760 but the index is 9000");
+    assert!(err.ends_with("; the song is unchanged"), "{err}");
+    assert!(!e.song().samples.contains_key("boom"));
+    assert!(!PathBuf::from(format!("{}.lock", e.path.display())).exists(), "the lock is left after the panic");
+    e.run("track add after_panic");
+    assert!(e.song().has_track("after_panic"));
+}
+
 #[test]
 fn slice_settings() {
     let mut e = T::new("slice_set").basic(8);

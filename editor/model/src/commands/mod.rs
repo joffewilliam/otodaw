@@ -993,7 +993,12 @@ impl Session {
                 s.path = Some(self.path.clone());
             }
         }
-        let mut out = match (cmd.f)(self, &toks[1..]) {
+        // A panic in the command (a bug, often in the audio side) fails the line as an internal
+        // error does. Unwinding further, it would end the thread that runs every song command,
+        // and the editor would take no command until it restarts.
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (cmd.f)(self, &toks[1..])))
+            .unwrap_or_else(|p| Err(CmdError::Internal(format!("in {}: {}", cmd.name, panic_text(p.as_ref())))));
+        let mut out = match ran {
             Ok(o) => o,
             Err(CmdError::Bad(m)) => {
                 self.song = old;
@@ -1081,6 +1086,17 @@ impl Session {
             }
         }
         Ok(out)
+    }
+}
+
+/// What a panic said: its message, or a plain line when it carries none.
+pub fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = p.downcast_ref::<&str>() {
+        s.to_string()
+    } else if let Some(s) = p.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "a panic with no message".to_string()
     }
 }
 

@@ -42,7 +42,8 @@ pub fn measure(left: &[f32], right: &[f32], sr: f64, slices: &[(usize, usize)]) 
     let fft = FftPlanner::<f64>::new().plan_fft_forward(FFT_SIZE);
     let window: Vec<f64> = (0..FFT_SIZE).map(|k| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * k as f64 / (FFT_SIZE - 1) as f64).cos()).collect();
     let per_slice = (FFT_BUDGET / slices.len().max(1)).clamp(1, SLICE_WINDOWS);
-    slices.iter().map(|&(a, b)| one(left, right, sr, a, b.min(left.len()).min(right.len()), per_slice, &fft, &window)).collect()
+    let n = left.len().min(right.len());
+    slices.iter().map(|&(a, b)| one(left, right, sr, a.min(n), b.min(n), per_slice, &fft, &window)).collect()
 }
 
 #[allow(clippy::too_many_arguments)]

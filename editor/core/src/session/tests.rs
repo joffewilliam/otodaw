@@ -601,3 +601,74 @@ fn find_in_an_open_song_sees_a_new_index() {
     assert_eq!(lib.ids().unwrap(), ["pack/a", "pack/b"]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Samples whose build panics, as a bug in the audio side does.
+struct PanickingBuild;
+
+impl SampleBuilder for PanickingBuild {
+    fn build(&mut self, _: &Song, name: &str) -> SR<BuiltSample> {
+        panic!("index out of bounds while building {name}")
+    }
+    fn root_midi(&mut self, _: &Song, _: &str) -> SR<Option<f64>> {
+        Ok(None)
+    }
+    fn chroma_key(&mut self, _: &Song, _: &str) -> SR<KeyRead> {
+        Ok(KeyRead { pc: None, mode: "minor".into(), corr: 0.0 })
+    }
+    fn write_wav(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
+        Ok(())
+    }
+    fn write_wav32(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
+        Ok(())
+    }
+}
+
+/// The editor froze on 2026-11-11 when a command panicked: the panic ended the thread that runs
+/// every song command, the agent's batch never ended, and the editor refused every command after
+/// it until it restarted. A panic fails its own line; the batch ends and the next one runs.
+#[test]
+fn a_command_that_panics_fails_its_line_and_the_commands_go_on() {
+    let s = Scratch::new("panic_line", "daw_test_riddim", "sess_panic_line");
+    let make: MakeAudio = Box::new(|| {
+        Audio::of(Backends {
+            samples: Box::new(PanickingBuild),
+            render: Box::new(SlowMeasure(Duration::ZERO)),
+            library: Box::new(NoSound("no library in this test".into())),
+        })
+    });
+    let ss = Sessions::start(s.settings.clone(), make, None).unwrap();
+    let agent = "agent:claude";
+    let t = ss.batch(&s.song, agent, "track add before_panic\nsample clap\ntrack add after_panic");
+    let run = t.run.clone();
+    let (out, ok) = t.wait();
+    assert!(!ok, "{out:?}");
+    assert_eq!(run.state().ok, Some(false), "the batch never ended: {out:?}");
+    assert!(out.iter().any(|l| l == "line 2 failed: sample clap"), "{out:?}");
+    assert!(out.iter().any(|l| l.contains("internal error") && l.contains("index out of bounds while building clap")), "{out:?}");
+    let text = s.text();
+    assert!(text.contains("before_panic") && !text.contains("after_panic"), "{text}");
+    assert!(!PathBuf::from(format!("{}.lock", s.song.display())).exists(), "the song lock was left behind");
+    // the next batch, and a window edit, still run
+    let (out, ok) = ss.batch(&s.song, agent, "track add next_batch").wait();
+    assert!(ok, "{out:?}");
+    let (out, ok) = ss.batch(&s.song, USER, "track add window_edit").wait();
+    assert!(ok, "{out:?}");
+}
+
+/// A panic in the check after an agent's batch ends the batch with the check's failure, and the
+/// commands go on.
+#[test]
+fn a_check_that_panics_ends_the_batch_and_the_commands_go_on() {
+    let s = Scratch::new("panic_check", "daw_test_riddim", "sess_panic_check");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    ss.set_after_batch(Arc::new(|_, _| panic!("the check broke")));
+    let agent = "agent:claude";
+    let t = ss.batch(&s.song, agent, "song bpm=131");
+    let run = t.run.clone();
+    let (out, _) = t.wait();
+    assert!(run.state().ok.is_some(), "the batch never ended: {out:?}");
+    assert!(out.iter().any(|l| l.contains("the check after the batch failed") && l.contains("the check broke")), "{out:?}");
+    assert!(s.text().contains("bpm = 131"));
+    let (out, ok) = ss.batch(&s.song, USER, "track add window_edit").wait();
+    assert!(ok, "{out:?}");
+}

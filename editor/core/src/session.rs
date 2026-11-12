@@ -579,7 +579,7 @@ impl Worker {
             // the window's edits first, between two lines of an agent batch
             while user_open {
                 match user.try_recv() {
-                    Ok(j) => self.whole(j),
+                    Ok(j) => self.whole_caught(j),
                     Err(crossbeam_channel::TryRecvError::Disconnected) => user_open = false,
                     Err(crossbeam_channel::TryRecvError::Empty) => break,
                 }
@@ -592,9 +592,13 @@ impl Worker {
                 if c.run.stop.load(Ordering::SeqCst) {
                     c.batch.stop("the run was stopped");
                 }
-                match self.step(&mut c) {
-                    true => current = Some(c),
-                    false => self.end(c, None),
+                match caught(|| self.step(&mut c)) {
+                    Ok(true) => current = Some(c),
+                    Ok(false) => self.end(c, None),
+                    Err(e) => {
+                        c.batch.stop(&format!("internal error: {e}"));
+                        self.end(c, None);
+                    }
                 }
                 continue;
             }
@@ -605,12 +609,12 @@ impl Worker {
             let (u, a) = (if user_open { &user } else { &never }, if agent_open { &agent } else { &never });
             select! {
                 recv(u) -> j => match j {
-                    Ok(j) => self.whole(j),
+                    Ok(j) => self.whole_caught(j),
                     Err(_) => user_open = false,
                 },
                 recv(a) -> j => match j {
                     Ok(Job::Batch { song, who, text, run, done }) => current = self.begin(song, who, &text, run, done),
-                    Ok(j) => self.whole(j),
+                    Ok(j) => self.whole_caught(j),
                     Err(_) => agent_open = false,
                 },
             }
@@ -627,6 +631,13 @@ impl Worker {
         let s = self.sessions.get_mut(key).unwrap();
         s.host_tools = tools;
         Ok(s)
+    }
+
+    /// `whole`, where a panic ends only the job: whoever waits for it hears that it failed.
+    fn whole_caught(&mut self, j: Job) {
+        if let Err(e) = caught(|| self.whole(j)) {
+            eprintln!("song commands: a job failed: internal error: {e}");
+        }
     }
 
     /// A job run start to end.
@@ -800,7 +811,10 @@ plugins:
             None => (batch.out().to_vec(), false),
         };
         if let Some(before) = before {
-            out.extend(self.check_after(&key, &before, &out, ok));
+            match caught(|| self.check_after(&key, &before, &out, ok)) {
+                Ok(lines) => out.extend(lines),
+                Err(e) => out.push(format!("the check after the batch failed: internal error: {e}")),
+            }
         }
         if let (Some(mark), Some(s)) = (gesture, self.sessions.get(&key)) {
             let _ = s.merge_history_since(mark);
@@ -813,6 +827,12 @@ plugins:
         });
         let _ = done.send(());
     }
+}
+
+/// Run `f`, a panic coming back as its message. Every song command runs on the sessions' thread,
+/// so a panic must not end it: the editor would take no command until it restarts.
+fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| music_model::commands::panic_text(p.as_ref()))
 }
 
 #[cfg(test)]
