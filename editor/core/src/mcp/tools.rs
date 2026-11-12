@@ -65,7 +65,9 @@ where, what changes between sections, which sounds you shaped and which are as l
 is still wrong. If you know how to fix something, fix it before done instead of listing it. \
 Don't claim to have heard the song.
 - The user talks to you in the chat, so skip the note commands of the guide topic user. Messages \
-the user sends while you work come after run's output.";
+the user sends while you work come after run's output.
+- You run inside the editor. Never close, stop or restart it: that ends you too. If it stops \
+answering, ask the user to restart it.";
 
 #[derive(Clone)]
 pub(super) struct Tools {
