@@ -71,3 +71,12 @@ editor/src-tauri/gen/
 # agent eval harness: build output of its headless server
 tools/agent_eval/server/target/
 /docs/pages/agent_songs/audio/
+
+# Sound-matching test: hidden targets, agent attempts and results are generated
+/tools/music/hearing_test/hear_private/
+/tools/music/hearing_test/hear/runs/
+/tools/music/hearing_test/hear_admin/index.json
+/tools/music/hearing_test/hear_admin/scores.json
+/tools/music/hearing_test/hear_admin/baseline_*.json
+/tools/music/hearing_test/hear_admin/base_*.txt
+/docs/pages/agent_hearing/audio/

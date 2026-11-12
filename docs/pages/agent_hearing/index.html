@@ -1,0 +1,85 @@
+<!doctype html><meta charset="utf-8"><title>Agent hearing</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;margin:24px;max-width:1500px;color:#1b1b1b;background:#fafafa}
+h1{font-size:22px} h2{font-size:18px;margin-top:36px} h3{font-size:15px;margin:26px 0 8px}
+table{border-collapse:collapse} td,th{border:1px solid #d6d6d6;padding:8px;vertical-align:top;text-align:left;background:#fff}
+thead th{background:#f0f0f0} audio{width:190px;height:34px;display:block} .n{color:#444;font-size:13px;margin-top:4px}
+pre{background:#fff;border:1px solid #d6d6d6;padding:10px;overflow:auto;font-size:12.5px}
+img{max-width:100%;border:1px solid #d6d6d6} details{margin:8px 0}
+.ways{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.ways h3{grid-column:1/-1}
+.way{background:#fff;border:2px solid #d6d6d6;border-radius:6px;padding:12px}
+.way.build{border-color:#1a7f37} .way.skip{opacity:.55}
+.wt{font-weight:600} .wd{margin:6px 0} .way ul{margin:6px 0 10px 18px;padding:0;font-size:13.5px;color:#333}
+button{font:inherit;padding:5px 16px;margin-right:6px;border:1px solid #999;border-radius:4px;background:#fff;cursor:pointer}
+.way.build button[data-v=build]{background:#1a7f37;color:#fff;border-color:#1a7f37}
+.way.skip button[data-v=skip]{background:#555;color:#fff;border-color:#555}
+</style>
+<h1>Agent hearing</h1>
+<h2>Sound-matching test</h2>
+<p>A hidden two-bar bass sound. An Opus agent has 12 tries to set a 17-control synth to match it. Each column is a different kind of feedback. One agent per cell.</p>
+<p>Distance is the average difference between the two spectrograms. 0 is identical. The synth's starting sound is 3.7 to 5.0 from the targets. The best of 12 random guesses averages 1.3 to 2.0.</p>
+<table><thead><tr><th>Sound</th><th>Target</th><th>Today's numbers</th><th>Plain spectrogram</th><th>Written description</th><th>Description and picture</th><th>Search, 384 renders, no agent</th><th>Search, 1,600 renders, no agent</th></tr></thead>
+<tbody><tr><th>Wobble: detuned saw, filter sweep</th><td><audio controls preload="metadata" src="audio/target_wobble.wav"></audio></td><td><audio controls preload="metadata" src="audio/wobble_j7.wav"></audio><div class=n>4 of 12 settings right<br>distance 2.03</div></td><td><audio controls preload="metadata" src="audio/wobble_w3.wav"></audio><div class=n>11 of 12 settings right<br>distance 0.81</div></td><td><audio controls preload="metadata" src="audio/wobble_j6.wav"></audio><div class=n>11 of 12 settings right<br>distance 0.79</div></td><td><audio controls preload="metadata" src="audio/wobble_r3.wav"></audio><div class=n>10 of 12 settings right<br>distance 0.97</div></td><td><audio controls preload="metadata" src="audio/wobble_opt300.wav"></audio><div class=n>3 of 12 settings right<br>distance 1.44</div></td><td><audio controls preload="metadata" src="audio/wobble_opt2000.wav"></audio><div class=n>4 of 12 settings right<br>distance 1.12</div></td></tr><tr><th>Growl: FM, vowel filter, heavy distortion</th><td><audio controls preload="metadata" src="audio/target_growl.wav"></audio></td><td><audio controls preload="metadata" src="audio/growl_k9.wav"></audio><div class=n>1 of 16 settings right<br>distance 2.04</div></td><td><audio controls preload="metadata" src="audio/growl_f7.wav"></audio><div class=n>4 of 16 settings right<br>distance 0.94</div></td><td><audio controls preload="metadata" src="audio/growl_k8.wav"></audio><div class=n>4 of 16 settings right<br>distance 0.86</div></td><td><audio controls preload="metadata" src="audio/growl_s9.wav"></audio><div class=n>12 of 16 settings right<br>distance 0.62</div></td><td><audio controls preload="metadata" src="audio/growl_opt300.wav"></audio><div class=n>6 of 16 settings right<br>distance 1.06</div></td><td><audio controls preload="metadata" src="audio/growl_opt2000.wav"></audio><div class=n>7 of 16 settings right<br>distance 0.91</div></td></tr><tr><th>Talk: square, vowel filter</th><td><audio controls preload="metadata" src="audio/target_talk.wav"></audio></td><td><audio controls preload="metadata" src="audio/talk_q4.wav"></audio><div class=n>5 of 13 settings right<br>distance 2.54</div></td><td><audio controls preload="metadata" src="audio/talk_h7.wav"></audio><div class=n>8 of 13 settings right<br>distance 1.27</div></td><td><audio controls preload="metadata" src="audio/talk_v3.wav"></audio><div class=n>13 of 13 settings right<br>distance 0.17</div></td><td><audio controls preload="metadata" src="audio/talk_x4.wav"></audio><div class=n>8 of 13 settings right<br>distance 0.86</div></td><td><audio controls preload="metadata" src="audio/talk_opt300.wav"></audio><div class=n>5 of 13 settings right<br>distance 1.23</div></td><td><audio controls preload="metadata" src="audio/talk_opt2000.wav"></audio><div class=n>4 of 13 settings right<br>distance 1.08</div></td></tr></tbody></table>
+<details><summary>Today's numbers, as the agent saw them (growl)</summary><pre>target: peak -8.4 dBFS, -18.7 LUFS, rms -18.0 dB, width 0% (correlation 1.00), no clipping
+  energy by band, %: sub 6, bass 22, low mid 31, mid 40, upper mid 2, presence 0, air 0</pre></details>
+<details><summary>Plain spectrogram (growl)</summary><img src="spectrogram.png"></details>
+<details><summary>Written description (growl)</summary><pre>pitch: G1 (MIDI 31, -1 cents), fundamental 49.0 Hz, fundamental holds -21.0 dB of the total level
+harmonics (long average): odd minus even +13.6 dB, slope -1.4 dB per octave, unevenness 7.0 dB, energy between harmonics -9.6 dB
+movement: repeats every 1/16 note (95% of the movement repeats at that length); spectrum moves 3.3 dB over time; shape closest to saw_up (0.55), then saw_down (0.46); each cycle starts dark
+movement that doesn&#x27;t repeat with the cycle: 0.72 dB
+brightness (centroid of everything above the fundamental): 516 to 550 Hz
+steep falloff starts (estimated low-pass cutoff): 1665 to 2595 Hz across the cycle; harmonics reach (within 40 dB of the strongest): 3868 to 4847 Hz
+level swing 4.4 dB, crest factor 9.6 dB
+energy by band, %: sub 6, bass 22, low mid 31, mid 40, upper mid 2, presence 0, air 0
+one average cycle in 8 steps (level dB | centroid Hz | falloff starts Hz | reach Hz | peaks in the harmonic outline, Hz with height):
+  1:  +1.2 |   520 |  2056 |  4847 | 392 (13 dB), 4798 (10 dB), 1665 (10 dB)
+  2:  +1.8 |   526 |  1665 |  4847 | 392 (17 dB), 2056 (11 dB), 1861 (10 dB)
+  3:  +1.3 |   544 |  1665 |  4211 | 1861 (17 dB), 490 (13 dB), 196 (10 dB)
+  4:  +0.4 |   536 |  1665 |  4162 | 490 (17 dB), 1665 (13 dB), 196 (9 dB)
+  5:  -0.3 |   523 |  2595 |  4162 | 196 (16 dB), 783 (7 dB), 490 (6 dB)
+  6:  -0.7 |   531 |  2350 |  4358 | 196 (14 dB), 1763 (8 dB), 783 (8 dB)
+  7:  -2.1 |   546 |  2350 |  3868 | 490 (9 dB), 2350 (7 dB), 783 (6 dB)
+  8:  -1.6 |   523 |  2301 |  4162 | 490 (9 dB), 783 (6 dB), 3183 (4 dB)</pre></details>
+<details><summary>Picture: the agent's last try against the target (growl)</summary><img src="picture.png"></details>
+<h2>Ways</h2>
+<div class=ways><h3>The agent&#x27;s own sounds</h3><div class=way data-id="describe"><div class=wt>Describe each track&#x27;s sound over time</div>
+<div class=wd>For each track and section: pitch, how fast the tone moves as a note value, the shape of that movement, one cycle in 8 steps, harmonics, an estimate of the filter cutoff, and resonant peaks.</div><ul><li>Test: 11 of 12 and 13 of 13 settings right on the two filter sounds. Today&#x27;s numbers got 4 and 5.</li><li>Test: 4 of 16 on the FM sound without a picture.</li><li>Today, levels gives one average for the whole render. Nothing over time.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="picture"><div class=wt>Picture comparing two sounds</div>
+<div class=wd>Spectrograms of the target, the attempt, and the difference between them on the beat grid, plus the average spectrum of both.</div><ul><li>Test: 12 of 16 on the FM sound. Text alone got 4.</li><li>A plain spectrogram alone got the rate and shape of the movement on all three sounds, and the pitch wrong on two.</li><li>No agent tool makes a picture today.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="score"><div class=wt>One closeness number per attempt</div>
+<div class=wd>A single distance between two sounds, so the agent can tell which of two tries is closer.</div><ul><li>7 of 12 test agents named this as missing.</li><li>By spectral distance, 10 of 12 agents chose a try that was not their closest.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="probe"><div class=wt>Show what each control does to the sound</div>
+<div class=wd>The tool turns one control up and down, renders both, and lists which measurements moved and by how much.</div><ul><li>Test agents could not separate distortion, resonance and cutoff, because all three move brightness.</li><li>Each probe costs two short renders.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="stages"><div class=wt>Describe the sound after each stage</div>
+<div class=wd>The same description after the oscillators, after the filter, and after each effect in the chain.</div><ul><li>Test agents mistook distortion for a different oscillator, and filter resonance for a vowel filter.</li><li>Only possible for the agent&#x27;s own sound, not for a reference track.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="optimizer"><div class=wt>A search fine-tunes the numbers</div>
+<div class=wd>The agent chooses the kind of sound (oscillator, routing, effects). A search then renders hundreds of variations and keeps the closest.</div><ul><li>Published work (2026): an evolutionary search beat gradient descent on synth matching, and got worse as controls were added.</li><li>Test: a search alone, with 1,600 renders, got 4 to 7 settings right. It ended farther from the target than an agent with a description and 12 tries.</li><li>Not tested: the search starting from the agent&#x27;s choice of sound.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><h3>A reference track</h3><div class=way data-id="breakdown"><div class=wt>Break a reference track into parts</div>
+<div class=wd>Tempo and bar grid, sections, separate drums / bass / other / vocals, the notes of each part, and drum hits. Saved as a sheet the agent reads.</div><ul><li>Open tools exist with licenses that allow selling: HTDemucs (MIT), beat_this (MIT), Basic Pitch (Apache-2.0).</li><li>Separation is imperfect on growl basses: they split between the bass and other parts.</li><li>Needs roughly 1 to 2 GB of extra libraries (my estimate). Separation runs on the CPU at about 1.5 times the track length.</li><li>No tool reads an outside audio file for the agent today.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="compare"><div class=wt>Compare the song with the reference, section by section</div>
+<div class=wd>The description, the picture and the closeness number, part against part, with the biggest differences first.</div><ul><li>Depends on the description and on breaking the reference into parts.</li><li>No agent tool compares a song with a reference today.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="genre"><div class=wt>Dubstep and drum and bass reference data</div>
+<div class=wd>Measure a set of reference tracks so levels has limits for these genres.</div><ul><li>Measured genres today: bossa nova, orchestral, deep house, lofi hip hop, riddim. Three tracks each.</li><li>Genre files written by agents have no measured tracks, so their checks use the widest limits.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><h3>The mix</h3><div class=way data-id="mix"><div class=wt>Per-bar and mix measurements</div>
+<div class=wd>Per bar and per track: loudness, bands, brightness. Also sidechain pump depth and timing, kick and snare punch, stereo width per band, and overlap between any two tracks.</div><ul><li>Per-bar brightness and energy are already computed but never printed.</li><li>Sidechain is set by the agent, but its effect is never reported.</li><li>Overlap is only checked for sub and bass today.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><h3>A model that takes audio</h3><div class=way data-id="gemini"><div class=wt>Second opinion from Gemini</div>
+<div class=wd>Send short clips and ask plain questions: which clip is closer to the reference, does this sound like the genre, what stands out.</div><ul><li>Claude models can&#x27;t take audio.</li><li>Gemini hears a mono, low-bitrate copy: no stereo, little top end.</li><li>Clips go to Google. Costs per call.</li><li>Open models that match it need a large NVIDIA card. This machine has an AMD card.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><div class=way data-id="embed"><div class=wt>Closeness and quality scores from audio models</div>
+<div class=wd>A similarity score between two clips (CLAP) and a production quality score (Audiobox Aesthetics). Local, on the CPU.</div><ul><li>Licenses allow selling: CLAP (CC0), Audiobox Aesthetics (CC-BY 4.0).</li><li>Coarse. Good for telling whether a change helped, not for what to change.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><h3>Keeping it honest</h3><div class=way data-id="test"><div class=wt>Keep this test as a permanent check</div>
+<div class=wd>Move the sound-matching test onto otodaw&#x27;s own synth and run it whenever the feedback changes.</div><ul><li>It is the only measure of how well agents hear.</li><li>This run: 12 Opus agents, about 13 minutes, about 900,000 tokens.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div><h3>Needed for the Skrillex test, but not hearing</h3><div class=way data-id="synth"><div class=wt>Missing sound-design tools</div>
+<div class=wd>Comb and vowel filters in the synth, your own wavetables, automation for compressor, OTT, drive and crush, an effect chain on the master, and effects per frequency band.</div><ul><li>Comb and formant filters exist only in Surge XT recipes, which don&#x27;t ship. The synth itself has Vowel and Talk wavetables only.</li><li>The synth has 5 fixed wavetables.</li><li>The master is a fixed gain, clipper and limiter with no effects.</li></ul>
+<div class=btns><button data-v="build">Build</button><button data-v="skip">Skip</button></div></div></div>
+<script>
+let picks = {};
+const paint = () => document.querySelectorAll('.way').forEach(w => {
+  w.classList.remove('build', 'skip'); if (picks[w.dataset.id]) w.classList.add(picks[w.dataset.id]); });
+fetch('/picks/agent_hearing').then(r => r.json()).then(p => { picks = p || {}; paint(); });
+document.querySelectorAll('.way button').forEach(b => b.onclick = () => {
+  const id = b.closest('.way').dataset.id;
+  if (picks[id] === b.dataset.v) delete picks[id]; else picks[id] = b.dataset.v;
+  paint(); fetch('/picks/agent_hearing', {method: 'POST', body: JSON.stringify(picks)});
+});
+</script>

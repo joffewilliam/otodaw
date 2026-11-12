@@ -1,0 +1,56 @@
+[
+ {"group": "The agent's own sounds", "ways": [
+  {"id": "describe", "title": "Describe each track's sound over time",
+   "what": "For each track and section: pitch, how fast the tone moves as a note value, the shape of that movement, one cycle in 8 steps, harmonics, an estimate of the filter cutoff, and resonant peaks.",
+   "facts": ["Test: 11 of 12 and 13 of 13 settings right on the two filter sounds. Today's numbers got 4 and 5.", "Test: 4 of 16 on the FM sound without a picture.", "Today, levels gives one average for the whole render. Nothing over time."]},
+  {"id": "picture", "title": "Picture comparing two sounds",
+   "what": "Spectrograms of the target, the attempt, and the difference between them on the beat grid, plus the average spectrum of both.",
+   "facts": ["Test: 12 of 16 on the FM sound. Text alone got 4.", "A plain spectrogram alone got the rate and shape of the movement on all three sounds, and the pitch wrong on two.", "No agent tool makes a picture today."]},
+  {"id": "score", "title": "One closeness number per attempt",
+   "what": "A single distance between two sounds, so the agent can tell which of two tries is closer.",
+   "facts": ["7 of 12 test agents named this as missing.", "By spectral distance, 10 of 12 agents chose a try that was not their closest."]},
+  {"id": "probe", "title": "Show what each control does to the sound",
+   "what": "The tool turns one control up and down, renders both, and lists which measurements moved and by how much.",
+   "facts": ["Test agents could not separate distortion, resonance and cutoff, because all three move brightness.", "Each probe costs two short renders."]},
+  {"id": "stages", "title": "Describe the sound after each stage",
+   "what": "The same description after the oscillators, after the filter, and after each effect in the chain.",
+   "facts": ["Test agents mistook distortion for a different oscillator, and filter resonance for a vowel filter.", "Only possible for the agent's own sound, not for a reference track."]},
+  {"id": "optimizer", "title": "A search fine-tunes the numbers",
+   "what": "The agent chooses the kind of sound (oscillator, routing, effects). A search then renders hundreds of variations and keeps the closest.",
+   "facts": ["Published work (2026): an evolutionary search beat gradient descent on synth matching, and got worse as controls were added.", "Test: a search alone, with 1,600 renders, got 4 to 7 settings right. It ended farther from the target than an agent with a description and 12 tries.", "Not tested: the search starting from the agent's choice of sound."]}
+ ]},
+ {"group": "A reference track", "ways": [
+  {"id": "breakdown", "title": "Break a reference track into parts",
+   "what": "Tempo and bar grid, sections, separate drums / bass / other / vocals, the notes of each part, and drum hits. Saved as a sheet the agent reads.",
+   "facts": ["Open tools exist with licenses that allow selling: HTDemucs (MIT), beat_this (MIT), Basic Pitch (Apache-2.0).", "Separation is imperfect on growl basses: they split between the bass and other parts.", "Needs roughly 1 to 2 GB of extra libraries (my estimate). Separation runs on the CPU at about 1.5 times the track length.", "No tool reads an outside audio file for the agent today."]},
+  {"id": "compare", "title": "Compare the song with the reference, section by section",
+   "what": "The description, the picture and the closeness number, part against part, with the biggest differences first.",
+   "facts": ["Depends on the description and on breaking the reference into parts.", "No agent tool compares a song with a reference today."]},
+  {"id": "genre", "title": "Dubstep and drum and bass reference data",
+   "what": "Measure a set of reference tracks so levels has limits for these genres.",
+   "facts": ["Measured genres today: bossa nova, orchestral, deep house, lofi hip hop, riddim. Three tracks each.", "Genre files written by agents have no measured tracks, so their checks use the widest limits."]}
+ ]},
+ {"group": "The mix", "ways": [
+  {"id": "mix", "title": "Per-bar and mix measurements",
+   "what": "Per bar and per track: loudness, bands, brightness. Also sidechain pump depth and timing, kick and snare punch, stereo width per band, and overlap between any two tracks.",
+   "facts": ["Per-bar brightness and energy are already computed but never printed.", "Sidechain is set by the agent, but its effect is never reported.", "Overlap is only checked for sub and bass today."]}
+ ]},
+ {"group": "A model that takes audio", "ways": [
+  {"id": "gemini", "title": "Second opinion from Gemini",
+   "what": "Send short clips and ask plain questions: which clip is closer to the reference, does this sound like the genre, what stands out.",
+   "facts": ["Claude models can't take audio.", "Gemini hears a mono, low-bitrate copy: no stereo, little top end.", "Clips go to Google. Costs per call.", "Open models that match it need a large NVIDIA card. This machine has an AMD card."]},
+  {"id": "embed", "title": "Closeness and quality scores from audio models",
+   "what": "A similarity score between two clips (CLAP) and a production quality score (Audiobox Aesthetics). Local, on the CPU.",
+   "facts": ["Licenses allow selling: CLAP (CC0), Audiobox Aesthetics (CC-BY 4.0).", "Coarse. Good for telling whether a change helped, not for what to change."]}
+ ]},
+ {"group": "Keeping it honest", "ways": [
+  {"id": "test", "title": "Keep this test as a permanent check",
+   "what": "Move the sound-matching test onto otodaw's own synth and run it whenever the feedback changes.",
+   "facts": ["It is the only measure of how well agents hear.", "This run: 12 Opus agents, about 13 minutes, about 900,000 tokens."]}
+ ]},
+ {"group": "Needed for the Skrillex test, but not hearing", "ways": [
+  {"id": "synth", "title": "Missing sound-design tools",
+   "what": "Comb and vowel filters in the synth, your own wavetables, automation for compressor, OTT, drive and crush, an effect chain on the master, and effects per frequency band.",
+   "facts": ["Comb and formant filters exist only in Surge XT recipes, which don't ship. The synth itself has Vowel and Talk wavetables only.", "The synth has 5 fixed wavetables.", "The master is a fixed gain, clipper and limiter with no effects."]}
+ ]}
+]

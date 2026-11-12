@@ -1,0 +1,211 @@
+{
+ "wobble": {
+  "target": "wobble",
+  "default_loss": 3.662780124846138,
+  "random12_loss_mean": 1.969404152160595,
+  "random12_loss_min": 1.7856044250470673,
+  "opt300": {
+   "loss": 1.441037069142063,
+   "evals": 384,
+   "seconds": 113.76737141609192,
+   "params": {
+    "osc": "fm",
+    "note": 39,
+    "fm_ratio": 1.0,
+    "fm_index": 6.0944344859053805,
+    "fm_index_lfo": 0.8906152239069343,
+    "unison": 3,
+    "detune_cents": 13.211100849258951,
+    "sub": 0.05279225681362143,
+    "cutoff_lo": 1471.199515998831,
+    "cutoff_hi": 219.66896946697855,
+    "resonance": 0.3958716409349645,
+    "lfo_rate": "1/8T",
+    "lfo_shape": "tri",
+    "vowel_a": "a",
+    "vowel_b": "i",
+    "vowel_amount": 0.3038375075735289,
+    "drive_db": 15.944301959160098
+   },
+   "right": [
+    "unison",
+    "resonance",
+    "lfo_rate"
+   ],
+   "of": 12
+  },
+  "opt2000": {
+   "loss": 1.124580312085895,
+   "evals": 1600,
+   "seconds": 1128.6261138916016,
+   "params": {
+    "osc": "square",
+    "note": 29,
+    "fm_ratio": 0.5,
+    "fm_index": 7.250835569262105,
+    "fm_index_lfo": 0.8417262820614259,
+    "unison": 1,
+    "detune_cents": 11.683190251710617,
+    "sub": 0.3464212904997828,
+    "cutoff_lo": 228.5171453188367,
+    "cutoff_hi": 2415.597246875743,
+    "resonance": 0.627908514229862,
+    "lfo_rate": "1/8T",
+    "lfo_shape": "sine",
+    "vowel_a": "i",
+    "vowel_b": "u",
+    "vowel_amount": 0.0866312660150832,
+    "drive_db": 5.484618744266761
+   },
+   "right": [
+    "cutoff_hi",
+    "lfo_rate",
+    "lfo_shape",
+    "vowel_amount"
+   ],
+   "of": 12
+  }
+ },
+ "growl": {
+  "target": "growl",
+  "default_loss": 5.018661381651605,
+  "random12_loss_mean": 1.2925852458323248,
+  "random12_loss_min": 1.1294316330464609,
+  "opt300": {
+   "loss": 1.0620852610982898,
+   "evals": 384,
+   "seconds": 108.7141284942627,
+   "params": {
+    "osc": "square",
+    "note": 32,
+    "fm_ratio": 2.0,
+    "fm_index": 4.950900544610605,
+    "fm_index_lfo": 0.32021219878943225,
+    "unison": 1,
+    "detune_cents": 28.612012651940645,
+    "sub": 0.7462258681484747,
+    "cutoff_lo": 740.1516009511967,
+    "cutoff_hi": 214.30030059792188,
+    "resonance": 0.16910634060219693,
+    "lfo_rate": "1/16T",
+    "lfo_shape": "saw_down",
+    "vowel_a": "u",
+    "vowel_b": "o",
+    "vowel_amount": 0.8434058437935419,
+    "drive_db": 17.474162946191242
+   },
+   "right": [
+    "fm_ratio",
+    "fm_index",
+    "unison",
+    "resonance",
+    "lfo_shape",
+    "drive_db"
+   ],
+   "of": 16
+  },
+  "opt2000": {
+   "loss": 0.9114178464276558,
+   "evals": 1600,
+   "seconds": 1077.9077026844025,
+   "params": {
+    "osc": "fm",
+    "note": 31,
+    "fm_ratio": 3.0,
+    "fm_index": 4.046546103802923,
+    "fm_index_lfo": 0.6069364189418551,
+    "unison": 1,
+    "detune_cents": 34.838871993629425,
+    "sub": 0.49157277650243136,
+    "cutoff_lo": 317.0517515951954,
+    "cutoff_hi": 7941.523303840902,
+    "resonance": 0.6321931176184586,
+    "lfo_rate": "1/16",
+    "lfo_shape": "saw_down",
+    "vowel_a": "e",
+    "vowel_b": "o",
+    "vowel_amount": 0.8623065397411652,
+    "drive_db": 21.33170794205227
+   },
+   "right": [
+    "osc",
+    "note",
+    "fm_index_lfo",
+    "unison",
+    "lfo_rate",
+    "lfo_shape",
+    "drive_db"
+   ],
+   "of": 16
+  }
+ },
+ "talk": {
+  "target": "talk",
+  "default_loss": 4.658153774624545,
+  "random12_loss_mean": 1.7609620865290467,
+  "random12_loss_min": 1.477808479061765,
+  "opt300": {
+   "loss": 1.231447515948644,
+   "evals": 384,
+   "seconds": 110.66802167892456,
+   "params": {
+    "osc": "saw",
+    "note": 34,
+    "fm_ratio": 0.5,
+    "fm_index": 2.138892352019222,
+    "fm_index_lfo": 0.6194567095444188,
+    "unison": 5,
+    "detune_cents": 27.28747323495559,
+    "sub": 0.3414116238198519,
+    "cutoff_lo": 309.1402645436536,
+    "cutoff_hi": 992.2880511059141,
+    "resonance": 0.2230673954258872,
+    "lfo_rate": "1/4T",
+    "lfo_shape": "square",
+    "vowel_a": "u",
+    "vowel_b": "a",
+    "vowel_amount": 0.46992377913351424,
+    "drive_db": 24.251208318997747
+   },
+   "right": [
+    "lfo_rate",
+    "lfo_shape",
+    "vowel_a",
+    "vowel_b",
+    "vowel_amount"
+   ],
+   "of": 13
+  },
+  "opt2000": {
+   "loss": 1.0776915908671327,
+   "evals": 1600,
+   "seconds": 1105.1779162883759,
+   "params": {
+    "osc": "saw",
+    "note": 38,
+    "fm_ratio": 3.0,
+    "fm_index": 3.5203484760193406,
+    "fm_index_lfo": 0.12875934967004166,
+    "unison": 5,
+    "detune_cents": 17.649871170568197,
+    "sub": 0.18709721685619735,
+    "cutoff_lo": 295.132086596554,
+    "cutoff_hi": 1384.8446898737957,
+    "resonance": 0.04684042553965038,
+    "lfo_rate": "1/4T",
+    "lfo_shape": "square",
+    "vowel_a": "u",
+    "vowel_b": "a",
+    "vowel_amount": 0.2852172212444376,
+    "drive_db": 25.245543901179268
+   },
+   "right": [
+    "lfo_rate",
+    "lfo_shape",
+    "vowel_a",
+    "vowel_b"
+   ],
+   "of": 13
+  }
+ }
+}
