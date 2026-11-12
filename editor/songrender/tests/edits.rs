@@ -139,3 +139,35 @@ fn chop_at_stored_points() {
     assert_eq!(s.data.left(), &src.left()[24000..36000]);
     assert_eq!(s.data.right(), &src.right()[24000..36000]);
 }
+
+/// The chain the editor froze on (2026-11-11): a sample sliced at 0.22 s and 0.83 s, then
+/// trimmed to 0.22-0.83 s. The slices kept their places on the untrimmed audio, so one started at
+/// 0.83 s in 0.61 s of audio, and measuring it read past the end.
+const SLICED_THEN_TRIMMED: &str = "[samples.a]\nfrom = \"tone.wav\"\nedits = [\"chop at 0.22 0.83\", \"trim 0.22s 0.83s\", \"fade in 3ms\", \"fade out 30ms\"]\n";
+
+#[test]
+fn a_trim_after_a_chop_keeps_the_slices_inside_the_sample() {
+    let (_d, song, mut ed) = setup("trimchop", SLICED_THEN_TRIMMED);
+    let b = ed.build(&song, "a").unwrap();
+    assert_eq!(b.frames, 29280);
+    assert!(!b.slices.is_empty() && b.slices.iter().all(|&(a, z)| a < z && z <= b.frames), "{:?}", b.slices);
+    let facts = ed.slice_facts(&song, "a").unwrap();
+    assert_eq!(facts.len(), b.slices.len());
+    for (i, &(a, z)) in b.slices.iter().enumerate() {
+        assert_eq!(ed.build(&song, &format!("a.{i}")).unwrap().frames, z - a);
+    }
+}
+
+#[test]
+fn cached_slices_past_the_end_are_cut_to_the_sample() {
+    let (_d, song, mut ed) = setup("trimchop_cache", SLICED_THEN_TRIMMED);
+    ed.build(&song, "a").unwrap();
+    // a cache file written before the fix: the slices of the untrimmed audio
+    let f = ed.cache_file(&song, "a").unwrap();
+    let c = songrender::edits::npz::read(&f).unwrap();
+    songrender::edits::npz::write(&f, &c.left, &c.right, &[(0, 10560), (10560, 39840), (39840, 48000)]).unwrap();
+    let mut ed2 = Editor::new(ed.cfg.clone());
+    let b = ed2.build(&song, "a").unwrap();
+    assert_eq!(b.slices, vec![(0, 10560), (10560, 29280)]);
+    assert_eq!(ed2.slice_facts(&song, "a").unwrap().len(), 2);
+}

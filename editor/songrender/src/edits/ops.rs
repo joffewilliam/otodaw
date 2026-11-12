@@ -299,6 +299,13 @@ pub fn starts_at(ts: &[Time], n: usize, bpm: f64) -> Vec<usize> {
     v
 }
 
+/// The slices cut to the sample's `n` frames, those still longer than 32 frames. A chop measures
+/// its slices on the audio at its place, so an edit after it that shortens the audio (a `trim`, a
+/// faster `stretch`) can leave slices that end, or start, past the new end.
+pub fn slices_within(slices: &[(usize, usize)], n: usize) -> Vec<(usize, usize)> {
+    slices.iter().map(|&(a, b)| (a.min(n), b.min(n))).filter(|&(a, b)| b > a && b - a > 32).collect()
+}
+
 /// Slices from their starts: [start, next start), longer than 32 frames.
 pub fn slices_from(starts: &[usize], n: usize) -> Vec<(usize, usize)> {
     let mut out = vec![];

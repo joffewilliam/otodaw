@@ -210,3 +210,34 @@ fn a_song_with_none_of_the_new_keys_saves_as_it_was() {
 ]"), "{out}");
     assert_eq!(Song::loads(&out, None).unwrap().dumps(), out);
 }
+
+/// The batch that froze the editor on 2026-11-11, as the agent sent it: vocal chops cut from a
+/// sample it had just sliced at 0.22 s and 0.83 s, trimmed to exactly those points. The new
+/// sample kept a slice that started past its end; listing the slices read past the audio, and the
+/// panic stopped every song command until the editor restarted.
+#[test]
+fn chops_trimmed_from_a_sliced_sample_keep_the_commands_running() {
+    let b = Bench::new("se_trim_sliced");
+    b.run("sample vox tone chop at 0.22 0.83");
+    let agent = "agent:claude";
+    let t = b.sessions.batch(&b.path, agent, "sample vchop vox trim 0.22s 0.83s fade in 3ms fade out 30ms\nsample vchop2 vox trim 0.83s end fade in 3ms fade out 60ms");
+    let run = t.run.clone();
+    let (out, ok) = t.wait();
+    assert!(ok, "{out:?}");
+    assert_eq!(run.state().ok, Some(true));
+    assert!(out.iter().any(|l| l.starts_with("1: vchop: 0.61 s")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("2: vchop2: 0.17 s")), "{out:?}");
+    // every slice the listing names plays
+    let song = b.song();
+    for name in ["vchop", "vchop2"] {
+        let mut audio = Audio::rust(&b.settings)();
+        let whole = audio.backends.samples.build(&song, name).unwrap();
+        assert!(whole.slices.iter().all(|&(a, z)| a < z && z <= whole.frames), "{name}: {:?}", whole.slices);
+        for i in 0..whole.slices.len() {
+            audio.backends.samples.build(&song, &format!("{name}.{i}")).unwrap();
+        }
+    }
+    // the next batch runs
+    let (out, ok) = b.sessions.batch(&b.path, agent, "track add after_chops").wait();
+    assert!(ok, "{out:?}");
+}

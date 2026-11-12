@@ -180,6 +180,13 @@ fn built_of(x: Smp, slices: Vec<(usize, usize)>) -> Built {
     Built { data: Arc::new(AudioData::stereo(x.l, x.r)), slices }
 }
 
+/// A cache file's sample. A file written before the slices were kept inside the audio can hold
+/// slices past its end: they are cut to it.
+fn built_of_cache(c: npz::Cached) -> Built {
+    let slices = ops::slices_within(&c.slices, c.left.len().min(c.right.len()));
+    Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices }
+}
+
 fn mtime_s(m: &std::fs::Metadata) -> i64 {
     match m.modified() {
         Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
@@ -195,10 +202,12 @@ impl Editor {
         Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), slice_facts: HashMap::new(), chroma: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
     }
 
-    /// Forget the chain keys (call when the song may have changed). Every public call does it.
+    /// Forget the chain keys (call when the song may have changed), and the builds a call that
+    /// failed part way left marked as running. Every public call does it.
     pub fn new_request(&mut self) {
         self.keys.clear();
         self.keying.clear();
+        self.building.clear();
     }
 
     /// Names of the samples built (not read from a cache) since the last call.
@@ -313,7 +322,7 @@ impl Editor {
         if self.cfg.disk_cache && f.is_file() {
             // a file that does not read (cut short, another version) is built again
             if let Ok(c) = npz::read(&f) {
-                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                let b = Arc::new(built_of_cache(c));
                 self.mem.insert(key, b.clone());
                 return Ok(b);
             }
@@ -398,7 +407,7 @@ impl Editor {
         let f = self.cfg.edit_cache.join(format!("{name}_{ck}.npz"));
         if self.cfg.disk_cache && f.is_file() {
             if let Ok(c) = npz::read(&f) {
-                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                let b = Arc::new(built_of_cache(c));
                 self.mem.insert(key, b.clone());
                 return Ok(b);
             }
@@ -433,7 +442,7 @@ impl Editor {
         let f = self.cfg.edit_cache.join(format!("{name}_{ck}.npz"));
         if self.cfg.disk_cache && f.is_file() {
             if let Ok(c) = npz::read(&f) {
-                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                let b = Arc::new(built_of_cache(c));
                 self.mem.insert(key, b.clone());
                 return Ok(b);
             }
@@ -665,6 +674,7 @@ impl Editor {
             }
         }
         let x = x.ok_or_else(|| BuildError::User(format!("samples.{name}: no audio")))?;
+        let slices = ops::slices_within(&slices, x.frames());
         Ok(built_of(x, slices))
     }
 
