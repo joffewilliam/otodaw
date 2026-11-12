@@ -104,7 +104,7 @@ def analyse_audio(y, sr, bpm, beats_per_bar=4, bars=None, offset=0.0):
     side = 0.5 * (L - R)
     beat = 60.0 / bpm
     bar_s = beat * beats_per_bar
-    n_bars = int(np.ceil(len(mono) / sr / bar_s - 1e-6))
+    n_bars = max(1, int(np.ceil(len(mono) / sr / bar_s - 0.01)))   # a sliver of a bar at the end isn't a bar
     first, last = (1, n_bars) if bars is None else (max(1, bars[0]), min(n_bars, bars[1]))
 
     S = np.abs(librosa.stft(mono, n_fft=N_FFT, hop_length=HOP)) ** 2

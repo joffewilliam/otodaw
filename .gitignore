@@ -80,3 +80,6 @@ tools/agent_eval/server/target/
 /tools/music/hearing_test/hear_admin/baseline_*.json
 /tools/music/hearing_test/hear_admin/base_*.txt
 /docs/pages/agent_hearing/audio/
+
+# real audio cut for the listening tools; local only
+/tools/music/hearing_test/real_audio/
