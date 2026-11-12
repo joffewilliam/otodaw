@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Dubstep test: today&#x27;s tools and hearing tools</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1b;background:#fafafa}
+h1{font-size:22px} h2{font-size:17px;margin:0 0 10px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:start}
+.col{background:#fff;border:2px solid #d6d6d6;border-radius:6px;padding:12px}
+.col.on{border-color:#1a7f37}
+.clip{margin-bottom:14px} .t{font-weight:600;margin-bottom:4px} .n{font-weight:400;color:#555;font-size:13px}
+audio{width:100%;height:36px;display:block} img{width:100%;border:1px solid #d6d6d6;margin-top:6px}
+button{font:inherit;padding:6px 18px;border:1px solid #999;border-radius:4px;background:#fff;cursor:pointer}
+.col.on button{background:#1a7f37;color:#fff;border-color:#1a7f37}
+</style>
+<h1>Dubstep test: today&#x27;s tools and hearing tools</h1>
+<p>Two agents got the same request: make a dubstep track with a heavy growl bass drop. One had today&#x27;s tools. The other could also look at its sounds next to real ones. Clips cut by bars are set to the same loudness. Pick the better one, or neither if you hear no difference.</p>
+<div class=cols><div class=col><h2>Real</h2><div class=clip><div class=t>Drop of a real track <span class=n>bars 1-8</span></div><audio controls preload="metadata" src="audio/dubstep_test_0_0.wav"></audio><img src="dubstep_test_0_0.png"></div><div class=clip><div class=t>Drop of another real track <span class=n>bars 1-8</span></div><audio controls preload="metadata" src="audio/dubstep_test_0_1.wav"></audio><img src="dubstep_test_0_1.png"></div></div><div class=col><h2>Today&#x27;s tools</h2><div class=clip><div class=t>Drop <span class=n>bars 17-32</span></div><audio controls preload="metadata" src="audio/dubstep_test_1_0.wav"></audio><img src="dubstep_test_1_0.png"></div><div class=clip><div class=t>Bass tracks on their own (growl, sub) <span class=n>bars 17-24</span></div><audio controls preload="metadata" src="audio/dubstep_test_1_1.wav"></audio><img src="dubstep_test_1_1.png"></div><div class=clip><div class=t>Whole track</div><audio controls preload="metadata" src="audio/dubstep_test_1_2.wav"></audio></div><button data-id="col1">Better</button></div><div class=col><h2>Hearing tools</h2><div class=clip><div class=t>Drop <span class=n>bars 17-32</span></div><audio controls preload="metadata" src="audio/dubstep_test_2_0.wav"></audio><img src="dubstep_test_2_0.png"></div><div class=clip><div class=t>Bass tracks on their own (growl, growl_hi, wobble, sub) <span class=n>bars 17-24</span></div><audio controls preload="metadata" src="audio/dubstep_test_2_1.wav"></audio><img src="dubstep_test_2_1.png"></div><div class=clip><div class=t>Whole track</div><audio controls preload="metadata" src="audio/dubstep_test_2_2.wav"></audio></div><button data-id="col2">Better</button></div></div>
+<script>
+let picks = {};
+const paint = () => document.querySelectorAll('button[data-id]').forEach(b => b.closest('.col').classList.toggle('on', !!picks[b.dataset.id]));
+fetch('/picks/dubstep_test').then(r => r.json()).then(p => { picks = p || {}; paint(); }).catch(() => {});
+document.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => {
+  if (picks[b.dataset.id]) delete picks[b.dataset.id]; else picks[b.dataset.id] = true;
+  paint(); fetch('/picks/dubstep_test', {method: 'POST', body: JSON.stringify(picks)});
+});
+</script>
