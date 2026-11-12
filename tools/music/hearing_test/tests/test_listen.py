@@ -98,3 +98,48 @@ def test_gating_reads_as_level_movement_and_hits(tmp_path):
 def test_silence_is_reported_as_silent(tmp_path):
     a = listen.analyse(write(tmp_path, np.concatenate([patch(), np.zeros(8 * BEAT, dtype=np.float32)])), synth.BPM)
     assert [bool(r.get("silent")) for r in a["rows"]] == [False, False, True, True]
+
+
+def test_a_held_tone_does_not_move_while_held(tmp_path):
+    s = listen_to(tmp_path, patch(osc="saw", cutoff_lo=1200, cutoff_hi=1200))
+    assert s["note_move"] < 0.5
+
+
+def test_a_sweep_moves_while_the_note_is_held(tmp_path):
+    s = listen_to(tmp_path, patch(osc="saw", cutoff_lo=200, cutoff_hi=3000, lfo_rate="1/4", drive_db=6))
+    assert s["note_move"] > 3.0
+
+
+def test_changing_sound_between_notes_is_not_movement_inside_a_note(tmp_path):
+    sounds = [patch(osc="saw", cutoff_lo=300, cutoff_hi=300),
+              patch(osc="saw", cutoff_lo=5000, cutoff_hi=5000, drive_db=20),
+              patch(osc="square", cutoff_lo=1200, cutoff_hi=1200, vowel_a="i", vowel_b="i", vowel_amount=1.0),
+              patch(osc="fm", fm_ratio=3.0, fm_index=6.0, cutoff_lo=8000, cutoff_hi=8000)]
+    y = np.concatenate([sounds[i % 4][i * BEAT:(i + 1) * BEAT] for i in range(8)])
+    s = listen_to(tmp_path, y)
+    assert s["tone_move"] > 3.0      # the bar as a whole changes a lot
+    assert s["note_move"] < 1.0      # each note is static
+
+
+def test_held_sound_above_2_khz_tells_a_dull_bass_from_a_bright_one(tmp_path):
+    dull = listen_to(tmp_path, patch(osc="saw", cutoff_lo=300, cutoff_hi=300))
+    saw = listen_to(tmp_path, patch(osc="saw", cutoff_lo=8000, cutoff_hi=8000, drive_db=20))
+    vowel = listen_to(tmp_path, patch(osc="square", cutoff_lo=8000, cutoff_hi=8000, vowel_a="i", vowel_b="i",
+                                      vowel_amount=1.0, drive_db=24))
+    assert dull["held_top"] < -40                       # a saw closed to 300 Hz has nothing up there
+    assert -26 < saw["held_top"] < -16                  # an open saw falls 6 dB per octave: about -18 dB above 2 kHz
+    assert vowel["held_top"] > saw["held_top"] + 8      # a peak near 2.5 kHz puts far more up there
+
+
+def test_hits_on_top_do_not_count_as_held_sound(tmp_path):
+    y = patch(osc="saw", cutoff_lo=300, cutoff_hi=300).copy()
+    rng = np.random.default_rng(3)
+    n = int(0.02 * synth.SR)
+    hat = np.diff(rng.standard_normal(n + 1)) * np.linspace(1, 0, n) ** 2 * 0.2    # 20 ms of bright noise
+    for i in range(16):
+        y[i * BEAT // 2:i * BEAT // 2 + n] += hat
+    plain = listen_to(tmp_path, patch(osc="saw", cutoff_lo=300, cutoff_hi=300))
+    s = listen_to(tmp_path, y)
+    assert s["bands"][5] + s["bands"][6] > 3 * (plain["bands"][5] + plain["bands"][6]) + 0.5   # the hats are there
+    assert s["held_top"] < -30                                                                # the held sound is still dull
+    assert s["top_held"] < 20

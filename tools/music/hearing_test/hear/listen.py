@@ -1,14 +1,18 @@
 """Describe one rendered track bar by bar, in terms an agent can act on.
 
-    python listen.py <audio file> --bpm 140 [--bars 17-32] [--name bass] [--beats-per-bar 4]
+    python listen.py <audio file> --bpm 140 [--bars 17-32] [--offset 0.25] [--name bass] [--beats-per-bar 4]
+                     [--against ../real/dubstep_drop.json]
 
-Everything is measured from the audio. Bar 1 starts at the start of the file."""
+Everything is measured from the audio. Bar 1 starts at the start of the file, or --offset seconds in.
+Leave --bpm out and the tempo and the start of bar 1 are found from the audio (grid.py).
+--against compares the result with numbers measured from real tracks (reference.py builds that file)."""
 import argparse
 import sys
 
 import numpy as np
 import soundfile as sf
 import librosa
+from scipy.ndimage import maximum_filter, median_filter
 
 NOTE_VALUES = {"1/2": 2.0, "1/4": 1.0, "1/4T": 2 / 3, "1/8": 0.5, "1/8T": 1 / 3,
                "1/16": 0.25, "1/16T": 1 / 6, "1/32": 0.125}
@@ -36,8 +40,64 @@ def _fold_explained(x, t, period, hop_s):
     return float(1 - resid / total)
 
 
-def analyse(path, bpm, beats_per_bar=4, bars=None):
+def _inside_notes(S, freqs, lvl, shape, onset_frames, in_range, loud, hop_s):
+    """What the sound does while a note is held: hits and the edges of each note are left out."""
+    snd = in_range & (lvl > loud - 30)
+    n = len(lvl)
+    cut = np.zeros(n, bool)
+    cut[onset_frames[onset_frames < n]] = True
+    # a sudden switch to another sound is a new note too, even with no jump in level:
+    # the tone changes far more across this point than it does around it
+    k = max(1, int(round(0.015 / hop_s)))
+    d = np.zeros(n)
+    d[k:n - k] = np.mean(np.abs(shape[2 * k:] - shape[:n - 2 * k]), axis=1)
+    around = median_filter(d, size=2 * int(round(0.15 / hop_s)) + 1, mode="nearest")
+    peak = d >= maximum_filter(d, size=2 * int(round(0.05 / hop_s)) + 1, mode="nearest")
+    cut |= peak & (d > 4.0) & (d > 3.0 * around)
+    skip, trim, minlen = int(round(0.03 / hop_s)), int(round(0.02 / hop_s)), int(round(0.06 / hop_s))
+    segs, i = [], 0
+    while i < n:
+        if not snd[i]:
+            i += 1; continue
+        j = i + 1
+        while j < n and snd[j] and not cut[j]:
+            j += 1
+        if j - i - skip - trim >= minlen:
+            segs.append((i + skip, j - trim))
+        i = j
+    if not segs:
+        return None
+    mv, w = [], []
+    hold = np.zeros(n, bool)
+    for a, b in segs:
+        x = shape[a:b]
+        x = (x[:-2] + x[1:-1] + x[2:]) / 3 if len(x) > 4 else x   # frame-to-frame noise isn't movement
+        mv.append(np.mean(np.std(x, axis=0))); w.append(b - a)
+        hold[a:b] = True
+    mv, w = np.array(mv), np.array(w, float)
+    med = np.median(S[:, hold], axis=1)
+    mean = S[:, snd].mean(axis=1)
+    tot = med.sum() + 1e-20
+    top = freqs >= 2000
+    return {"notes": len(segs), "note_len": float(np.median(w) * hop_s),
+            "note_move": float(np.average(mv, weights=w)),
+            "note_moving": float(100 * w[mv >= 1.0].sum() / w.sum()),
+            "held": [float(db(med[(freqs >= lo) & (freqs < hi)].sum() / tot)) for _, lo, hi in BANDS7],
+            "held_top": float(db(med[top].sum() / (med[~top].sum() + 1e-20))),
+            "top_held": float(100 * min(1.0, med[top].sum() / (mean[top].sum() + 1e-20)))}
+
+
+def analyse(path, bpm=None, beats_per_bar=4, bars=None, offset=None):
     y, sr = sf.read(path, always_2d=True)
+    if bpm is None:
+        import grid
+        bpm, found = grid.find_grid(y.mean(axis=1), sr)
+        offset = found if offset is None else offset
+    return analyse_audio(y, sr, bpm, beats_per_bar, bars, offset or 0.0)
+
+
+def analyse_audio(y, sr, bpm, beats_per_bar=4, bars=None, offset=0.0):
+    y = y[int(round(offset * sr)):]
     L = y[:, 0].astype(float)
     R = y[:, 1].astype(float) if y.shape[1] > 1 else L
     mono = 0.5 * (L + R)
@@ -56,7 +116,8 @@ def analyse(path, bpm, beats_per_bar=4, bars=None):
     in_range = (t >= (first - 1) * bar_s) & (t < last * bar_s)
     if not in_range.any():
         raise SystemExit("no audio in that bar range")
-    loud = np.percentile(lvl[in_range], 95)
+    heard = lvl[in_range]
+    loud = np.percentile(heard[heard > heard.max() - 60], 95)   # of the part that sounds, so long silences don't count
     sounding = lvl > max(loud - 40, -70)
 
     mel_fb = librosa.filters.mel(sr=sr, n_fft=N_FFT, n_mels=24, fmin=30, fmax=min(16000, sr / 2))
@@ -137,8 +198,11 @@ def analyse(path, bpm, beats_per_bar=4, bars=None):
     for i, r in enumerate(live):
         if any(np.mean(np.abs(r["fp"] - q["fp"])) < 1.5 for q in live[:i]):
             repeats += 1
+    onset_f = np.round(onset_t / hop_s).astype(int)
     return {"rows": rows, "live": live, "first": first, "last": last, "sr": sr, "stereo": y.shape[1] > 1,
-            "tones": sorted(counts, reverse=True), "tone_segments": total_tones, "repeats": repeats}
+            "bpm": float(bpm), "offset": float(offset),
+            "tones": sorted(counts, reverse=True), "tone_segments": total_tones, "repeats": repeats,
+            "notes": _inside_notes(S, freqs, lvl, shape, onset_f, in_range, loud, hop_s)}
 
 
 def _med(live, key):
@@ -168,6 +232,7 @@ def summary(a):
         "rates": sorted(rates.items(), key=lambda kv: -kv[1]),
         "tones": len(tones), "top_tone_share": 100.0 * a["tones"][0] / max(a["tone_segments"], 1) if a["tones"] else 0.0,
         "tone_segments": a["tone_segments"], "repeats": a["repeats"],
+        **(a.get("notes") or {}),
     }
 
 
@@ -182,6 +247,11 @@ def text(name, a, table=True):
     L.append(f"  tone movement inside a bar: {s['tone_move']:.1f} dB typical ({s['tone_move_lo']:.1f} to {s['tone_move_hi']:.1f}); "
              f"{s['static_bars']} of {s['sounding_bars']} bars have a tone that doesn't move")
     L.append("  movement repeats every: " + ", ".join(f"{k} ({v} bars)" for k, v in s["rates"]))
+    if "note_move" in s:
+        L.append(f"  tone movement while a note is held: {s['note_move']:.1f} dB ({s['notes']} held notes, {s['note_len']:.2f} s typical)")
+        L.append("  held sound by band, dB below its total: " + ", ".join(f"{n} {v:.0f}" for (n, _, _), v in zip(BANDS7, s["held"])))
+        L.append(f"  held sound above 2 kHz: {s['held_top']:+.0f} dB against the held sound under 2 kHz; "
+                 f"{s['top_held']:.0f}% of what is above 2 kHz is held sound, the rest is hits")
     L.append(f"  level movement inside a bar: {s['level_move']:.1f} dB; notes or hits per bar: {s['hits']:.0f}")
     L.append(f"  different tones: {s['tones']} across {s['tone_segments']} half beats; the most used tone fills {s['top_tone_share']:.0f}% of them")
     L.append(f"  bars that repeat an earlier bar exactly: {s['repeats']} of {s['sounding_bars']}")
@@ -201,15 +271,22 @@ def text(name, a, table=True):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("audio")
-    ap.add_argument("--bpm", type=float, required=True)
+    ap.add_argument("--bpm", type=float)
+    ap.add_argument("--offset", type=float)
+    ap.add_argument("--against")
     ap.add_argument("--bars")
     ap.add_argument("--name")
     ap.add_argument("--beats-per-bar", type=int, default=4)
     ap.add_argument("--no-table", action="store_true")
     a = ap.parse_args()
     bars = tuple(int(v) for v in a.bars.split("-")) if a.bars else None
-    res = analyse(a.audio, a.bpm, a.beats_per_bar, bars)
+    res = analyse(a.audio, a.bpm, a.beats_per_bar, bars, a.offset)
+    if a.bpm is None:
+        print(f"found {res['bpm']:g} BPM, bar 1 at {res['offset']:.3f} s")
     print(text(a.name or a.audio, res, table=not a.no_table))
+    if a.against:
+        import reference
+        print(reference.judge_text(summary(res), reference.load(a.against)))
 
 
 if __name__ == "__main__":

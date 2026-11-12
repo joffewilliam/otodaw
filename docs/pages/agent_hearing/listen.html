@@ -1,0 +1,308 @@
+<!doctype html><meta charset="utf-8"><title>Listening tool</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1b;background:#fafafa}
+h1{font-size:22px} h2{font-size:18px;margin-top:36px} h3{font-size:15px;margin:8px 0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.card{background:#fff;border:2px solid #d6d6d6;border-radius:6px;padding:12px;margin-bottom:14px}
+.card.match{border-color:#1a7f37} .card.no{border-color:#b3261e}
+.t{font-weight:600;margin-bottom:6px} audio{width:100%;height:36px;display:block}
+img{width:100%;border:1px solid #d6d6d6;margin:8px 0}
+pre{background:#f6f6f6;border:1px solid #e0e0e0;padding:8px;font-size:12px;white-space:pre-wrap;margin:6px 0}
+pre.j{background:#fff8e6;border-color:#e6d49a}
+button{font:inherit;padding:5px 14px;margin:4px 6px 0 0;border:1px solid #999;border-radius:4px;background:#fff;cursor:pointer}
+.card.match button[data-v=match]{background:#1a7f37;color:#fff;border-color:#1a7f37}
+.card.no button[data-v=no]{background:#b3261e;color:#fff;border-color:#b3261e}
+</style>
+<h1>Listening tool: real dubstep next to agent-made</h1>
+<p>Every clip is set to the same loudness. The picture shows the first 4 bars of the clip; the dashed line is 2 kHz. A bass clip plays only the bars that sound.
+The grey box is what an agent reads about the clip. The yellow box compares the clip with the real ones.</p>
+<h2>Drops</h2><div class=cols><div><h3>Real</h3><div class=card><div class=t>bombinsound, Dubstep</div><audio controls preload="metadata" src="audio/listen_drop_real0.wav"></audio><img src="listen_drop_real0.png"><pre>bars 46-61, 140 BPM: sounds in 16 of 16 bars (46-61)
+  level -10.2 dBFS, crest factor 10.5 dB
+  energy by band, %: sub 28, bass 58, low mid 4, mid 5, upper mid 2, presence 2, air 1; brightness 442 Hz; harmonics reach 13038 Hz
+  tone movement inside a bar: 3.5 dB typical (3.2 to 4.5); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (13 bars), 1/2 (3 bars)
+  tone movement while a note is held: 1.6 dB (136 held notes, 0.16 s typical)
+  held sound by band, dB below its total: sub -3, bass -5, low mid -15, mid -12, upper mid -16, presence -17, air -20
+  held sound above 2 kHz: -12 dB against the held sound under 2 kHz; 19% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 13.0 dB; notes or hits per bar: 9
+  different tones: 9 across 128 half beats; the most used tone fills 32% of them
+  bars that repeat an earlier bar exactly: 3 of 16
+  width: 13% side; above 250 Hz: 46% side</pre><pre class=j>against 3 real tracks (the other real drops), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  width, side share: 13%; real: 8% to 10%; higher by 3%
+  no difference in: held sound above 2 kHz; held share above 2 kHz; held sub; held bass; held low mid; held mid; held upper mid; held presence; held air; movement while held; tone movement; level movement; crest factor; width above 250 Hz; different tones; hits per bar</pre></div><div class=card><div class=t>bombinsound, Never Stop</div><audio controls preload="metadata" src="audio/listen_drop_real1.wav"></audio><img src="listen_drop_real1.png"><pre>bars 10-25, 150 BPM: sounds in 16 of 16 bars (10-25)
+  level -12.0 dBFS, crest factor 11.1 dB
+  energy by band, %: sub 37, bass 48, low mid 3, mid 5, upper mid 3, presence 2, air 2; brightness 543 Hz; harmonics reach 15052 Hz
+  tone movement inside a bar: 4.7 dB typical (4.2 to 5.4); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (16 bars)
+  tone movement while a note is held: 1.8 dB (115 held notes, 0.15 s typical)
+  held sound by band, dB below its total: sub -1, bass -9, low mid -20, mid -16, upper mid -19, presence -20, air -21
+  held sound above 2 kHz: -15 dB against the held sound under 2 kHz; 17% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 22.9 dB; notes or hits per bar: 8
+  different tones: 12 across 128 half beats; the most used tone fills 45% of them
+  bars that repeat an earlier bar exactly: 0 of 16
+  width: 10% side; above 250 Hz: 41% side</pre><pre class=j>against 3 real tracks (the other real drops), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  level movement inside a bar: 22.9 dB; real: 6.5 dB to 13.0 dB; higher by 9.9 dB
+  tone movement inside a bar: 4.7 dB; real: 3.5 dB to 4.1 dB; higher by 0.6 dB
+  held sound in the bass band (60-250 Hz), against its total: -8.6 dB; real: -5.6 dB to -2.7 dB; lower by 3.0 dB
+  no difference in: held sound above 2 kHz; held share above 2 kHz; held sub; held low mid; held mid; held upper mid; held presence; held air; movement while held; crest factor; width; width above 250 Hz; different tones; hits per bar</pre></div><div class=card><div class=t>prettyjohn1, Dubstep</div><audio controls preload="metadata" src="audio/listen_drop_real2.wav"></audio><img src="listen_drop_real2.png"><pre>bars 5-20, 155 BPM: sounds in 16 of 16 bars (5-20)
+  level -9.3 dBFS, crest factor 10.3 dB
+  energy by band, %: sub 18, bass 51, low mid 6, mid 7, upper mid 4, presence 5, air 8; brightness 1522 Hz; harmonics reach 18465 Hz
+  tone movement inside a bar: 4.1 dB typical (3.2 to 5.0); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (8 bars), 1/2 (8 bars)
+  tone movement while a note is held: 2.2 dB (101 held notes, 0.15 s typical)
+  held sound by band, dB below its total: sub -7, bass -3, low mid -19, mid -12, upper mid -14, presence -13, air -11
+  held sound above 2 kHz: -7 dB against the held sound under 2 kHz; 25% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 11.5 dB; notes or hits per bar: 7
+  different tones: 9 across 128 half beats; the most used tone fills 26% of them
+  bars that repeat an earlier bar exactly: 6 of 16
+  width: 9% side; above 250 Hz: 22% side</pre><pre class=j>against 3 real tracks (the other real drops), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound in the air band (8000-24000 Hz), against its total: -10.7 dB; real: -21.3 dB to -20.3 dB; higher by 9.5 dB
+  held sound above 2 kHz against the held sound under 2 kHz: -6.8 dB; real: -15.7 dB to -12.3 dB; higher by 5.5 dB
+  held sound in the presence band (4000-8000 Hz), against its total: -12.7 dB; real: -19.8 dB to -16.7 dB; higher by 4.0 dB
+  held sound in the sub band (0-60 Hz), against its total: -6.7 dB; real: -2.9 dB to -1.0 dB; lower by 3.7 dB
+  share of the sound above 2 kHz that is held sound, not hits: 25%; real: 15% to 19%; higher by 6%
+  no difference in: held bass; held low mid; held mid; held upper mid; movement while held; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre></div><div class=card><div class=t>tatamusic, Dubstep</div><audio controls preload="metadata" src="audio/listen_drop_real3.wav"></audio><img src="listen_drop_real3.png"><pre>bars 48-63, 140 BPM: sounds in 16 of 16 bars (48-63)
+  level -11.2 dBFS, crest factor 11.3 dB
+  energy by band, %: sub 39, bass 36, low mid 5, mid 10, upper mid 2, presence 4, air 4; brightness 931 Hz; harmonics reach 19100 Hz
+  tone movement inside a bar: 4.1 dB typical (3.4 to 4.8); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/2 (9 bars), none (7 bars)
+  tone movement while a note is held: 2.1 dB (129 held notes, 0.17 s typical)
+  held sound by band, dB below its total: sub -2, bass -6, low mid -17, mid -17, upper mid -21, presence -20, air -21
+  held sound above 2 kHz: -16 dB against the held sound under 2 kHz; 15% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 6.5 dB; notes or hits per bar: 10
+  different tones: 6 across 128 half beats; the most used tone fills 30% of them
+  bars that repeat an earlier bar exactly: 5 of 16
+  width: 8% side; above 250 Hz: 25% side</pre><pre class=j>against 3 real tracks (the other real drops), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  no difference counts
+  no difference in: held sound above 2 kHz; held share above 2 kHz; held sub; held bass; held low mid; held mid; held upper mid; held presence; held air; movement while held; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre></div></div><div><h3>Agent-made</h3><div class=card><div class=t>Testing (riddim)</div><audio controls preload="metadata" src="audio/listen_drop_agent0.wav"></audio><img src="listen_drop_agent0.png"><pre>bars 41-56, 150 BPM: sounds in 16 of 16 bars (41-56)
+  level -13.4 dBFS, crest factor 11.6 dB
+  energy by band, %: sub 39, bass 44, low mid 6, mid 7, upper mid 1, presence 1, air 1; brightness 301 Hz; harmonics reach 13617 Hz
+  tone movement inside a bar: 3.6 dB typical (3.3 to 4.0); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (15 bars), 1/2 (1 bars)
+  tone movement while a note is held: 2.0 dB (123 held notes, 0.14 s typical)
+  held sound by band, dB below its total: sub -2, bass -5, low mid -14, mid -14, upper mid -25, presence -26, air -30
+  held sound above 2 kHz: -22 dB against the held sound under 2 kHz; 13% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 4.2 dB; notes or hits per bar: 8
+  different tones: 4 across 128 half beats; the most used tone fills 38% of them
+  bars that repeat an earlier bar exactly: 0 of 16
+  width: 7% side; above 250 Hz: 26% side</pre><pre class=j>against 4 real tracks (dubstep drop), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound in the presence band (4000-8000 Hz), against its total: -26.5 dB; real: -19.8 dB to -12.7 dB; lower by 6.7 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -25.1 dB; real: -21.4 dB to -14.4 dB; lower by 3.8 dB
+  held sound above 2 kHz against the held sound under 2 kHz: -21.9 dB; real: -15.7 dB to -6.8 dB; lower by 6.2 dB
+  no difference in: held share above 2 kHz; held sub; held bass; held low mid; held mid; held air; movement while held; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre><div class=btns data-id="drop_agent0"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>riddim_01</div><audio controls preload="metadata" src="audio/listen_drop_agent1.wav"></audio><img src="listen_drop_agent1.png"><pre>bars 31-46, 140 BPM: sounds in 16 of 16 bars (31-46)
+  level -5.5 dBFS, crest factor 4.3 dB
+  energy by band, %: sub 57, bass 24, low mid 5, mid 11, upper mid 1, presence 1, air 1; brightness 353 Hz; harmonics reach 10453 Hz
+  tone movement inside a bar: 6.5 dB typical (6.2 to 7.1); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/2 (7 bars), none (6 bars), 1/4 (3 bars)
+  tone movement while a note is held: 2.7 dB (107 held notes, 0.09 s typical)
+  held sound by band, dB below its total: sub -1, bass -7, low mid -18, mid -19, upper mid -32, presence -36, air -40
+  held sound above 2 kHz: -30 dB against the held sound under 2 kHz; 3% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 2.5 dB; notes or hits per bar: 16
+  different tones: 10 across 128 half beats; the most used tone fills 24% of them
+  bars that repeat an earlier bar exactly: 5 of 16
+  width: 1% side; above 250 Hz: 4% side</pre><pre class=j>against 4 real tracks (dubstep drop), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  notes or hits per bar: 16.0; real: 7.0 to 9.5; higher by 6.5
+  held sound in the presence band (4000-8000 Hz), against its total: -36.4 dB; real: -19.8 dB to -12.7 dB; lower by 16.6 dB
+  crest factor: 4.3 dB; real: 10.3 dB to 11.3 dB; lower by 6.1 dB
+  width above 250 Hz, side share: 4%; real: 22% to 46%; lower by 19%
+  held sound in the upper mid band (2000-4000 Hz), against its total: -32.2 dB; real: -21.4 dB to -14.4 dB; lower by 10.8 dB
+  tone movement inside a bar: 6.5 dB; real: 3.5 dB to 4.7 dB; higher by 1.8 dB
+  held sound above 2 kHz against the held sound under 2 kHz: -30.3 dB; real: -15.7 dB to -6.8 dB; lower by 14.6 dB
+  width, side share: 1%; real: 8% to 13%; lower by 7%
+  share of the sound above 2 kHz that is held sound, not hits: 3%; real: 15% to 25%; lower by 13%
+  held sound in the air band (8000-24000 Hz), against its total: -40.3 dB; real: -21.3 dB to -10.7 dB; lower by 19.0 dB
+  tone movement while a note is held: 2.7 dB; real: 1.6 dB to 2.2 dB; higher by 0.6 dB
+  no difference in: held sub; held bass; held low mid; held mid; level movement; different tones</pre><div class=btns data-id="drop_agent1"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>daw_test_riddim</div><audio controls preload="metadata" src="audio/listen_drop_agent2.wav"></audio><img src="listen_drop_agent2.png"><pre>bars 9-24, 140 BPM: sounds in 16 of 16 bars (9-24)
+  level -11.0 dBFS, crest factor 7.8 dB
+  energy by band, %: sub 84, bass 8, low mid 2, mid 4, upper mid 1, presence 1, air 0; brightness 198 Hz; harmonics reach 7781 Hz
+  tone movement inside a bar: 4.0 dB typical (3.4 to 4.4); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/2 (8 bars), none (6 bars), 1/4 (2 bars)
+  tone movement while a note is held: 2.6 dB (82 held notes, 0.34 s typical)
+  held sound by band, dB below its total: sub -0, bass -14, low mid -26, mid -24, upper mid -33, presence -36, air -43
+  held sound above 2 kHz: -31 dB against the held sound under 2 kHz; 4% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 13.4 dB; notes or hits per bar: 5
+  different tones: 11 across 128 half beats; the most used tone fills 27% of them
+  bars that repeat an earlier bar exactly: 3 of 16
+  width: 1% side; above 250 Hz: 12% side</pre><pre class=j>against 4 real tracks (dubstep drop), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound in the presence band (4000-8000 Hz), against its total: -35.7 dB; real: -19.8 dB to -12.7 dB; lower by 15.9 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -32.6 dB; real: -21.4 dB to -14.4 dB; lower by 11.2 dB
+  held sound above 2 kHz against the held sound under 2 kHz: -30.6 dB; real: -15.7 dB to -6.8 dB; lower by 14.9 dB
+  width, side share: 1%; real: 8% to 13%; lower by 7%
+  held sound in the mid band (500-2000 Hz), against its total: -24.4 dB; real: -17.4 dB to -12.0 dB; lower by 7.1 dB
+  held sound in the air band (8000-24000 Hz), against its total: -43.2 dB; real: -21.3 dB to -10.7 dB; lower by 21.9 dB
+  notes or hits per bar: 5.0; real: 7.0 to 9.5; lower by 2.0
+  width above 250 Hz, side share: 12%; real: 22% to 46%; lower by 10%
+  held sound in the low mid band (250-500 Hz), against its total: -26.1 dB; real: -20.2 dB to -14.9 dB; lower by 5.9 dB
+  held sound in the bass band (60-250 Hz), against its total: -14.4 dB; real: -8.6 dB to -2.7 dB; lower by 5.8 dB
+  share of the sound above 2 kHz that is held sound, not hits: 4%; real: 15% to 25%; lower by 11%
+  crest factor: 7.8 dB; real: 10.3 dB to 11.3 dB; lower by 2.5 dB
+  no difference in: held sub; movement while held; tone movement; level movement; different tones</pre><div class=btns data-id="drop_agent2"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div></div></div><h2>Bass sounds on their own</h2><div class=cols><div><h3>Real</h3><div class=card><div class=t>EDMProd riddim project, Fill Growl 1</div><audio controls preload="metadata" src="audio/listen_sound_real0.wav"></audio><img src="listen_sound_real0.png"><pre>140 BPM: sounds in 4 of 49 bars (1-49)
+  level -23.6 dBFS, crest factor 19.8 dB
+  energy by band, %: sub 2, bass 69, low mid 14, mid 3, upper mid 9, presence 3, air 0; brightness 523 Hz; harmonics reach 9188 Hz
+  tone movement inside a bar: 4.0 dB typical (4.0 to 4.0); 0 of 4 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (4 bars)
+  tone movement while a note is held: 2.5 dB (9 held notes, 0.09 s typical)
+  held sound by band, dB below its total: sub -14, bass -1, low mid -12, mid -17, upper mid -12, presence -17, air -27
+  held sound above 2 kHz: -11 dB against the held sound under 2 kHz; 46% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 57.5 dB; notes or hits per bar: 3
+  different tones: 2 across 12 half beats; the most used tone fills 67% of them
+  bars that repeat an earlier bar exactly: 3 of 4
+  width: 4% side; above 250 Hz: 10% side</pre></div><div class=card><div class=t>EDMProd riddim project, Fill Growl 2</div><audio controls preload="metadata" src="audio/listen_sound_real1.wav"></audio><img src="listen_sound_real1.png"><pre>140 BPM: sounds in 4 of 38 bars (1-38)
+  level -23.6 dBFS, crest factor 20.9 dB
+  energy by band, %: sub 21, bass 63, low mid 2, mid 5, upper mid 5, presence 3, air 0; brightness 355 Hz; harmonics reach 6422 Hz
+  tone movement inside a bar: 6.3 dB typical (5.5 to 6.9); 0 of 4 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (4 bars)
+  tone movement while a note is held: 2.2 dB (4 held notes, 0.07 s typical)
+  held sound by band, dB below its total: sub -10, bass -1, low mid -20, mid -14, upper mid -14, presence -24, air -39
+  held sound above 2 kHz: -14 dB against the held sound under 2 kHz; 65% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 56.5 dB; notes or hits per bar: 5
+  different tones: 4 across 12 half beats; the most used tone fills 42% of them
+  bars that repeat an earlier bar exactly: 3 of 4
+  width: 4% side; above 250 Hz: 12% side</pre></div><div class=card><div class=t>EDMProd riddim project, Chorus Saw Bass</div><audio controls preload="metadata" src="audio/listen_sound_real2.wav"></audio><img src="listen_sound_real2.png"><pre>140 BPM: sounds in 4 of 4 bars (1-4)
+  level -15.8 dBFS, crest factor 14.9 dB
+  energy by band, %: sub 0, bass 8, low mid 39, mid 46, upper mid 4, presence 2, air 0; brightness 825 Hz; harmonics reach 13336 Hz
+  tone movement inside a bar: 1.7 dB typical (1.7 to 1.7); 0 of 4 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/4 (4 bars)
+  tone movement while a note is held: 0.9 dB (23 held notes, 0.07 s typical)
+  held sound by band, dB below its total: sub -40, bass -12, low mid -5, mid -3, upper mid -13, presence -17, air -26
+  held sound above 2 kHz: -11 dB against the held sound under 2 kHz; 72% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 29.6 dB; notes or hits per bar: 17
+  different tones: 1 across 28 half beats; the most used tone fills 100% of them
+  bars that repeat an earlier bar exactly: 2 of 4
+  width: 13% side; above 250 Hz: 13% side</pre></div></div><div><h3>Agent-made</h3><div class=card><div class=t>Testing, wub</div><audio controls preload="metadata" src="audio/listen_sound_agent0.wav"></audio><img src="listen_sound_agent0.png"><pre>160 BPM: sounds in 10 of 16 bars (1-16)
+  level -13.3 dBFS, crest factor 10.8 dB
+  energy by band, %: sub 17, bass 69, low mid 11, mid 3, upper mid 0, presence 0, air 0; brightness 171 Hz; harmonics reach 1348 Hz
+  tone movement inside a bar: 5.6 dB typical (2.6 to 5.7); 0 of 10 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (7 bars), 1/2 (3 bars)
+  tone movement while a note is held: 4.1 dB (24 held notes, 0.31 s typical)
+  held sound by band, dB below its total: sub -7, bass -2, low mid -9, mid -18, upper mid -55, presence -80, air -120
+  held sound above 2 kHz: -55 dB against the held sound under 2 kHz; 2% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 8.9 dB; notes or hits per bar: 2
+  different tones: 6 across 66 half beats; the most used tone fills 20% of them
+  bars that repeat an earlier bar exactly: 2 of 10
+  width: 9% side; above 250 Hz: 9% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound above 2 kHz against the held sound under 2 kHz: -54.8 dB; real: -13.6 dB to -10.6 dB; lower by 41.2 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -54.8 dB; real: -14.3 dB to -12.3 dB; lower by 40.5 dB
+  held sound in the presence band (4000-8000 Hz), against its total: -80.4 dB; real: -23.6 dB to -17.1 dB; lower by 56.8 dB
+  held sound in the air band (8000-24000 Hz), against its total: -120.0 dB; real: -39.3 dB to -26.1 dB; lower by 80.7 dB
+  share of the sound above 2 kHz that is held sound, not hits: 2%; real: 46% to 72%; lower by 44%
+  tone movement while a note is held: 4.1 dB; real: 0.9 dB to 2.5 dB; higher by 1.6 dB
+  no difference in: held sub; held bass; held low mid; held mid; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre><div class=btns data-id="sound_agent0"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>Testing, wub_hi</div><audio controls preload="metadata" src="audio/listen_sound_agent1.wav"></audio><img src="listen_sound_agent1.png"><pre>160 BPM: sounds in 10 of 16 bars (1-16)
+  level -30.2 dBFS, crest factor 14.9 dB
+  energy by band, %: sub 0, bass 3, low mid 34, mid 62, upper mid 0, presence 0, air 0; brightness 772 Hz; harmonics reach 1969 Hz
+  tone movement inside a bar: 5.0 dB typical (2.0 to 5.7); 0 of 10 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (7 bars), 1/2 (3 bars)
+  tone movement while a note is held: 3.3 dB (26 held notes, 0.31 s typical)
+  held sound by band, dB below its total: sub -78, bass -27, low mid -3, mid -3, upper mid -51, presence -76, air -88
+  held sound above 2 kHz: -51 dB against the held sound under 2 kHz; 0% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 16.4 dB; notes or hits per bar: 4
+  different tones: 14 across 66 half beats; the most used tone fills 12% of them
+  bars that repeat an earlier bar exactly: 1 of 10
+  width: 17% side; above 250 Hz: 17% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound above 2 kHz against the held sound under 2 kHz: -51.1 dB; real: -13.6 dB to -10.6 dB; lower by 37.6 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -51.2 dB; real: -14.3 dB to -12.3 dB; lower by 36.9 dB
+  held sound in the presence band (4000-8000 Hz), against its total: -75.6 dB; real: -23.6 dB to -17.1 dB; lower by 51.9 dB
+  different tones: 14.0; real: 1.0 to 4.0; higher by 10.0
+  held sound in the air band (8000-24000 Hz), against its total: -88.4 dB; real: -39.3 dB to -26.1 dB; lower by 49.1 dB
+  share of the sound above 2 kHz that is held sound, not hits: 0%; real: 46% to 72%; lower by 46%
+  held sound in the sub band (0-60 Hz), against its total: -77.7 dB; real: -39.6 dB to -10.1 dB; lower by 38.0 dB
+  held sound in the bass band (60-250 Hz), against its total: -26.8 dB; real: -11.9 dB to -0.9 dB; lower by 14.9 dB
+  width above 250 Hz, side share: 17%; real: 10% to 13%; higher by 4%
+  no difference in: held low mid; held mid; movement while held; tone movement; level movement; crest factor; width; hits per bar</pre><div class=btns data-id="sound_agent1"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>Testing, wub_talk</div><audio controls preload="metadata" src="audio/listen_sound_agent2.wav"></audio><img src="listen_sound_agent2.png"><pre>160 BPM: sounds in 5 of 16 bars (1-16)
+  level -19.4 dBFS, crest factor 11.9 dB
+  energy by band, %: sub 0, bass 44, low mid 32, mid 24, upper mid 0, presence 0, air 0; brightness 406 Hz; harmonics reach 2344 Hz
+  tone movement inside a bar: 7.2 dB typical (3.8 to 7.2); 0 of 5 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (3 bars), 1/2 (2 bars)
+  tone movement while a note is held: 4.6 dB (14 held notes, 0.32 s typical)
+  held sound by band, dB below its total: sub -31, bass -3, low mid -5, mid -8, upper mid -41, presence -69, air -86
+  held sound above 2 kHz: -41 dB against the held sound under 2 kHz; 3% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 6.5 dB; notes or hits per bar: 3
+  different tones: 6 across 33 half beats; the most used tone fills 30% of them
+  bars that repeat an earlier bar exactly: 0 of 5
+  width: 10% side; above 250 Hz: 9% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound above 2 kHz against the held sound under 2 kHz: -41.2 dB; real: -13.6 dB to -10.6 dB; lower by 27.6 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -41.2 dB; real: -14.3 dB to -12.3 dB; lower by 27.0 dB
+  held sound in the presence band (4000-8000 Hz), against its total: -68.7 dB; real: -23.6 dB to -17.1 dB; lower by 45.1 dB
+  held sound in the air band (8000-24000 Hz), against its total: -86.1 dB; real: -39.3 dB to -26.1 dB; lower by 46.8 dB
+  share of the sound above 2 kHz that is held sound, not hits: 3%; real: 46% to 72%; lower by 43%
+  tone movement while a note is held: 4.6 dB; real: 0.9 dB to 2.5 dB; higher by 2.1 dB
+  no difference in: held sub; held bass; held low mid; held mid; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre><div class=btns data-id="sound_agent2"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>Testing, wub_hollow</div><audio controls preload="metadata" src="audio/listen_sound_agent3.wav"></audio><img src="listen_sound_agent3.png"><pre>160 BPM: sounds in 4 of 16 bars (1-16)
+  level -24.2 dBFS, crest factor 12.6 dB
+  energy by band, %: sub 0, bass 17, low mid 41, mid 41, upper mid 1, presence 0, air 0; brightness 549 Hz; harmonics reach 3293 Hz
+  tone movement inside a bar: 5.0 dB typical (4.8 to 5.1); 0 of 4 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (3 bars), 1/2 (1 bars)
+  tone movement while a note is held: 4.6 dB (7 held notes, 0.70 s typical)
+  held sound by band, dB below its total: sub -58, bass -13, low mid -4, mid -3, upper mid -21, presence -55, air -87
+  held sound above 2 kHz: -21 dB against the held sound under 2 kHz; 36% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 5.5 dB; notes or hits per bar: 2
+  different tones: 4 across 32 half beats; the most used tone fills 31% of them
+  bars that repeat an earlier bar exactly: 0 of 4
+  width: 9% side; above 250 Hz: 9% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound in the presence band (4000-8000 Hz), against its total: -55.5 dB; real: -23.6 dB to -17.1 dB; lower by 31.8 dB
+  held sound in the air band (8000-24000 Hz), against its total: -87.1 dB; real: -39.3 dB to -26.1 dB; lower by 47.8 dB
+  held sound above 2 kHz against the held sound under 2 kHz: -20.8 dB; real: -13.6 dB to -10.6 dB; lower by 7.2 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -20.8 dB; real: -14.3 dB to -12.3 dB; lower by 6.6 dB
+  tone movement while a note is held: 4.6 dB; real: 0.9 dB to 2.5 dB; higher by 2.1 dB
+  no difference in: held share above 2 kHz; held sub; held bass; held low mid; held mid; tone movement; level movement; crest factor; width; width above 250 Hz; different tones; hits per bar</pre><div class=btns data-id="sound_agent3"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>riddim_01, bass</div><audio controls preload="metadata" src="audio/listen_sound_agent4.wav"></audio><img src="listen_sound_agent4.png"><pre>140 BPM: sounds in 4 of 5 bars (1-5)
+  level -8.1 dBFS, crest factor 5.0 dB
+  energy by band, %: sub 7, bass 74, low mid 6, mid 13, upper mid 1, presence 0, air 0; brightness 242 Hz; harmonics reach 3070 Hz
+  tone movement inside a bar: 4.9 dB typical (4.8 to 4.9); 0 of 4 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/8T (4 bars)
+  tone movement while a note is held: 2.1 dB (48 held notes, 0.09 s typical)
+  held sound by band, dB below its total: sub -13, bass -1, low mid -13, mid -17, upper mid -40, presence -55, air -72
+  held sound above 2 kHz: -40 dB against the held sound under 2 kHz; 2% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 1.4 dB; notes or hits per bar: 12
+  different tones: 1 across 32 half beats; the most used tone fills 100% of them
+  bars that repeat an earlier bar exactly: 3 of 4
+  width: 0% side; above 250 Hz: 0% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  held sound above 2 kHz against the held sound under 2 kHz: -39.9 dB; real: -13.6 dB to -10.6 dB; lower by 26.4 dB
+  held sound in the upper mid band (2000-4000 Hz), against its total: -40.1 dB; real: -14.3 dB to -12.3 dB; lower by 25.8 dB
+  held sound in the presence band (4000-8000 Hz), against its total: -55.3 dB; real: -23.6 dB to -17.1 dB; lower by 31.7 dB
+  held sound in the air band (8000-24000 Hz), against its total: -71.8 dB; real: -39.3 dB to -26.1 dB; lower by 32.5 dB
+  width above 250 Hz, side share: 0%; real: 10% to 13%; lower by 10%
+  share of the sound above 2 kHz that is held sound, not hits: 2%; real: 46% to 72%; lower by 44%
+  crest factor: 5.0 dB; real: 14.9 dB to 20.9 dB; lower by 9.9 dB
+  level movement inside a bar: 1.4 dB; real: 29.6 dB to 57.5 dB; lower by 28.2 dB
+  no difference in: held sub; held bass; held low mid; held mid; movement while held; tone movement; width; different tones; hits per bar</pre><div class=btns data-id="sound_agent4"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>untitled_7, growl_a</div><audio controls preload="metadata" src="audio/listen_sound_agent5.wav"></audio><img src="listen_sound_agent5.png"><pre>128 BPM: sounds in 16 of 16 bars (1-16)
+  level -39.9 dBFS, crest factor 21.5 dB
+  energy by band, %: sub 0, bass 8, low mid 39, mid 47, upper mid 5, presence 2, air 0; brightness 778 Hz; harmonics reach 8191 Hz
+  tone movement inside a bar: 5.4 dB typical (2.8 to 6.4); 0 of 16 bars have a tone that doesn&#x27;t move
+  movement repeats every: none (16 bars)
+  tone movement while a note is held: 1.8 dB (32 held notes, 0.10 s typical)
+  held sound by band, dB below its total: sub -59, bass -14, low mid -2, mid -5, upper mid -14, presence -21, air -30
+  held sound above 2 kHz: -13 dB against the held sound under 2 kHz; 6% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 48.7 dB; notes or hits per bar: 5
+  different tones: 10 across 47 half beats; the most used tone fills 19% of them
+  bars that repeat an earlier bar exactly: 8 of 16
+  width: 35% side; above 250 Hz: 36% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  width above 250 Hz, side share: 36%; real: 10% to 13%; higher by 23%
+  different tones: 10.0; real: 1.0 to 4.0; higher by 6.0
+  width, side share: 35%; real: 4% to 13%; higher by 23%
+  share of the sound above 2 kHz that is held sound, not hits: 6%; real: 46% to 72%; lower by 40%
+  no difference in: held sound above 2 kHz; held sub; held bass; held low mid; held mid; held upper mid; held presence; held air; movement while held; tone movement; level movement; crest factor; hits per bar</pre><div class=btns data-id="sound_agent5"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div><div class=card><div class=t>untitled_7, growl_b</div><audio controls preload="metadata" src="audio/listen_sound_agent6.wav"></audio><img src="listen_sound_agent6.png"><pre>128 BPM: sounds in 11 of 16 bars (1-16)
+  level -41.5 dBFS, crest factor 22.4 dB
+  energy by band, %: sub 0, bass 4, low mid 32, mid 57, upper mid 6, presence 1, air 0; brightness 881 Hz; harmonics reach 7945 Hz
+  tone movement inside a bar: 5.4 dB typical (5.2 to 5.6); 0 of 11 bars have a tone that doesn&#x27;t move
+  movement repeats every: 1/2 (11 bars)
+  tone movement while a note is held: 2.1 dB (22 held notes, 0.11 s typical)
+  held sound by band, dB below its total: sub -63, bass -19, low mid -4, mid -3, upper mid -14, presence -24, air -36
+  held sound above 2 kHz: -13 dB against the held sound under 2 kHz; 5% of what is above 2 kHz is held sound, the rest is hits
+  level movement inside a bar: 50.1 dB; notes or hits per bar: 4
+  different tones: 4 across 30 half beats; the most used tone fills 53% of them
+  bars that repeat an earlier bar exactly: 8 of 11
+  width: 38% side; above 250 Hz: 39% side</pre><pre class=j>against 3 real tracks (dubstep bass), largest difference first. A difference counts when it is larger than the real tracks differ from each other:
+  width above 250 Hz, side share: 39%; real: 10% to 13%; higher by 26%
+  width, side share: 38%; real: 4% to 13%; higher by 25%
+  share of the sound above 2 kHz that is held sound, not hits: 5%; real: 46% to 72%; lower by 41%
+  no difference in: held sound above 2 kHz; held sub; held bass; held low mid; held mid; held upper mid; held presence; held air; movement while held; tone movement; level movement; crest factor; different tones; hits per bar</pre><div class=btns data-id="sound_agent6"><button data-v="match">Matches what I hear</button><button data-v="no">Doesn't match</button></div></div></div></div>
+<script>
+let picks = {};
+const paint = () => document.querySelectorAll('.btns').forEach(b => {
+  const c = b.closest('.card'); c.classList.remove('match', 'no'); if (picks[b.dataset.id]) c.classList.add(picks[b.dataset.id]); });
+fetch('/picks/listen').then(r => r.json()).then(p => { picks = p || {}; paint(); }).catch(() => {});
+document.querySelectorAll('.btns button').forEach(b => b.onclick = () => {
+  const id = b.parentElement.dataset.id;
+  if (picks[id] === b.dataset.v) delete picks[id]; else picks[id] = b.dataset.v;
+  paint(); fetch('/picks/listen', {method: 'POST', body: JSON.stringify(picks)});
+});
+</script>
