@@ -511,8 +511,9 @@ Every gap over 0.5 dB and its cause:
   0.39 dB) is `ott`, `chorus`, `width` and `delay` on those tracks (see the effect table).
 - growlhold, drone, vox, impact: `pitch` or `tune` (Rubber Band level and waveform), then for
   vox `chop` and `normalize`.
-- pad, pad3, riser, beds group: Surge XT randomness (pad's oscillator drift, the riser's noise;
-  see [Surge XT randomness](#surge-xt-randomness)).
+- pad, pad3, riser, beds group: `resample synth` samples, measured when Rust rendered them with
+  Surge XT too. Rust now builds them with the built-in synth (see [Synth sounds](#synth-sounds)),
+  so they are other sounds than Python's.
 - echo return: zap and vox send to it, and vox is 1.45 dB quieter (above). The renderer part
   (+0.20 dB) is the `delay`.
 - bass_lp true peak +2.82 dB: its `filter` on a different sample waveform; RMS is +0.22 dB.
@@ -581,7 +582,7 @@ renderer's `SampleSource`, so a render needs no Python.
 | `trim`, `fade`, `reverse`, `chop beats`, `chop onsets`, `chop at`, `layer`, `normalize` | `edits::ops`, float32 arithmetic as NumPy does it | Bit for bit. |
 | `drive` | 2x oversampled `tanh` with `resample_poly`, RMS matched | To float rounding. |
 | `tune`, `pitch`, `stretch` | Signalsmith Stretch (`engine::stretch`), output `round(n / speed)` frames as Rubber Band's. A pitch shift is a stretch by the pitch ratio with no transposition, then a band-limited resample back to length (`ops::varispeed`). | No: Python uses Rubber Band, which is GPL. Same length and pitch; a different waveform and level (below). |
-| `resample synth` | `edits::recipe` and `edits::surge`: the genre's `framework/recipes` recipe, drawn with a port of Python's `random.Random`, the patch XML and fxp written as `sound.py` writes them, level and octave calibration, then the note through Surge XT in the plug-in host (`plugdev`, offline) | The patch files are byte for byte the same (same file names, which hold the hash). The render differs only where a render is random from run to run (below). |
+| `resample synth` | `edits::recipe`: the genre's sounds in `tools/music/sound_recipes`, on the built-in synth and instruments (see [Synth sounds](#synth-sounds)) | No: Python renders with Surge XT. |
 | `resample track`, `resample group` | `edits::track`: the effects output of the track or group from the Rust engine, over the render window of `render.py` | As the renderer's parity: tracks and groups with effects that differ by design (`ott` on bdesign) differ the same way. |
 
 `edit.py` has no `glide` edit: glide is a note setting, played by `notes::NotePlayer`.
@@ -659,10 +660,9 @@ Why the differences:
 - `resample group bdesign` (bass, blo to bhi3): bdesign has `ott`, whose Rust port has causal
   crossovers against Python's zero-phase split (+5.18 dB true peak on this group, above). The
   `normalize` to a peak that follows then sets a different RMS.
-- `resample synth` (pad, choir, riser, fillg): see [Surge XT randomness](#surge-xt-randomness).
-  Built from Python's stem cache instead of new Surge renders, growl_fm to riser null at
-  -240 dB and no stem is rendered again, so the keys, the calibration and the chain are the
-  same; fillg then differs only by its `pitch -12`.
+- `resample synth` (growl_fm, growl_sq, sub, pad, choir, riser, fillg, and clips' bass): these
+  rows were measured when Rust rendered them with Surge XT. Rust now builds them with the
+  built-in synth (see [Synth sounds](#synth-sounds)), so they are other sounds than Python's.
 
 The analysis on the same audio is the same: on each of Python's 29 samples, the Rust root, chroma
 key and correlation, and `edit.onsets` points equal Python's. The sampler's detection
@@ -686,7 +686,7 @@ Parity scripts' songs (`tools/music/daw/parity/scripts` 02, 05, 06; `py_samples.
 | lofi | rain, rain2, out, pad | none (a song with no tempo; `out` from outside the project) | same | same | same | | -240 |
 
 Frame counts and chain keys are the same for every sample. The differences are the ones above:
-Signalsmith against Rubber Band for `tune`, `pitch` and `stretch`, and Surge for the synth.
+Signalsmith against Rubber Band for `tune`, `pitch` and `stretch`, and the synth (above).
 `beats` and `bare` have no samples.
 
 ### The cache
@@ -699,129 +699,61 @@ renderer's chain key of a resampled track). Both editors read each other's files
 that changes gets a new key and is built again; a layered or resampled sample that changes
 changes every key that uses it. Built samples also stay in memory by key.
 
-`resample synth` also shares Python's Surge caches: the patches in
-`<tools>/cache/framework_patches` and the renders in `<tools>/cache/stems/<key>.npy`, with
-`engine.stem_path`'s key. `MUSIC_NO_CACHE` skips reading the renders, as in Python.
+A `resample synth` key adds a hash of what the sound is made from (see
+[Synth sounds](#synth-sounds)); Python's key has none, so the two editors do not share those
+files.
 
-A catalogue part's key adds a hash of what the sound is made from (below); Python's key has none,
-so the two editors do not share a catalogue sample's file.
+Recipes draw their values in file order, so `toml` is built with `preserve_order`. Without it the
+tables are sorted and a seed draws other values.
 
-Recipes draw their values in file order, as Python dicts keep them, so `toml` is built with
-`preserve_order`. Without it the tables are sorted, the draws land on other parameters, and the
-patch hash (and the sound) differ from Python's.
+### Synth sounds
 
-### Surge XT randomness
+`resample synth <part>` builds in `edits::recipe` with the app's own synth and instruments, not
+with Surge XT as `edit.render_synth` does. Nothing it uses needs a download, a plugin or the
+`tools` setting. The genre's file is `tools/music/sound_recipes/<genre>.toml` (riddim only):
 
-Surge XT starts every note's oscillators at phase 0 when "Retrigger" is on, which the render
-turns on as `plugins.load_surge` does. What stays random is noise, sample-and-hold LFOs and
-the random LFO trigger mode. A Surge sample is then compared four ways: Rust against Python,
-Rust against a second Rust render from empty caches, Python against a second Python render from
-empty caches (`py_samples.py --repeat`), and Rust built from Python's stem cache (which checks
-the keys and that the rest of the chain is the same).
+- A synth part (`growl`, `sub`, `lead`, `pad`, `fx`; `bass` and `mid_bass` mean `growl`, `riser`
+  and `impact` mean `fx`, `melody` and `hook` mean `lead`) picks a recipe by its weight and the
+  words given, or the one `recipe=` names. The recipe sets synth controls by name and draws the
+  rest from `seed=` (`PyRandom`), in file order. The file's header says what the format allows.
+- `drums.<piece>` (`kick`, `snare`, `hat_closed`, `hat_open`, `perc`) picks one of its choices:
+  a synth preset (`Synth kick`, `Synth snare`) or a key of an installed drum kit.
+- Any other part listed under `[instruments]` (riddim: `piano`, `strings`, `choir`, `bells`)
+  picks one of its instruments and plays it from its instrument file.
 
-riddim_01, null dB:
+The note is `note=`, else the drum choice's note, else the song key's root in octave 2. The test
+note is played first and sets the level, so it peaks at -12 dB; then the note plays at velocity
+100 for `beats` beats (default 4), plus a tail of the release and 0.25 s, 1 s at least. Note-value times in a recipe
+(`"1/8T"`) follow the song tempo and stop at 20 s.
 
-| Sample | Rust against Python | Rust against Rust | Python against Python | Rust from Python's stems |
-|---|---|---|---|---|
-| growl_fm, growl_sq, sub | -240 | -240 | -240 (growl_fm, sub) | -240 |
-| pad (`detuned_saw_pad`) | +5 | -240 | +1 | -240 |
-| choir (`choir_formant_lead`) | +4 | -240 | +3 | -240 |
-| riser (`noise_riser`) | +3 | +3 | +3 | -240 |
+The chain key adds the genre, the part, a hash of the recipe file, `recipe::VERSION` and the
+stamps of the instruments the part can pick, so a changed recipe file or instrument builds the
+sample again.
 
-The riser is noise, so every render differs. pad and choir differ between two Python renders
-as much as between Rust and Python, while two Rust renders are the same: the Python host
-(Pedalboard) leaves something random that the Rust host does not. The gap is within Python's
-own spread, and from the same stems the two editors give the same sample.
+Old song files: a part that used to come from the catalogue (`instruments.json`, sfizz and Surge
+patches) now plays the built-in instrument in the same place in the file. An instrument that is
+not installed gives `the instrument '<id>' isn't installed`.
 
-### Catalogue samples
+The Surge recipes are converted control by control. What the synth has no match for, and the
+nearest thing each recipe uses, is listed at the top of `riddim.toml`: no comb or allpass filter
+(a resonant low-pass and a notch with the same sweep), no FM carrier feedback, FM modulators in a
+chain, the shaper before parallel filters, and one fold shape. The band-pass is 12 dB, so
+`flange_allpass_barker` measures a centroid of about 3 kHz where Surge's measured about 1 kHz.
 
-`resample synth <part>` where the genre's recipe file names the part under `[catalogue]` (riddim:
-`piano`, `strings`, `choir`, `bells`) or `drums.<piece>` (`kick`, `snare`, `hat_closed`,
-`hat_open`, `perc`) builds in `edits::catalogue`, in place of `edit.render_synth`:
+Errors:
 
-- `catalogue::select` draws the instrument with the same `random.Random(seed).choice` calls as
-  `framework/sound.py`. Drum pieces draw in recipe order, one choice each, so a seed gives the
-  same kit as Python's `drum_specs`. The entry comes from `instruments.json` and
-  `instruments.d/*.json`; a name in two files is an error.
-- The note is `note=`, else the drum choice's note, else the song key's root in octave 2. It
-  plays at velocity 100, plus the entry's `transpose`, for `beats` beats, with one second of
-  tail, times `gain_db`, as `render_synth` does.
-- A `surge` entry renders through `surge::render_surge`. A `sfizz` entry loads sfizz in the
-  plug-in host (`plugdev`, offline) with its SFZ path swapped into the component state, as
-  `plugins.load_sfizz` does, and the entry's `fine_tune_cents` through the tuning frequency.
-  A repo template has `$VSCO` and `$VCSL` filled in (`<tools>/cache/sfz/<name>_<hash>.sfz`). A
-  `libs:` source is the library file itself, or, with `trim_db`, `sfz_overrides` or `keep_keys`,
-  a flattened copy in `<tools>/cache/sfz_wrap` (`edits::sfz`, a port of `sfzwrap.py`).
-- Plugin renders in one process run one at a time (Python's `plugin_lock`). The stem cache is not
-  used: Python keys it by the instrument's source name, so an edited SFZ would play from a stale
-  stem. The edit cache below covers it.
-
-The edit cache key is Python's, plus one hash for a catalogue part: the catalogue entry, the
-recipe file, the plugin bundle, the SFZ template or library file with its `#include`s, every
-sample file the SFZ names (size and modified time), or the Surge patch. A file in a library that
-no region names does not change the key (the whole of VCSL and VSCO is 7,500 files; walking it
-cost 0.5 s a sample). The plug-in host is not in the key. Python's key has no such hash, so a
-Python-built catalogue sample is not read by Rust, and the reverse.
-
-`resample synth drums.<piece>` is an extension. In Python `drums` returns a table of pieces that
-`render_synth` cannot play, and `drums.kick` gives "no recipe or catalogue entry for part".
-`resample synth drums` in Rust says to use `drums.kick`, `drums.snare`, `drums.hat_closed`,
-`drums.hat_open` or `drums.perc`. `recipe=` on a catalogue part is an error in Rust; Python
-ignores it. Drum parts need no song key (the note comes from the recipe).
-
-Errors, each with the file or setting to fix:
-
-| Case | Message starts |
+| Case | Message |
 |---|---|
-| Template missing | `SFZ template <path> cannot be read (...); check the catalogue source '<name>' in instruments.json` |
-| `libs:` file missing | `<path> is missing; install library '<lib>' using setup.py --libs` |
-| `$VSCO` or `$VCSL` folder missing | `sample library <path> is missing; install it with setup.py before rendering <source>` |
-| sfizz or Surge XT missing | `sfizz plugin not found: <path>; install it (setup.py) or add its VST3 folder to plugin_folders in the settings` |
-| Surge patch missing | `Surge patch <path> is missing; check the catalogue source ...` |
-| Host missing | `plugin host not found: <path> (build music-plughost or set MUSIC_PLUGHOST_EXE)` |
-| Note outside 0-127 after transpose, or `beats` not positive | `<name>: MIDI note <n> after transpose is outside 0-127`; `resample synth beats must be positive and finite` |
-| Silent render | `<name> rendered silence for MIDI note <n>; check the SFZ, sample files and playable range` |
-| Bad `seed=`, `beats=` | Python's `invalid literal for int() with base 10: 'x'`, `could not convert string to float: 'x'` |
+| No genre | `synth sounds come from the genre's recipes; set the genre first: song genre=riddim` |
+| Genre without sounds | `no synth sounds for the genre '<id>' yet` |
+| Unknown part | `no sound for the part '<part>'; parts: ...` |
+| `drums` alone | `drums are several sounds; use one piece: drums.kick, ...` |
+| `recipe=` on a drum or instrument part | `recipe= is for the synth parts (growl, sub, lead, pad, fx), not <part>` |
+| Instrument not installed | `the instrument '<id>' isn't installed` |
+| Note outside the instrument's range | `<name> has no samples for <note>` |
 
-**Parity.** `tools/py_catalogue.py` renders every instrument the riddim recipes can pick with the
-Python tool (`MUSIC_NO_CACHE`, so each is a fresh Pedalboard render): 25 cases at 120 bpm, each
-instrument at its test note held 1 beat, and each pitched one again 7 semitones up held 2 beats.
-`examples/catalogue_parity.rs` builds the same cases with `resample synth` in the Rust editor and
-compares:
-
-```
-python -I editor/songrender/tools/py_catalogue.py <out>
-cargo run --release -p music-songrender --example catalogue_parity -- <out> --cache <folder>
-```
-
-Columns are Rust minus Python: peak, RMS and loudest 3 s LUFS (dB), pitch (YIN over 0.12 to
-0.62 s, cents), the time from note end until a 10 ms RMS falls 60 dB under its peak (s), and the
-RMS of the last 0.25 s (dB); `null` is the difference's RMS under Python's RMS, in dB.
-
-| Instruments | Cases | Frames | Peak | RMS, LUFS | Pitch | Tail | Null |
-|---|---|---|---|---|---|---|---|
-| sfizz: upright and grand piano, cellos, violas, glockenspiel, vibraphone, drumkit, gogodze2, big_rusty, swirly cowbell | 21 | same | 0.00 | 0.00 | 0.0 cents (hits with no pitch: none in both) | 0.00 s | -240 (the same samples) |
-| `surge_kick_909` | 1 | same | -0.29 | +0.05 | +1.4 cents | 0.00 s | -23 |
-| `surge_snare_tight` | 1 | same | +0.33 | -0.12 | +1.5 cents | 0.00 s | -12 |
-| `surge_choir_ooh`, 1 beat and 2 beats | 2 | same | -0.01, +0.22 | -0.01, -0.24 | -1.0, +1.4 cents | 0.00 s | -6, +1 |
-
-Every duration is the same (beats * 60 / bpm + 1 s). The 21 sfizz cases are bit for bit Python's
-(null -240, so this is the same plugin given the same SFZ, notes and block grid; the samples of
-`gogodze2_kit` and `big_rusty_kit` go through the wrapper SFZ). The 4 Surge cases are not: Surge
-XT leaves something random from render to render (see [Surge XT randomness](#surge-xt-randomness)),
-so they match in level (within 0.33 dB peak, 0.24 dB RMS and LUFS), pitch (1.5 cents) and tail,
-not in waveform. A second Python render of the same four cases, against the first, nulls at -22.7
-(kick), -11.7 (snare), -9.7 and +1.6 dB (choir, 1 and 2 beats); Rust against Python is -23.4,
--12.1, -5.9 and +1.0 dB, so the gap is Python's own spread, as for the recipe parts. Rust against a
-second Rust render was not measured for these four.
-
-Build times on this machine: 25 cold builds (plugin host start, SFZ load, render) in 74 s, about
-3 s each, mostly the plugin load (Python needs 10 to 40 s a plugin load); 25 warm builds from the
-edit cache in 5 s, which is mostly reading the keys (the 25 npz files read in well under a second).
-Not a deviation, but the Rust sfizz render waits 500 ms after restoring the state for the SFZ to
-load in the plugin's thread, then renders a 0.5 s warm-up with no notes, as Pedalboard does. An
-SFZ that takes longer than that to load would drop its first notes (Python has the same race); the
-silent-render error catches a render with no sound at all.
+Python's `resample synth` still renders with Surge XT, so these samples are other sounds than
+Python's and the parity tables above no longer compare them.
 
 ## Speed
 
@@ -876,13 +808,14 @@ Building all 29 riddim_01 samples (`sample_parity`, `py_samples.py`):
 | Build | Rust | Python |
 |---|---|---|
 | Cold (empty caches), all samples | 11.9 to 14.1 s | 1288 s |
-| Cold, the 7 Surge samples | 6.9 s | 1271 s |
+| Cold, the 7 Surge samples (before the built-in synth) | 6.9 s | 1271 s |
 | Cold, the other 22 | 4.9 s | 16.9 s |
 | Warm (a new editor reading the edit cache) | 0.06 to 0.09 s | 0.48 s |
 
 Python's Surge time is mostly waiting: each Surge load through Pedalboard takes 10 to 40 s,
 and its plug-in lock is shared across processes, so it also waited on another build running at
-the time. A Rust Surge sample, plug-in load and calibration included, builds in 0.9 to 1.3 s.
+the time. On the built-in synth, a riddim sound builds in 0.04 to 1.4 s (release build, the
+calibration included).
 
 ## Tests
 
@@ -890,10 +823,9 @@ the time. A Rust Surge sample, plug-in load and calibration included, builds in 
 
 | File | Tests | What |
 |---|---|---|
-| `tests/catalogue.rs` | 2 (+2 ignored) | The drum and catalogue choices against Python's `random.Random` picks; the `sfzwrap.py` port (inherited ranges, trims, overrides, kept keys). Ignored, with `MUSIC_PLUGHOST_EXE` and the tools folder: six catalogue samples built cold (right length, sounding), then warm (nothing built); a changed SFZ template builds the sample again and a comment changes no sample. |
-| `tests/catalogue_env.rs` | 5 | On a small repo and tools folder with fake plugins: the key changes with the SFZ template or library file, a sample file a region names, the plugin, the Surge patch and the recipe, and not with a library file no region names; missing template, library, sample library folder, plugin, patch and host give their messages; command errors with Python's text; the editor's chain key follows a changed source file. |
+| `tests/synth_sounds.rs` | 5 | Every riddim recipe builds at -12 dB on its test note; the sub on its note within 5 cents; a seed always makes the same sound; drum pieces and instrument parts at their level, with a changed instrument file building again; each error message. |
 | `tests/edits.rs` | 4 | Edit chains against their expected audio, keys and the disk cache read back; a changed source file built again; `layer` and loops between samples; error messages. |
-| `src/edits` (`decode`, `npz`, `ops`, `pyrandom`, `recipe`) | 9 | AIFF read, `.npz` round trip, pitch shifts in tune, varispeed pitch and level, `random.Random` against CPython's numbers, recipe note values, Surge parameter values, modulation sources, patch edits. |
+| `src/edits` (`decode`, `npz`, `ops`, `pyrandom`, `recipe`) | 14 | AIFF read, `.npz` round trip, pitch shifts in tune, varispeed pitch and level, `random.Random` against CPython's numbers; recipe note values, control values by kind, oscillator ratios, recipe mistakes, parts and choices. |
 | `tests/mapping.rs` | 10 | Graph shape, audio clip frames, clip mutes, note text to frames, note velocity, note mutes, voices and slides, no sliver repeat, stable ids and kept devices, rebuild when the engine lacks a device, solo, bad songs. |
 | `tests/notes.rs` | 4 | Note player against a port of `play_notes` (restarts, chokes, releases, glides, slide notes) at block sizes 512, 129, 37 and 16. |
 | `tests/duck.rs` | 1 | Duck against a port of `render._duck` at three settings and block sizes, grid off the render start. |
@@ -910,9 +842,6 @@ The parity checks above and the engine comparison below need the Python tools an
 
 ## What is left
 
-- Catalogue parts beyond the riddim recipes: every instrument the riddim recipes can pick is
-  checked (below); the rest of `instruments.json` and `instruments.d` goes through the same code
-  but is not rendered by any test.
 - The sample library seam without Python: the library index has to move out of `editor/core`
   into a shared crate and gain `table` and the full records (see
   [The Renderer seam](#the-renderer-seam)).

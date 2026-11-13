@@ -37,6 +37,9 @@ Paths below are relative to `tools/music/`.
    Recipes: `framework/recipes/<genre>.toml`. `drums` returns `{piece: spec}` (kick, snare,
    hat_closed, hat_open, perc), each with `note`, the key that plays it; `song_instruments` names
    them `drums_<piece>`. Check: `framework/test_sound.py`.
+   This is the Python tool only. The app's `synth` command (`resample synth`) uses its own synth
+   and instruments, with the recipes converted in `sound_recipes/<genre>.toml`
+   (see `docs/songrender.md`, "Synth sounds").
 5. **Mix stage.** `framework/mix.py` reads `framework/mix/<genre>.toml` `[mix_stage]` and adds a
    chain to each named track: high-pass, parallel 3-band compression, a clipper that shaves
    `clip_db` off the track's measured peak (4x oversampled), presence EQ and 2-6 kHz band
