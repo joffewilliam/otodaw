@@ -4,7 +4,6 @@
 import { mountAgents } from "./agents";
 import { mountAudio, mountMidi } from "./devices";
 import { mountInstrumentFolders, mountPluginFolders, mountSampleFolders } from "./folders";
-import { mountFreeInstruments } from "./instruments";
 import { SECTIONS, wholeNumber, type SectionId } from "./model";
 import { mountGeneral, mountGit } from "./projects";
 import { mountShortcuts } from "./shortcuts";
@@ -64,10 +63,7 @@ function show(id: SectionId) {
       break;
     }
     case "plugins": {
-      host.innerHTML = `<h3>Free instruments</h3><div class="a"></div><div class="b"></div>`;
-      const a = mountFreeInstruments(host.querySelector<HTMLElement>(".a")!, { dialog: false });
-      const b = mountPluginFolders(host.querySelector<HTMLElement>(".b")!, { list: true, scanNow: false });
-      mounted = { dispose() { a.dispose(); b.dispose(); host.innerHTML = ""; } };
+      mounted = mountPluginFolders(host, { list: true, scanNow: false });
       break;
     }
     case "agent": mounted = agentSection(host); break;

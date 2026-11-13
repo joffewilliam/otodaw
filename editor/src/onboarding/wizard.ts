@@ -19,8 +19,6 @@ export type WizardActions = {
   newProject: () => void;
   /** **Open project** on the last step. */
   openProject: () => void;
-  /** The wizard closed. */
-  closed?: () => void;
 };
 
 let root: HTMLElement | null = null;
@@ -97,7 +95,6 @@ function close() {
   mounted.dispose();
   mounted = none;
   if (root) root.hidden = true;
-  actions.closed?.();
 }
 
 function build() {

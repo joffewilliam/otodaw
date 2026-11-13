@@ -13,7 +13,6 @@ pub mod daw;
 pub mod dictation;
 pub mod engine;
 pub mod export;
-pub mod free_instruments;
 pub mod live;
 pub mod master;
 pub mod mcp;
