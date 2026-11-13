@@ -981,23 +981,15 @@ fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need()?;
     if a.is_empty() {
         if song.info.genre.is_empty() {
-            return Ok(vec![st("no genre yet: synth recipes come from the genre (song genre=riddim)")]);
+            return Ok(vec![st("no genre yet: synth sounds come from the genre (song genre=riddim)")]);
         }
-        let f = s.env.music().join("framework").join("recipes").join(format!("{}.toml", song.info.genre));
+        let f = s.env.music().join("sound_recipes").join(format!("{}.toml", song.info.genre));
         if !f.exists() {
-            return Ok(vec![format!("no synth recipes for {}", song.info.genre)]);
+            return Ok(vec![format!("no synth sounds for the genre '{}' yet", song.info.genre)]);
         }
         let text = py::read_text(&f).map_err(|e| CmdError::Bad(e.to_string()))?;
         let rec: toml::Table = text.parse().map_err(|e: toml::de::Error| CmdError::Bad(e.to_string()))?;
-        let mut out = vec![];
-        for (part, v) in &rec {
-            if let toml::Value::Table(t) = v {
-                let mut ks: Vec<&String> = t.keys().collect();
-                ks.sort();
-                out.push(format!("{part}: {}", ks.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")));
-            }
-        }
-        return Ok(out);
+        return Ok(synth_parts(&rec));
     }
     if a.len() < 2 {
         return bad("give a name and a part, like: synth growl1 growl");
@@ -1021,6 +1013,26 @@ fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut out = vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line];
     out.extend(super::slice::words_after_chop(s, &name)?);
     Ok(out)
+}
+
+/// A genre's sounds file as `synth` lists it, in file order: each synth part with its recipes,
+/// the drum pieces, and each instrument part with its instruments.
+fn synth_parts(rec: &toml::Table) -> Vec<String> {
+    let mut out = vec![];
+    for (part, v) in rec {
+        match (part.as_str(), v) {
+            ("drums", toml::Value::Table(t)) => out.push(format!("drums: {}", t.keys().map(|k| format!("drums.{k}")).collect::<Vec<_>>().join(", "))),
+            ("instruments", toml::Value::Table(t)) => {
+                for (p, ids) in t {
+                    let ids: Vec<&str> = ids.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+                    out.push(format!("{p}: {}", ids.join(", ")));
+                }
+            }
+            (_, toml::Value::Table(t)) => out.push(format!("{part}: {}", t.keys().map(|k| k.as_str()).collect::<Vec<_>>().join(", "))),
+            _ => {}
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- tracks
@@ -5174,7 +5186,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start (the settings of the slices after an added or removed one move with them); clear takes the slices out (onsets, equal and clear also drop the slice settings). set n sets what slice n plays with: pitch= (-24 to 24 semitones), gain= (-60 to 12 dB), reverse or forward; 0, 0 and forward are the defaults and aren't stored. A clip plays slice n (with its settings) as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).", true, false, super::slice::c_slice),
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
-        "Build a sound with the Surge XT plugin from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (the plugin loads and the level is calibrated); then it is cached. synth alone lists parts and recipes. Surge XT doesn't come with the app: synth works only where it is installed. For a part that plays notes, use an instrument that comes with the app instead: instruments <words> finds one and track set <track> instrument=\"<name>\" loads it.", true, false, c_synth),
+        "Build a sound for a part of the genre with the app's own synth and instruments (the genre's file in tools/music/sound_recipes), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Synth parts (growl, sub, lead, pad, fx) draw a recipe's settings from seed=; words pick a recipe by its words, recipe= names one. A drum piece is drums.<piece>, like drums.kick. Edits after it work as in sample. A built sound is cached. synth alone lists the parts and their recipes or instruments.", true, false, c_synth),
     cmd!("track", ["track add <name> [vol=-3] [pan=-100..100] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=\"<instrument name>\"|synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [swing=<50-80>|none] [accent=\"1 .6\"|none] [job=kick|drum|hat|bass|vocal|lead|pad|none] [raw=\"<why>\"|none] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]", "track layer <track> remove <child>", "track layer <track> off", "track layer <track>", "track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]", "track arp <track> off", "track [<name>]"],
         ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set vox job=vocal", "track set hat raw=\"lo-fi, left dry on purpose\"", "track set kick color=#e0703a", "track set keys instrument=\"Grand piano\"", "track set lead instrument=plugin:\"<plugin name>\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap", "track freeze bass", "track unfreeze bass", "track bounce bass", "track layer stack add pad db=-3", "track layer split add bass keys=0-59", "track layer split add lead keys=C4-127", "track arp lead updown rate=1/8 octaves=2", "track arp lead random seed=3", "track arp lead off"],
         "Add, change, remove, reorder or list tracks. vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 (wider), 0 leaves it alone; group= sends it to a group track. color= is the color the editor draws the track in. job= says what the track does in the song (kick, drum, hat, bass, vocal, lead or pad; none works it out from the sound); done and levels judge its level by it. raw=\"<why>\" notes why the track has no effects on purpose (track <name> shows it; done does not count effects); raw=none takes that back. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=\"<name>\" plays them on an instrument that comes with the editor, by its name in any case or a start only one name has (instruments <words> lists the names); instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step.", true, false, c_track),

@@ -127,10 +127,10 @@ pub fn code_dir() -> PathBuf {
     plain(&std::fs::canonicalize(&built).unwrap_or(built))
 }
 
-/// An installed app's code folder: the install folder, which holds the recipes and the command
+/// An installed app's code folder: the install folder, which holds the synth sounds and the command
 /// guide but none of the Python tools.
 pub fn installed_code(d: &Path) -> bool {
-    d.join("tools").join("music").join("framework").join("recipes").is_dir() && d.join("docs").join("guide").join("index.md").is_file()
+    d.join("tools").join("music").join("sound_recipes").is_dir() && d.join("docs").join("guide").join("index.md").is_file()
 }
 
 /// Is `code` the folder of the running program (an installed app) rather than a checkout?

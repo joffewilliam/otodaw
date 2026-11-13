@@ -2000,7 +2000,7 @@ fn new_without_key_or_genre() {
     assert!(sg.info.bpm.is_none() && sg.info.key.is_empty());
     e.fails("song genre=nosuchgenre", "no genre file");
     e.fails("song bpm=500", "outside");
-    assert_eq!(e.run("synth"), v(&["no genre yet: synth recipes come from the genre (song genre=riddim)"]));
+    assert_eq!(e.run("synth"), v(&["no genre yet: synth sounds come from the genre (song genre=riddim)"]));
     // samples and tracks can come first; clips ask for the bpm, note clips for the key
     let h = e.files["hit"].clone();
     e.run(&format!("sample hit \"{h}\""));
