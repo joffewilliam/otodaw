@@ -301,51 +301,6 @@ fn unknown_fields_survive_a_rebuild() {
     assert!(!r.warnings.is_empty());
 }
 
-#[test]
-fn instrument_records_come_from_the_catalogue() {
-    let w = World::new("catalogue");
-    let main = w.dir.join("instruments.json");
-    std::fs::write(
-        &main,
-        json!({"_doc": "x", "instruments": {
-            "drumkit": {"engine": "sfizz", "source": "s", "licence": "l", "use": "drums (GM map: 36 kick)", "range": [36, 82], "test_note": 38, "pitched": false, "gain_db": 0.0},
-        }})
-        .to_string(),
-    )
-    .unwrap();
-    let group = w.dir.join("instruments.d");
-    std::fs::create_dir_all(&group).unwrap();
-    std::fs::write(
-        group.join("keys.json"),
-        json!({"instruments": {
-            "grand_piano": {"engine": "sfizz", "source": "s", "licence": "l", "use": "keys (grand piano)", "key_range": [21, 108], "test_note": 60, "pitched": true, "gain_db": 0.0, "library": "salamander"},
-        }})
-        .to_string(),
-    )
-    .unwrap();
-    let cfg = BuildConfig { catalogue: Some((main.clone(), group.clone())), ..w.config() };
-    let r = build_index(&cfg, &w.index, &AtomicBool::new(false), None).unwrap();
-    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
-    let doc = w.doc();
-    assert_eq!(ids(&doc), ["packa/loops/drum_loop_128_bpm", "packb/kick_copy", "packb/snare", "instrument/drumkit", "instrument/grand_piano"], "instruments come last");
-    let d = &doc["samples"]["instrument/drumkit"];
-    assert_eq!(d["pack"], "catalogue");
-    assert_eq!(d["range"], json!([36, 82]));
-    assert_eq!(d["tags"], json!(["drums", "map", "kick", "drumkit"]));
-    assert_eq!(doc["samples"]["instrument/grand_piano"]["pack"], "salamander");
-    assert_eq!(doc["samples"]["instrument/grand_piano"]["range"], json!([21, 108]));
-    assert!(Library::load(&w.index).unwrap().get("instrument/drumkit").is_some());
-    // a name in both files: no instruments, a warning, the sample records stay
-    std::fs::write(
-        group.join("dup.json"),
-        json!({"instruments": {"drumkit": {"engine": "e", "source": "s", "licence": "l", "use": "u", "key_range": [1, 2], "test_note": 1, "pitched": false, "gain_db": 0.0}}}).to_string(),
-    )
-    .unwrap();
-    let r = build_index(&cfg, &w.index, &AtomicBool::new(false), None).unwrap();
-    assert_eq!(r.warnings.len(), 1);
-    assert_eq!(ids(&w.doc()).len(), 3);
-}
-
 // ------------------------------------------------------------------------ the real library
 
 const TOOLS: &str = "D:/New folder/tools/music";
@@ -387,6 +342,28 @@ fn same(path: &str, got: &Value, want: &Value, errs: &mut Vec<String>) {
         }
     }
 }
+
+/// Python's index with what this build does differently: no instrument records from the
+/// catalogue, and its own SFZ reason (see `index.rs`).
+fn as_rust_builds(py: &Value) -> Value {
+    let mut v = py.clone();
+    if let Some(s) = v["samples"].as_object_mut() {
+        s.retain(|id, _| !id.starts_with("instrument/"));
+    }
+    if let Some(s) = v["samples"].as_array_mut() {
+        s.retain(|r| !r["id"].as_str().unwrap_or("").starts_with("instrument/"));
+    }
+    if let Some(s) = v["skipped_libs"].as_object_mut() {
+        for why in s.values_mut() {
+            if why == PY_SFZ_REASON {
+                *why = json!(music_library::discover::SFZ_REASON);
+            }
+        }
+    }
+    v
+}
+
+const PY_SFZ_REASON: &str = "SFZ instrument (played through the catalogue)";
 
 /// Equal lists, with a short message that names the first difference.
 fn assert_same_order<'a>(what: &str, a: impl Iterator<Item = &'a String>, b: impl Iterator<Item = &'a String>) {
@@ -438,8 +415,9 @@ fn hashes_match_python() {
 #[test]
 fn real_library_gives_the_python_ids_and_records() {
     let Some((libs, py_index)) = real() else { return };
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/music"); // assets.lock.json and the catalogue
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/music"); // assets.lock.json
     let py: Value = serde_json::from_slice(&std::fs::read(&py_index).unwrap()).unwrap();
+    let py_rust = as_rust_builds(&py);
     let out = temp("real");
     let index = out.join("library_index.json");
     std::fs::copy(&py_index, &index).unwrap(); // the old index: stored hashes and measurements are reused
@@ -456,7 +434,6 @@ fn real_library_gives_the_python_ids_and_records() {
         sample_folders: common::sample_folders_in(py_files.keys(), &libs),
         libs,
         lock_file: Some(repo.join("assets.lock.json")),
-        catalogue: Some((repo.join("instruments.json"), repo.join("instruments.d"))),
         workers: 4,
         ..Default::default()
     };
@@ -476,10 +453,10 @@ fn real_library_gives_the_python_ids_and_records() {
     }
     // the same top level
     for k in ["version", "analysis_version", "demos_skipped", "skipped_libs", "errors"] {
-        assert_eq!(rs[k], py[k], "{k}");
+        assert_eq!(rs[k], py_rust[k], "{k}");
     }
     // the same records, in the same order
-    let (rr, pr) = (rs["samples"].as_object().unwrap(), py["samples"].as_object().unwrap());
+    let (rr, pr) = (rs["samples"].as_object().unwrap(), py_rust["samples"].as_object().unwrap());
     assert_same_order("sample ids", rr.keys(), pr.keys());
     let (mut main_ok, mut whole_ok) = (0, 0);
     let mut shown = 0;
@@ -504,7 +481,8 @@ fn real_library_gives_the_python_ids_and_records() {
 // ------------------------------------------------------- Python's output on a synthetic library
 
 /// Builds the folder `make_index_fixture.py` described, runs the Rust build with the same stored
-/// measurements, and compares everything `library.build_index` wrote: files, hashes, records, order.
+/// measurements, and compares everything `library.build_index` wrote: files, hashes, records, order
+/// (less what `as_rust_builds` takes out).
 #[test]
 fn matches_python_on_a_synthetic_library() {
     let spec: Value = serde_json::from_str(include_str!("index_expected.json")).unwrap();
@@ -518,18 +496,13 @@ fn matches_python_on_a_synthetic_library() {
         std::fs::create_dir_all(dir.join(d.as_str().unwrap())).unwrap();
     }
     let music = dir.join("music");
-    std::fs::create_dir_all(music.join("instruments.d")).unwrap();
+    std::fs::create_dir_all(&music).unwrap();
     std::fs::write(music.join("assets.lock.json"), spec["lock"].to_string()).unwrap();
-    std::fs::write(music.join("instruments.json"), spec["catalogue_main"].to_string()).unwrap();
-    for (name, doc) in spec["catalogue_group"].as_object().unwrap() {
-        std::fs::write(music.join("instruments.d").join(name), doc.to_string()).unwrap();
-    }
     let root = posix(&dir);
     let cfg = BuildConfig {
         libs: dir.join("libs"),
         sample_folders: spec["sample_folders"].as_array().unwrap().iter().map(|p| dir.join(p.as_str().unwrap())).collect(),
         lock_file: Some(music.join("assets.lock.json")),
-        catalogue: Some((music.join("instruments.json"), music.join("instruments.d"))),
         workers: 2,
         ..Default::default()
     };
@@ -541,7 +514,7 @@ fn matches_python_on_a_synthetic_library() {
     let r = build_index_with(&cfg, &index, &AtomicBool::new(false), None, &lookup).unwrap();
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     let got: Value = serde_json::from_slice(&std::fs::read(&index).unwrap()).unwrap();
-    let mut want: Value = serde_json::from_str(&spec["expected"].to_string().replace("<ROOT>", &root)).unwrap();
+    let mut want: Value = as_rust_builds(&serde_json::from_str(&spec["expected"].to_string().replace("<ROOT>", &root)).unwrap());
     // the 4-hex suffix of a colliding id comes from the path
     for rec in want["samples"].as_array_mut().unwrap() {
         let id = rec["id"].as_str().unwrap().to_string();

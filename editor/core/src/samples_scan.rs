@@ -17,14 +17,13 @@ fn normal(p: &Path) -> PathBuf {
 }
 
 /// What a scan reads: `<tools>/libs`, the settings' sample folders, and from the code folder the
-/// licence flags and the instrument catalogue.
+/// licence flags.
 pub fn config(settings: &Settings) -> BuildConfig {
     let music = settings.code.join("tools").join("music");
     BuildConfig {
         libs: normal(&settings.tools.join("libs")),
         sample_folders: settings.sample_folders.iter().map(|p| normal(p)).collect(),
         lock_file: Some(music.join("assets.lock.json")),
-        catalogue: Some((music.join("instruments.json"), music.join("instruments.d"))),
         workers: 0,
         full: false,
     }
@@ -83,7 +82,7 @@ mod tests {
         let tools = dir.join("tools");
         let list = folders.iter().map(|p| format!("\"{}\"", p.to_string_lossy().replace('\\', "/"))).collect::<Vec<_>>().join(", ");
         let text = format!("tools = \"{}\"\nsample_folders = [{list}]\n", tools.to_string_lossy().replace('\\', "/"));
-        // the code folder of an installed app: nothing of Python, a licence file and no catalogue
+        // the code folder of an installed app: nothing of Python
         let code = dir.join("install");
         std::fs::create_dir_all(code.join("tools").join("music")).unwrap();
         Settings::from_text(Some(&text), &dir.join("settings.toml"), &code).unwrap()
