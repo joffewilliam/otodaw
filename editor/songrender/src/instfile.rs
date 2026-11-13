@@ -56,6 +56,35 @@ pub fn wav_loop(bytes: &[u8]) -> Option<(u64, u64)> {
     None
 }
 
+/// A WAV file whose PCM or float format chunk is longer than the 16 or 18 bytes it should be
+/// (some recorders write 20) with that chunk cut to 16 bytes, so the WAV reader takes it. Other
+/// files are returned as they are.
+pub fn plain_fmt(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return bytes;
+    }
+    let mut i = 12;
+    while i + 8 <= bytes.len() {
+        let size = u32::from_le_bytes([bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]]) as usize;
+        if &bytes[i..i + 4] == b"fmt " {
+            let tag = bytes.get(i + 8..i + 10).map(|b| u16::from_le_bytes([b[0], b[1]]));
+            if size > 18 && size != 40 && matches!(tag, Some(1) | Some(3)) && i + 8 + size + (size & 1) <= bytes.len() {
+                let cut = size + (size & 1) - 16;
+                bytes.drain(i + 8 + 16..i + 8 + 16 + cut);
+                bytes[i + 4..i + 8].copy_from_slice(&16u32.to_le_bytes());
+                let riff = (bytes.len() - 8) as u32;
+                bytes[4..8].copy_from_slice(&riff.to_le_bytes());
+            }
+            return bytes;
+        }
+        match i.checked_add(8 + size + (size & 1)) {
+            Some(n) => i = n,
+            None => return bytes,
+        }
+    }
+    bytes
+}
+
 /// `decode`, with the loop the file holds (a WAV file's sampler chunk). Also reads Ogg Vorbis.
 pub fn decode_with_loop(path: &Path) -> Result<(Vec<Vec<f32>>, f64, Option<(u64, u64)>), String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -91,7 +120,7 @@ pub fn decode_with_loop(path: &Path) -> Result<(Vec<Vec<f32>>, f64, Option<(u64,
     } else if &head == b"RIFF" || &head == b"RF64" {
         let bytes = std::fs::read(path).map_err(|e| err(&e))?;
         file_loop = wav_loop(&bytes);
-        let mut r = hound::WavReader::new(std::io::Cursor::new(bytes)).map_err(|e| err(&e))?;
+        let mut r = hound::WavReader::new(std::io::Cursor::new(plain_fmt(bytes))).map_err(|e| err(&e))?;
         let spec = r.spec();
         let s: Vec<f32> = match spec.sample_format {
             hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),

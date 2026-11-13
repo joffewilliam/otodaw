@@ -225,7 +225,77 @@ fn a_wav_files_sampler_chunk_is_read() {
     assert_eq!(l, Some((0, 24000)));
     let (_, _, l) = songrender::instfile::decode_with_loop(&folder().join("samples/hard_a.wav")).unwrap();
     assert_eq!(l, None);
+    // a PCM format chunk of 20 bytes (some recorders write it): read as one of 16
+    let short = folder().join("samples/fmt16.wav");
+    {
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&short, spec).unwrap();
+        for v in sine(0.1, 4800) {
+            w.write_sample((v * 32767.0).round() as i16).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+    let mut b = std::fs::read(&short).unwrap();
+    assert_eq!(&b[12..20], b"fmt \x10\0\0\0");
+    b[16] = 20;
+    b.splice(36..36, [0u8; 4]);
+    let riff = (b.len() - 8) as u32;
+    b[4..8].copy_from_slice(&riff.to_le_bytes());
+    let long = folder().join("samples/long_fmt.wav");
+    std::fs::write(&long, &b).unwrap();
+    let (c, r, _) = songrender::instfile::decode_with_loop(&long).unwrap();
+    let (want, _) = songrender::instfile::decode(&short).unwrap();
+    assert_eq!((c, r), (want, 48000.0));
     // Ogg Vorbis: the same length, 240 Hz
     let (c, r, _) = songrender::instfile::decode_with_loop(&folder().join("samples/high.ogg")).unwrap();
     assert_eq!((c.len(), c[0].len(), r), (2, 48000, 48000.0));
+}
+
+/// Real SFZ libraries on this computer: every `.sfz` file in the folder `SFZ_CHECK_DIR` loads with
+/// all its samples there, and a held C near the middle of its range renders, written to
+/// `SFZ_CHECK_OUT/<name>.wav` for a pitch check. Not run by default: it needs the libraries.
+///
+/// Run: SFZ_CHECK_DIR=<folder> SFZ_CHECK_OUT=<folder> cargo test -p music-songrender --test sfz_files -- --ignored
+#[test]
+#[ignore]
+fn real_sfz_libraries_load_and_play() {
+    let dir = PathBuf::from(std::env::var("SFZ_CHECK_DIR").expect("SFZ_CHECK_DIR"));
+    let out = PathBuf::from(std::env::var("SFZ_CHECK_OUT").expect("SFZ_CHECK_OUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sfz")).collect();
+    files.sort();
+    let mut bad = vec![];
+    for f in &files {
+        let sfz = match music_model::sfz::load(f) {
+            Ok(s) => s,
+            Err(e) => {
+                bad.push(format!("{}: {e}", f.display()));
+                continue;
+            }
+        };
+        let (lo, hi) = sfz.range();
+        let mid = (lo as u32 + hi as u32) / 2;
+        // the C nearest the middle that the file plays
+        let mut c = mid - mid % 12;
+        if c < lo as u32 {
+            c += 12;
+        }
+        let octave = (c / 12) as u8 - 1;
+        let (a, notes) = render(&song(f, "", "1 . . .", octave));
+        let p = peak(&a[0]).max(peak(&a[1]));
+        let stem = f.file_stem().unwrap().to_string_lossy().to_string();
+        println!("{stem}\tkey {}\tregions {}\tpeak {p:.4}\t{notes:?}", c, sfz.regions.len());
+        if sfz.missing.is_some() || p < 1e-3 || notes.iter().any(|n| n.contains("missing") || n.contains("not found") || n.contains("can't")) {
+            bad.push(format!("{stem}: peak {p}, {notes:?}"));
+        }
+        let spec = hound::WavSpec { channels: 2, sample_rate: 48000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut w = hound::WavWriter::create(out.join(format!("{stem}_{c}.wav")), spec).unwrap();
+        for i in 0..a[0].len() {
+            w.write_sample(a[0][i]).unwrap();
+            w.write_sample(a[1][i]).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+    assert!(!files.is_empty(), "no .sfz files in {}", dir.display());
+    assert!(bad.is_empty(), "{bad:#?}");
 }
