@@ -53,6 +53,7 @@ named at the end of the list.
 | `track set <t> instrument="<name>"` | An instrument or synth preset by its name. Any case; the start of the name is enough when only one starts that way. |
 | `track set <t> instrument=synth` | The synth with no preset, to build a sound (topic `synth`). |
 | `track set <t> instrument=plugin:"<name>" preset="<preset>"` | A plugin instrument with a preset. Without `preset=`, its own default sound. |
+| `track set <t> instrument=sfz:"<full path>"` | An SFZ file the user has, by its full path. The output names opcodes it leaves out and missing samples. |
 | `track set <t> instrument=drums pads=<a>,<b>,...` | The 16-pad drum sampler: song samples on keys C2 (36) to D#3 (51). `pad<n>=<sample>` sets one pad. |
 | `track set <t> instrument=sampler sample=<name>` | One song sample played across the keys (topic `slices`). |
 | `track set <t> instrument=none` | Back to samples; the note clips need a sample first. |
