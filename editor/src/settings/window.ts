@@ -66,7 +66,7 @@ function show(id: SectionId) {
     case "plugins": {
       host.innerHTML = `<h3>Free instruments</h3><div class="a"></div><div class="b"></div>`;
       const a = mountFreeInstruments(host.querySelector<HTMLElement>(".a")!, { dialog: false });
-      const b = mountPluginFolders(host.querySelector<HTMLElement>(".b")!, { list: true, scanNow: false, surgeLink: false });
+      const b = mountPluginFolders(host.querySelector<HTMLElement>(".b")!, { list: true, scanNow: false });
       mounted = { dispose() { a.dispose(); b.dispose(); host.innerHTML = ""; } };
       break;
     }
