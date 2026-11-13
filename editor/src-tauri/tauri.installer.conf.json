@@ -15,8 +15,6 @@
       "../../docs/music_research/projects/": "docs/music_research/projects/",
       "../../tools/music/sound_recipes/": "tools/music/sound_recipes/",
       "../../tools/music/templates/": "tools/music/templates/",
-      "../../tools/music/instruments.json": "tools/music/instruments.json",
-      "../../tools/music/instruments.d/": "tools/music/instruments.d/",
       "../../tools/music/assets.lock.json": "tools/music/assets.lock.json",
       "../../tools/music/CREDITS.md": "tools/music/CREDITS.md"
     },

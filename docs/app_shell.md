@@ -880,8 +880,9 @@ tools\music\instruments.d\, tools\music\assets.lock.json, tools\music\CREDITS.md
   `%APPDATA%\music-editor`; the tools folder stays `%LOCALAPPDATA%\music-editor\tools`.
 - Uninstalling removes the install folder and its registry entry. Projects, settings, tools and
   reports stay.
-- Not in the installer yet: sample libraries (several forbid redistribution), Surge XT (GPL 3) and
-  sfizz (both found in the plugin folders or `<tools>\surge-xt`), the Python tools (only the developer
+- Not in the installer: third-party sample libraries (several forbid redistribution) and
+  third-party plugins such as Surge XT (GPL 3) and sfizz. Every instrument the app offers is built
+  in; a user's own plugins load from the plugin folders. Also not in it: the Python tools (only the developer
   setting `playback = "python"` needs them; the library rescan runs in the app) and demo songs (see **Demo song** below). The Visual C++ runtime is linked
   into both exes (`docs/licences.md`).
 - **Check** (2026-11-08, installed into a scratch folder with scratch settings): the app starts on the start screen,
