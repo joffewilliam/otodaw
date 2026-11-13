@@ -134,7 +134,7 @@ impl Engine {
                 let ms = crate::session::model_settings(&settings, &crate::settings::settings_file());
                 let threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(2).clamp(1, 4);
                 let cache = settings.reports.join("editor").join("live");
-                let (p, port) = Player::start(&settings.code, &ms.tools, &ms.plugin_folders, &cache, threads)?;
+                let (p, port) = Player::start(&settings.code, &ms.tools, &cache, threads)?;
                 (Some(Arc::new(p)), Some(port))
             }
             Playback::Python => (None, None),

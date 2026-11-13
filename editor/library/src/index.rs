@@ -8,12 +8,14 @@
 //! The index keeps what this builder does not know: unknown top-level keys, unknown fields of a
 //! sample record (matched by file path) and unknown fields of a `files` entry survive a rebuild.
 //!
-//! Instrument records come from the catalogue (`catalogue.rs`, pure JSON) and are appended last.
+//! Unlike Python's build, it adds no instrument records from the instrument catalogue
+//! (`instruments.json`): the app plays none of its sfizz or Surge XT instruments. A rebuild drops
+//! the ones an older index has. The SFZ reason in `skipped_libs` is worded differently too.
 //!
 //! The hashing and measuring threads run at low priority (`lower_thread_priority`), so a scan
 //! leaves the app and the audio thread alone.
 use crate::{
-    analysis, catalogue,
+    analysis,
     discover::{self, file_fingerprint, file_hash, lock_flags, path_key, CANCELLED},
     names::{self, finish_tags},
 };
@@ -40,8 +42,6 @@ pub struct BuildConfig {
     pub sample_folders: Vec<PathBuf>,
     /// `assets.lock.json`, for `ai_ok`, `redistribute` and `licence`.
     pub lock_file: Option<PathBuf>,
-    /// `(instruments.json, instruments.d)`. None: no instrument records.
-    pub catalogue: Option<(PathBuf, PathBuf)>,
     /// Measuring threads. 0: the CPU count minus 4 (1 to 14), like the Python build.
     pub workers: usize,
     /// Measure every file again.
@@ -74,7 +74,7 @@ pub struct BuildReport {
     pub unreadable: Vec<(String, String)>,
     /// Libraries and folders left out, with the reason (`skipped_libs` of the index).
     pub skipped_libs: IndexMap<String, String>,
-    /// Things worth telling the user: packs dropped because their folder could not be read, a broken old index, a bad catalogue.
+    /// Things worth telling the user: packs dropped because their folder could not be read, a broken old index.
     pub warnings: Vec<String>,
     /// Entries in `files`.
     pub files: usize,
@@ -451,11 +451,6 @@ fn build_inner(
         for (k, v) in ex {
             obj.entry(k.clone()).or_insert_with(|| v.clone());
         }
-    }
-    if let Some((main, group)) = &config.catalogue {
-        let (inst, warn) = catalogue::load_instrument_records(main, group);
-        report.warnings.extend(warn);
-        records.extend(inst);
     }
     for (p, e) in &stat_errors {
         errors.insert(p.clone(), Value::String(e.clone()));

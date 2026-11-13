@@ -23,13 +23,13 @@ struct Job {
 
 static JOBS: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
 
-fn jobs(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>) -> Sender<Job> {
+fn jobs(repo: PathBuf, tools: PathBuf) -> Sender<Job> {
     JOBS.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
         std::thread::Builder::new()
             .name("audition".into())
             .spawn(move || {
-                let mut editor = Editor::new(EditConfig::with_tools(&repo, &tools, &plugins));
+                let mut editor = Editor::new(EditConfig::with_tools(&repo, &tools));
                 let mut cache: HashMap<u64, Vec<u8>> = HashMap::new();
                 for j in rx {
                     let _ = j.reply.send(build(&mut editor, &mut cache, &j.song, &j.sample));
@@ -104,7 +104,7 @@ pub async fn audition_sample(app: State<'_, App>, sample: String) -> Result<taur
     let s = app.settings.clone().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let song = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
     let (tx, rx) = channel();
-    jobs(s.code.clone(), s.tools.clone(), s.plugin_folders.clone())
+    jobs(s.code.clone(), s.tools.clone())
         .send(Job { song, sample, reply: tx })
         .map_err(|_| "The audition thread stopped".to_string())?;
     let r = tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?;

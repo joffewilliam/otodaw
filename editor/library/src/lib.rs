@@ -22,7 +22,6 @@ pub mod dsp;
 pub mod decode;
 pub mod names;
 pub mod discover;
-pub mod catalogue;
 
 /// The sample types, in `library.py`'s order.
 pub const TYPES: &[&str] = &[

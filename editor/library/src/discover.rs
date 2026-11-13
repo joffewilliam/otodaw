@@ -15,7 +15,7 @@ use std::{
 use crate::names::{self, slug};
 
 pub const CANCELLED: &str = "Sample scan cancelled.";
-pub const SFZ_REASON: &str = "SFZ instrument (played through the catalogue)";
+pub const SFZ_REASON: &str = "SFZ instrument (not indexed as samples)";
 pub const SAMPLE_FOLDER_MISSING: &str = "sample folder from the settings is not there";
 pub const UNREADABLE_PREFIX: &str = "folder could not be read: ";
 

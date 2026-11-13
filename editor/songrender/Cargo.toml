@@ -17,7 +17,7 @@ music-dsp = { path = "../dsp" }
 music-instruments = { path = "../instruments" }
 indexmap = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
-# file order of tables (recipes draw their values in file order, as Python dicts do)
+# file order of tables (sound recipes draw their values in file order)
 toml = { version = "0.8", features = ["preserve_order"] }
 # WAV reading and writing (Apache-2.0)
 hound = "3.5"
@@ -29,7 +29,7 @@ rusty_mp3 = "=1.0.5"
 rustfft = "6"
 # zip checksums of the .npz edit cache (MIT OR Apache-2.0)
 crc32fast = "1"
-# the Surge XT patch XML (MIT OR Apache-2.0)
+# sound recipe words and note values (MIT OR Apache-2.0)
 regex = "1"
 # MP3 sample sources, gapless (MIT OR Apache-2.0)
 nanomp3 = "0.2"
@@ -48,7 +48,7 @@ test-deadline = []
 [dev-dependencies]
 lewton = "0.10"
 
-# Surge XT for `resample synth`, through the plug-in host (Windows)
+# hosted VST3 and CLAP plugins (src/plugins.rs), through the plug-in host (Windows)
 [target.'cfg(windows)'.dependencies]
 music-plugdev = { path = "../plugdev" }
 music-plughost = { path = "../plughost" }

@@ -39,7 +39,7 @@ fn bbc() -> &'static Bbc {
     static B: OnceLock<Bbc> = OnceLock::new();
     B.get_or_init(|| {
         let vst = std::env::var("BBC_VST3").unwrap_or_else(|_| r"C:\Program Files\Common Files\VST3\BBC Symphony Orchestra (64 Bit).vst3".into());
-        let host = songrender::edits::surge::host_exe();
+        let host = songrender::plugins::host_exe();
         assert!(host.is_file(), "build the host first: cargo build -p music-plughost ({})", host.display());
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("real_bbc");
         let _ = std::fs::remove_dir_all(&dir);

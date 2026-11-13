@@ -18,7 +18,7 @@ fn main() {
     let song = Song::load(Path::new(&a[0])).unwrap_or_else(|e| panic!("{e}"));
     let settings = music_model::settings::load(None).unwrap_or_else(|e| panic!("{e}"));
     let repo = settings.code.clone();
-    let mut ed = Editor::new(EditConfig::with_tools(&repo, &settings.tools, &settings.plugin_folders));
+    let mut ed = Editor::new(EditConfig::with_tools(&repo, &settings.tools));
     let (first, last) = (1, song.info.bars);
     let req = RenderRequest { first, last, stems: false, master: false };
     let r = render_song(&song, &mut ed, &RenderConfig::new(&repo), &req).unwrap_or_else(|e| panic!("{e}"));

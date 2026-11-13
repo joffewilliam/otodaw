@@ -94,8 +94,9 @@ share an ID. They must match for every file. This keeps saved sample IDs in old 
 
 `music_library::index::build_index(&BuildConfig, index_path, &cancel, progress)` builds
 `<tools>/cache/library_index.json` in Rust. `BuildConfig` holds the `libs` folder, the extra sample
-folders, the `assets.lock.json` path, the catalogue paths (`instruments.json`, `instruments.d`),
-the number of worker threads, and `full` to ignore stored measurements.
+folders, the `assets.lock.json` path, the number of worker threads, and `full` to ignore stored
+measurements. Unlike Python's build, it adds no instrument records from `instruments.json`: the
+app plays none of the catalogue's sfizz or Surge XT instruments.
 
 - A cold build measures every file. A rescan measures only files whose size or modified time
   changed, plus new files. Removed files leave the index.
