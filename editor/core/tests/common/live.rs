@@ -154,7 +154,7 @@ impl Rig {
         let dir = folder(tag);
         let path = dir.join("live.song.toml");
         std::fs::write(&path, text).unwrap();
-        let (player, port) = Player::start(&repo(), &tools(&dir), &[], &dir.join("cache"), 2).unwrap();
+        let (player, port) = Player::start(&repo(), &tools(&dir), &dir.join("cache"), 2).unwrap();
         let r = Rig { dir, path, player, port, version: 1, fed: 0 };
         let song = r.song(text);
         r.player.open(&r.path.clone(), 1, song);
@@ -166,7 +166,7 @@ impl Rig {
         let dir = folder(tag);
         let path = dir.join("live.song.toml");
         std::fs::write(&path, text).unwrap();
-        let (player, port) = Player::start_with(&repo(), &tools(&dir), &[], &dir.join("cache"), 2, Some(hook)).unwrap();
+        let (player, port) = Player::start_with(&repo(), &tools(&dir), &dir.join("cache"), 2, Some(hook)).unwrap();
         let r = Rig { dir, path, player, port, version: 1, fed: 0 };
         let song = r.song(text);
         r.player.open(&r.path.clone(), 1, song);
@@ -252,7 +252,7 @@ impl Rig {
     }
 
     pub fn editor(&self) -> Editor {
-        Editor::new(EditConfig::with_tools(&repo(), &tools(&self.dir), &[]))
+        Editor::new(EditConfig::with_tools(&repo(), &tools(&self.dir)))
     }
 }
 

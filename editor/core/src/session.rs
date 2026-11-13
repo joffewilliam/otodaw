@@ -81,9 +81,8 @@ impl Audio {
         music_model::seams::set_word_bank(songrender::words::catalog);
         let repo = settings.code.clone();
         let tools = settings.tools.clone();
-        let plugins = settings.plugin_folders.clone();
         Box::new(move || {
-            let cfg = songrender::edits::EditConfig::with_tools(&repo, &tools, &plugins);
+            let cfg = songrender::edits::EditConfig::with_tools(&repo, &tools);
             let editor = songrender::seam::editor::SharedEditor::new(songrender::edits::Editor::new(cfg));
             let renderer = songrender::seam::RustRenderer::new(&repo, Box::new(editor.clone()));
             let library = Box::new(IndexFile::open(music_library::Library::index_path(&tools)));

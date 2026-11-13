@@ -170,14 +170,14 @@ pub struct Builder {
 }
 
 impl Builder {
-    /// `repo`: the code folder (genre files, recipes); `tools`, `plugins`: as the song model's
-    /// settings have them. `render_threads`: engine workers for the master's render.
-    pub fn start(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>, render_threads: usize, notes: Sender<Note>) -> Result<Builder, String> {
-        Builder::start_with(repo, tools, plugins, render_threads, notes, None)
+    /// `repo`: the code folder (genre files, recipes); `tools`: as the song model's settings have
+    /// it. `render_threads`: engine workers for the master's render.
+    pub fn start(repo: PathBuf, tools: PathBuf, render_threads: usize, notes: Sender<Note>) -> Result<Builder, String> {
+        Builder::start_with(repo, tools, render_threads, notes, None)
     }
 
     /// `start` with a hook called before each sample build (tests).
-    pub fn start_with(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>, render_threads: usize, notes: Sender<Note>, hook: Option<Arc<dyn BuildHook>>) -> Result<Builder, String> {
+    pub fn start_with(repo: PathBuf, tools: PathBuf, render_threads: usize, notes: Sender<Note>, hook: Option<Arc<dyn BuildHook>>) -> Result<Builder, String> {
         let (tx, rx) = crossbeam_channel::unbounded::<Job>();
         let ready = Arc::new(Mutex::new(Ready::default()));
         let r = ready.clone();
@@ -185,7 +185,7 @@ impl Builder {
             .name("live-samples".into())
             .spawn(move || {
                 lower_priority();
-                let cfg = EditConfig::with_tools(&repo, &tools, &plugins);
+                let cfg = EditConfig::with_tools(&repo, &tools);
                 let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0, master_failed: None, hook, pre: VecDeque::new(), pre_bad: HashMap::new(), pre_gen: 0 };
                 w.run();
             })

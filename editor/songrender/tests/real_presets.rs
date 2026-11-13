@@ -62,7 +62,7 @@ fn values(p: &mut Plugin) -> Vec<(u32, f64)> {
 fn surge_presets_are_listed_loaded_stored_and_undone() {
     let vst = std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into());
     let tools = std::env::var("MUSIC_TOOLS_DIR").unwrap_or_else(|_| r"D:\New folder\tools\music".into());
-    let host = songrender::edits::surge::host_exe();
+    let host = songrender::plugins::host_exe();
     assert!(host.is_file(), "build the host first: cargo build -p music-plughost ({})", host.display());
     let dir: PathBuf = std::env::temp_dir().join(format!("music-surge-presets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -34,7 +34,7 @@ fn link_folder(link: &Path, target: &Path) {
 fn setup() -> &'static Setup {
     static S: OnceLock<Setup> = OnceLock::new();
     S.get_or_init(|| {
-        let host = songrender::edits::surge::host_exe();
+        let host = songrender::plugins::host_exe();
         assert!(host.is_file(), "build the host first: cargo build -p music-plughost ({})", host.display());
         let real = real_tools();
         let dir = std::env::temp_dir().join("music-sound-test");
@@ -87,44 +87,6 @@ fn check(p: &mut dyn Plugins, id: &str, preset: &str) -> (SoundFacts, f64) {
 /// The sound tested now, whatever is kept.
 fn test(p: &mut dyn Plugins, id: &str, preset: &str) -> SoundFacts {
     p.test_sound(id, Some(preset)).unwrap_or_else(|e| panic!("{preset}: {e:?}")).expect("this program tests sounds")
-}
-
-/// The lowest and highest key of a sampled instrument in the catalogue (`"36 38 42"` or `"16-71"`).
-fn catalogue_range(p: &mut dyn Plugins, name: &str) -> (i64, i64) {
-    let d = p.sampled().unwrap().into_iter().find(|d| d.name == name).unwrap_or_else(|| panic!("{name} is not in the catalogue"));
-    let keys: Vec<i64> =d.keys.split([' ', '-']).filter_map(|k| k.parse().ok()).collect();
-    (*keys.iter().min().expect("catalogue keys"), *keys.iter().max().unwrap())
-}
-
-/// The six sampled instruments that were kept as silent: each sounds, on its catalogue keys.
-#[test]
-#[ignore = "requires installed Surge XT, sfizz and music-plughost (cargo build -p music-plughost)"]
-fn the_drum_instruments_sound_on_their_keys() {
-    let s = setup();
-    let mut p = music_model::seams::make_plugins();
-    for name in ["drumkit", "swirly_cajon", "swirly_cowbell", "swirly_bongos", "swirly_djembe", "swirly_darbouka"] {
-        let (lo, hi) = catalogue_range(p.as_mut(), name);
-        let f = test(p.as_mut(), &s.sfizz, name);
-        println!("{name}: catalogue {lo}-{hi}, test {}-{}, pitch {:?}, noise {}, fade {} ms, loaded in {} ms", f.low, f.high, f.pitch, f.noise, f.decay_ms, f.load_ms);
-        assert!(f.sounds && !f.not_loaded, "{name}: {f:?}");
-        assert_eq!((f.low, f.high), (lo, hi), "{name}: {f:?}");
-    }
-}
-
-/// The lowest and highest key that play are the catalogue's, for instruments with a long fade
-/// (pianos), a short one (xylophone) and a narrow range (bass).
-#[test]
-#[ignore = "requires installed Surge XT, sfizz and music-plughost (cargo build -p music-plughost)"]
-fn sampled_ranges_match_the_catalogue() {
-    let s = setup();
-    let mut p = music_model::seams::make_plugins();
-    for name in ["upright_piano", "grand_piano", "upright_bass", "xylophone", "glockenspiel"] {
-        let (lo, hi) = catalogue_range(p.as_mut(), name);
-        let f = test(p.as_mut(), &s.sfizz, name);
-        println!("{name}: catalogue {lo}-{hi}, test {}-{}, pitch {:?} {:+} semitones {:+} cents", f.low, f.high, f.pitch, f.off_semis, f.off_cents);
-        assert!(f.sounds, "{name}: {f:?}");
-        assert!(f.low.abs_diff(lo) <= 2 && f.high.abs_diff(hi) <= 2, "{name}: catalogue {lo}-{hi}, {f:?}");
-    }
 }
 
 /// Surge XT factory patches whose pitch is known from their settings. A patch whose sound

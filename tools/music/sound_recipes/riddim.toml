@@ -1,0 +1,431 @@
+# Sounds of riddim for the `synth` command: synth recipes for the synth parts, and the drum
+# pieces and instruments of the other parts. Every sound is made with the app's own synth and
+# instruments.
+#
+# A synth part's recipes are tables under the part's name. Per recipe:
+#   words      plan words that push toward this recipe (each word found multiplies the weight by 4)
+#   weight     base odds
+#   test_note  the note the level is set on; test_chord: intervals above it played together
+#   set        synth controls with fixed values
+#   draw       synth controls with a range: [lo, hi] numbers are drawn evenly (whole numbers if both
+#              ends are whole), a list of names picks one
+#   mod        mod matrix slots in order: source, target and amount (a number or a [lo, hi] range)
+# Control names and units are the synth's own (`fx <track> show instrument` on a synth track):
+# cutoff Hz, times ms, levels 0 to 1, drive dB, detune and fine in cents. A time can also be a
+# note value at the song's tempo ("4/1" is 4 bars, "1/8T" an eighth triplet); 20 s at most.
+# Two keys set an oscillator's tuning instead of its octave, semitones and fine:
+#   "<osc> ratio"   frequency ratio to the note (FM modulators)
+#   "<osc> offset"  cents added to that
+# Mod amounts: 1 moves pitch 24 semitones, cutoff 60 semitones, drive 36 dB, and other targets
+# their whole range.
+#
+# Every recipe starts from the synth's defaults with random oscillator phase off, so a seed
+# always makes the same sound. The level is set so the test note peaks at -12 dB.
+#
+# Growls move their harmonics (FM amount, a resonant peak, a formant pair, the fold drive), never
+# only a low-pass cutoff, so brightness does not just follow level.
+#
+# What the synth has no match for (the recipe uses the nearest it has):
+#   fm_gun_metal           comb filter: a resonant 12 dB low-pass with the same sweep; no carrier
+#                          feedback; the two FM modulators are a chain (C to B to A)
+#   flange_allpass_barker  allpass filter: a notch with the same sweep; the band-pass is gentler,
+#                          so the sound is brighter (centroid about 3 kHz, not 1 kHz)
+#   square_formant_flow,   the shaper runs before the parallel filters, not after them
+#   choir_formant_lead
+#   fold_talker            one fold shape for the double and West Coast folds
+
+# ================================================================== growl (mid bass)
+[growl.fm_gun_metal]
+words = ["metallic", "metal", "fm", "gun", "bark", "hard", "ringing", "harsh", "robotic"]
+weight = 0.3
+test_note = 41
+# FM bark through a moving resonant peak
+[growl.fm_gun_metal.set]
+"Mono" = "on"
+"A shape" = "sine"
+"A FM from" = "B"
+"B on" = "on"
+"B shape" = "sine"
+"B level" = 0.0
+"B FM from" = "C"
+"C on" = "on"
+"C shape" = "sine"
+"C level" = 0.0
+"Filter 1 type" = "low 12"
+"Filter routing" = "serial"
+"Shaper" = "hard"
+"Filter 2 type" = "low 24"
+"Amp attack" = 1
+"Amp sustain" = 0.85
+"Amp release" = 40
+"Envelope 2 attack" = 0.5
+"Envelope 2 sustain" = 0.0
+[growl.fm_gun_metal.draw]
+"B ratio" = [4, 9]
+"A FM amount" = [0.125, 0.73]
+"C ratio" = [1, 3]
+"B FM amount" = [0.001, 0.125]
+"Filter 1 cutoff" = [600.0, 1500.0]
+"Filter 1 resonance" = [0.6, 0.85]
+"Filter 2 cutoff" = [3500.0, 6000.0]
+"Shaper drive" = [6.0, 15.0]
+"Amp decay" = [150.0, 400.0]
+"Envelope 2 decay" = [20.0, 120.0]
+"LFO 1 shape" = ["square", "saw up", "triangle"]
+"LFO 1 sync" = ["1/8", "1/4", "1/8T"]
+"LFO 2 shape" = ["sample and hold", "triangle"]
+"LFO 2 sync" = ["1/16", "1/8"]
+[[growl.fm_gun_metal.mod]]
+source = "LFO 1"
+target = "A FM"
+amount = [0.3, 0.6]
+[[growl.fm_gun_metal.mod]]
+source = "LFO 2"
+target = "filter 1 cutoff"
+amount = [0.0333, 0.1167]
+[[growl.fm_gun_metal.mod]]
+source = "envelope 2"
+target = "B FM"
+amount = [0.3, 0.9]
+
+[growl.square_formant_flow]
+words = ["talking", "vowel", "formant", "square", "flow", "yoi", "wobble", "classic", "speaking"]
+weight = 0.3
+test_note = 41
+# square through a moving formant pair (vowel)
+[growl.square_formant_flow.set]
+"Mono" = "on"
+"A mode" = "wavetable"
+"A table" = "Analog"
+"B on" = "on"
+"B mode" = "wavetable"
+"B table" = "Analog"
+"B octave" = 1
+"Filter routing" = "parallel"
+"Filter 1 type" = "band 12"
+"Filter 2 type" = "band 12"
+"Shaper" = "asymmetric"
+"Amp attack" = 1
+"Amp sustain" = 0.9
+"Amp release" = 40
+[growl.square_formant_flow.draw]
+# position 0.4 is a saw, 0.6 a square
+"A position" = [0.52, 0.6]
+"B position" = [0.4, 0.52]
+"B level" = [0.355, 0.708]
+"B fine" = [3.0, 12.0]
+# first formant (under 750 the vowel sits too dark), second formant
+"Filter 1 cutoff" = [750.0, 1000.0]
+"Filter 2 cutoff" = [1400.0, 2600.0]
+"Filter 1 resonance" = [0.45, 0.75]
+"Filter 2 resonance" = [0.45, 0.75]
+"Shaper drive" = [4.0, 14.0]
+"Amp decay" = [150.0, 400.0]
+# vowel LFO: smooth shapes on the 1/8 triplet; drive steps on a square
+"LFO 1 shape" = ["triangle", "sine"]
+"LFO 1 sync" = ["1/8T"]
+"LFO 2 shape" = ["square"]
+"LFO 2 sync" = ["1/16", "1/16T"]
+[[growl.square_formant_flow.mod]]
+source = "LFO 1"
+target = "filter 1 cutoff"
+amount = [0.1167, 0.1833]
+[[growl.square_formant_flow.mod]]
+source = "LFO 1"
+target = "filter 2 cutoff"
+amount = [-0.1333, -0.0833]
+[[growl.square_formant_flow.mod]]
+source = "LFO 1"
+target = "A position"
+amount = [-0.12, -0.06]
+[[growl.square_formant_flow.mod]]
+source = "LFO 2"
+target = "shaper drive"
+amount = [0.0556, 0.1667]
+
+[growl.fold_talker]
+words = ["fold", "folded", "dirty", "distorted", "grit", "crunchy", "growl", "nasty", "swampy"]
+weight = 0.25
+test_note = 41
+# saw and sub-octave square through a wavefolder whose drive moves
+[growl.fold_talker.set]
+"Mono" = "on"
+"A mode" = "wavetable"
+"A table" = "Analog"
+"A position" = 0.4
+"B on" = "on"
+"B shape" = "square"
+"B octave" = -1
+"Filter routing" = "serial"
+"Filter 1 type" = "high 12"
+"Shaper" = "fold"
+"Filter 2 type" = "low 24"
+"Amp attack" = 1
+"Amp sustain" = 0.9
+"Amp release" = 40
+[growl.fold_talker.draw]
+"B level" = [0.158, 0.316]
+"Filter 1 cutoff" = [250.0, 400.0]
+"Filter 2 cutoff" = [6000.0, 9000.0]
+"Filter 2 resonance" = [0.1, 0.35]
+"Shaper drive" = [2.0, 5.0]
+"Amp decay" = [150.0, 400.0]
+# the drive moves on sixteenths: on eighths the fold changes too slowly
+"LFO 1 shape" = ["saw up", "triangle"]
+"LFO 1 sync" = ["1/16", "1/16T"]
+"LFO 2 shape" = ["sine", "triangle"]
+"LFO 2 sync" = ["1/2", "1 bar"]
+[[growl.fold_talker.mod]]
+source = "LFO 1"
+target = "shaper drive"
+amount = [0.333, 0.5]
+[[growl.fold_talker.mod]]
+source = "LFO 1"
+target = "A position"
+amount = [0.06, 0.16]
+[[growl.fold_talker.mod]]
+source = "LFO 2"
+target = "filter 2 cutoff"
+amount = [-0.1, -0.0333]
+
+[growl.flange_allpass_barker]
+words = ["noisy", "barking", "flanger", "phaser", "allpass", "screech", "tearing", "jet"]
+weight = 0.2
+test_note = 41
+# unison saw and noise through a swept notch and a band-pass
+[growl.flange_allpass_barker.set]
+"Mono" = "on"
+"A shape" = "saw"
+"A unison" = 2
+"Filter routing" = "serial"
+"Filter 1 type" = "notch"
+"Shaper" = "hard"
+"Filter 2 type" = "band 12"
+"Amp attack" = 1
+"Amp sustain" = 0.8
+"Amp release" = 60
+[growl.flange_allpass_barker.draw]
+"A detune" = [8.0, 18.0]
+"Noise level" = [0.126, 0.316]
+"Filter 1 cutoff" = [300.0, 1000.0]
+"Filter 1 resonance" = [0.4, 0.8]
+# band-pass centre. The Surge version measured a centroid of 850-1220 Hz; this one measures
+# about 2.9-3.6 kHz, because the band 12 filter's sides fall only 6 dB an octave
+"Filter 2 cutoff" = [800.0, 950.0]
+"Filter 2 resonance" = [0.3, 0.55]
+"Shaper drive" = [6.0, 15.0]
+"Amp decay" = [150.0, 500.0]
+# notch sweep on eighths: quarters move too little, sixteenths too much
+"LFO 1 shape" = ["saw up", "triangle"]
+"LFO 1 sync" = ["1/8", "1/8T"]
+"LFO 2 shape" = ["triangle", "sine"]
+"LFO 2 sync" = ["1/2", "1 bar"]
+[[growl.flange_allpass_barker.mod]]
+source = "LFO 1"
+target = "filter 1 cutoff"
+amount = [0.3, 0.4]
+[[growl.flange_allpass_barker.mod]]
+source = "LFO 2"
+target = "filter 2 cutoff"
+amount = [0.05, 0.1]
+
+# ================================================================== sub
+[sub.clean_sine_sub]
+words = ["clean", "sine", "pure", "deep", "sub", "smooth"]
+weight = 0.6
+test_note = 36
+# clean sine, mono, light soft clip
+[sub.clean_sine_sub.set]
+"Mono" = "on"
+"A shape" = "sine"
+"Filter 1 type" = "low 24"
+"Shaper" = "soft"
+"Amp sustain" = 1.0
+[sub.clean_sine_sub.draw]
+"Filter 1 cutoff" = [150.0, 300.0]
+"Shaper drive" = [0.0, 4.0]
+"Amp attack" = [2.0, 8.0]
+"Amp decay" = [300.0, 800.0]
+"Amp release" = [60.0, 150.0]
+"Glide" = [0.5, 30.0]
+
+[sub.trench_gated_sub]
+words = ["trench", "gated", "gate", "dub", "drop", "heavy", "pumping", "warm"]
+weight = 0.4
+test_note = 36
+# sine plus a low-passed square an octave up, a pitch drop on each note, the sine's level gated
+# by an LFO (the square holds through, so the dips are quieter and brighter)
+[sub.trench_gated_sub.set]
+"Mono" = "on"
+"A shape" = "sine"
+"A level" = 1.0
+"B on" = "on"
+"B shape" = "square"
+"B octave" = 1
+"Filter 1 type" = "low 24"
+"Shaper" = "soft"
+"Amp sustain" = 1.0
+"Envelope 2 attack" = 0.5
+"Envelope 2 sustain" = 0.0
+[sub.trench_gated_sub.draw]
+# octave square: louder than 0.158 lifts the centroid past 65 Hz
+"B level" = [0.063, 0.158]
+"Filter 1 cutoff" = [100.0, 180.0]
+"Shaper drive" = [2.0, 6.0]
+"Amp attack" = [2.0, 8.0]
+"Amp decay" = [300.0, 800.0]
+"Amp release" = [60.0, 200.0]
+"Envelope 2 decay" = [40.0, 120.0]
+"LFO 1 shape" = ["square", "triangle"]
+"LFO 1 sync" = ["1/4", "1/8T"]
+# the gate: A level is 1, so the LFO's upper half holds it and its lower half dips it
+[[sub.trench_gated_sub.mod]]
+source = "LFO 1"
+target = "A level"
+amount = [0.58, 0.83]
+[[sub.trench_gated_sub.mod]]
+source = "envelope 2"
+target = "pitch"
+amount = [0.125, 0.5]
+
+# ================================================================== lead (not a high bright pluck)
+[lead.choir_formant_lead]
+words = ["choir", "vowel", "eerie", "haunting", "voice", "ghost", "dark", "ah", "oh"]
+weight = 0.55
+test_note = 60
+# detuned saws through a slowly moving formant pair, mid register
+[lead.choir_formant_lead.set]
+"A shape" = "saw"
+"Filter routing" = "parallel"
+"Filter 1 type" = "band 12"
+"Filter 2 type" = "band 12"
+"Amp sustain" = 0.9
+"Shaper" = "soft"
+[lead.choir_formant_lead.draw]
+"A unison" = [2, 3]
+"A detune" = [8.0, 20.0]
+"Filter 1 cutoff" = [500.0, 800.0]
+"Filter 2 cutoff" = [1000.0, 1600.0]
+"Filter 1 resonance" = [0.3, 0.6]
+"Filter 2 resonance" = [0.3, 0.6]
+"Shaper drive" = [0.0, 4.0]
+"Amp attack" = [60.0, 250.0]
+"Amp decay" = [400.0, 1000.0]
+"Amp release" = [300.0, 800.0]
+"LFO 1 shape" = ["triangle", "sine"]
+"LFO 1 sync" = ["1 bar", "2 bars"]
+[[lead.choir_formant_lead.mod]]
+source = "LFO 1"
+target = "filter 1 cutoff"
+amount = [0.0333, 0.0833]
+[[lead.choir_formant_lead.mod]]
+source = "LFO 1"
+target = "filter 2 cutoff"
+amount = [-0.0667, -0.0333]
+
+[lead.dark_fm_bell]
+words = ["bell", "metallic", "fm", "ring", "dark", "cold", "glass"]
+weight = 0.45
+test_note = 60
+# dark FM bell, inharmonic offset, low-passed, mid register
+[lead.dark_fm_bell.set]
+"A shape" = "sine"
+"A FM from" = "B"
+"B on" = "on"
+"B shape" = "sine"
+"B level" = 0.0
+"B FM from" = "C"
+"C on" = "on"
+"C shape" = "sine"
+"C level" = 0.0
+"Filter 1 type" = "low 24"
+"Amp attack" = 0.5
+"Amp sustain" = 0.0
+"Envelope 2 attack" = 0.5
+"Envelope 2 sustain" = 0.0
+[lead.dark_fm_bell.draw]
+"B ratio" = [3, 7]
+"A FM amount" = [0.03, 0.34]
+"C ratio" = [1, 2]
+"B FM amount" = [0.0, 0.06]
+# inharmonic offset of the modulator
+"B offset" = [1.0, 5.0]
+"Filter 1 cutoff" = [2000.0, 4000.0]
+"Amp decay" = [400.0, 1500.0]
+"Amp release" = [300.0, 800.0]
+"Envelope 2 decay" = [150.0, 600.0]
+[[lead.dark_fm_bell.mod]]
+source = "envelope 2"
+target = "A FM"
+amount = [0.3, 0.9]
+
+# ================================================================== pad
+[pad.detuned_saw_pad]
+words = ["pad", "dark", "warm", "ambient", "intro", "wide", "soft"]
+weight = 1.0
+test_note = 57
+# level is set on a minor triad, the chord pads play
+test_chord = [0, 3, 7]
+# detuned saws, low-passed, slow attack, slow filter drift
+[pad.detuned_saw_pad.set]
+"A shape" = "saw"
+"Filter 1 type" = "low 24"
+"Amp sustain" = 1.0
+[pad.detuned_saw_pad.draw]
+"A unison" = [2, 3]
+"A detune" = [8.0, 20.0]
+"Filter 1 cutoff" = [800.0, 2500.0]
+"Filter 1 resonance" = [0.1, 0.3]
+"Amp attack" = [400.0, 2000.0]
+"Amp decay" = [1000.0, 2000.0]
+"Amp release" = [1500.0, 3000.0]
+"LFO 1 shape" = ["triangle", "sine"]
+"LFO 1 sync" = ["2 bars", "4 bars"]
+[[pad.detuned_saw_pad.mod]]
+source = "LFO 1"
+target = "filter 1 cutoff"
+amount = [0.05, 0.1333]
+
+# ================================================================== fx
+[fx.noise_riser]
+words = ["riser", "build", "sweep", "noise", "tension", "rise"]
+weight = 1.0
+test_note = 60
+# white noise through a resonant high-pass opening over 4 to 8 bars (hold the note that long)
+[fx.noise_riser.set]
+"A on" = "off"
+"Noise level" = 1.0
+"Filter 1 type" = "high 24"
+"Amp attack" = 5
+"Amp sustain" = 1.0
+"Envelope 2 sustain" = 1.0
+[fx.noise_riser.draw]
+"Filter 1 cutoff" = [180.0, 260.0]
+"Filter 1 resonance" = [0.15, 0.4]
+# semitones envelope 2 opens the high-pass by (200 Hz to about 8 kHz)
+"Filter 1 envelope" = [55.0, 62.0]
+# rise time in bars
+"Envelope 2 attack" = ["4/1", "8/1"]
+"Amp release" = [800.0, 2000.0]
+
+# ================================================================== drums
+# Each piece: choices of a synth preset or an instrument, and the note it plays. A tight, short
+# kick and a hard snare.
+[drums.kick]
+choices = [{ synth = "Synth kick", note = 60 }, { instrument = "seventies_drum_kit", note = 36 }]
+[drums.snare]
+choices = [{ synth = "Synth snare", note = 60 }, { instrument = "drum_kit", note = 38 }]
+[drums.hat_closed]
+choices = [{ instrument = "drum_kit", note = 42 }, { instrument = "seventies_drum_kit", note = 42 }]
+[drums.hat_open]
+choices = [{ instrument = "drum_kit", note = 46 }, { instrument = "seventies_drum_kit", note = 46 }]
+[drums.perc]
+choices = [{ instrument = "drum_kit", note = 37 }, { instrument = "seventies_drum_kit", note = 37 }, { instrument = "drum_kit", note = 56 }]
+
+# ================================================================== other parts
+# Instruments of the parts that are not synth sounds or drums: one is picked.
+[instruments]
+piano = ["upright_piano", "grand_piano"]
+strings = ["cellos", "violas"]
+choir = ["choir_ooh"]
+bells = ["glockenspiel", "vibraphone"]

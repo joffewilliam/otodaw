@@ -26,7 +26,7 @@ fn a_folder_in_the_list_is_scanned_and_one_outside_it_is_not() {
     let st = music_model::settings::load(Some(&file)).unwrap();
     assert_eq!(st.plugin_folders, vec![listed.clone()]);
     let folders = settings_folders(&st.plugin_folders, &st.tools);
-    let opts = ScanOptions { exe: songrender::edits::surge::host_exe(), timeout: Duration::from_secs(30), parallel: 2, retry_failed: false };
+    let opts = ScanOptions { exe: songrender::plugins::host_exe(), timeout: Duration::from_secs(30), parallel: 2, retry_failed: false };
     let report = scan(&dir.join("scan.json"), &folders, &[], &opts).unwrap();
     let reg = PluginRegistry::from_scan(&report.entries);
 

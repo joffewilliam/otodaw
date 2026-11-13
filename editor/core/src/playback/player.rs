@@ -210,22 +210,21 @@ pub struct Status {
 }
 
 impl Player {
-    /// Start the engine and the sample builder. `repo` is the code folder, `tools` and
-    /// `plugins` the song model's tools folder and plug-in folders; `cache` a folder for the
-    /// master levels. The engine runs `threads` workers besides the audio thread.
-    pub fn start(repo: &Path, tools: &Path, plugins: &[PathBuf], cache: &Path, threads: usize) -> Result<(Player, Port), String> {
-        Player::start_with(repo, tools, plugins, cache, threads, None)
+    /// Start the engine and the sample builder. `repo` is the code folder, `tools` the
+    /// song model's tools folder; `cache` a folder for the master levels. The engine runs `threads` workers besides the audio thread.
+    pub fn start(repo: &Path, tools: &Path, cache: &Path, threads: usize) -> Result<(Player, Port), String> {
+        Player::start_with(repo, tools, cache, threads, None)
     }
 
     /// `start` with a hook the sample builder calls before each build (tests).
-    pub fn start_with(repo: &Path, tools: &Path, plugins: &[PathBuf], cache: &Path, threads: usize, hook: Option<Arc<dyn super::samples::BuildHook>>) -> Result<(Player, Port), String> {
+    pub fn start_with(repo: &Path, tools: &Path, cache: &Path, threads: usize, hook: Option<Arc<dyn super::samples::BuildHook>>) -> Result<(Player, Port), String> {
         let (engine, side) = engine::Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads });
         let eng = engine.shared.clone();
         let ui = Arc::new(UiShared::default());
         ui.pending_at.store(u64::MAX, Ordering::Relaxed);
         let (ntx, nrx) = crossbeam_channel::unbounded();
         let render_threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(2).clamp(1, 4);
-        let builder = Builder::start_with(repo.to_path_buf(), tools.to_path_buf(), plugins.to_vec(), render_threads, ntx, hook)?;
+        let builder = Builder::start_with(repo.to_path_buf(), tools.to_path_buf(), render_threads, ntx, hook)?;
         let inner = Inner {
             engine,
             seq: 0,

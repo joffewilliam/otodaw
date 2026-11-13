@@ -35,7 +35,7 @@ fn setup(tag: &str, samples: &str) -> (PathBuf, Song, Editor) {
     std::fs::write(d.join("t.song.toml"), &text).unwrap();
     let song = Song::load(&d.join("t.song.toml")).unwrap();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-    let cfg = EditConfig::with_tools(&repo, &d.join("tools"), &[]).cache_root(&d.join("cache"));
+    let cfg = EditConfig::with_tools(&repo, &d.join("tools")).cache_root(&d.join("cache"));
     (d, song, Editor::new(cfg))
 }
 

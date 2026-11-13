@@ -61,7 +61,7 @@ impl Plugins for Printed {
 #[test]
 #[ignore = "tests every installed instrument sound with the real plugins: 9 minutes for the 653 sounds of Surge XT and sfizz"]
 fn test_every_sound() {
-    let host = songrender::edits::surge::host_exe();
+    let host = songrender::plugins::host_exe();
     assert!(host.is_file(), "build the host first: cargo build -p music-plughost ({})", host.display());
     music_model::seams::set_plugins(songrender::plugins::catalog);
     let mut plugins = Printed(music_model::seams::make_plugins());

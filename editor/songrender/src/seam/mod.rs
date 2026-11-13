@@ -207,7 +207,7 @@ pub fn backends(env: &music_model::commands::Env, engine: music_model::cli::Engi
     Ok(match engine {
         Engine::Python => music_model::pybridge::backends_on(py),
         Engine::Rust => {
-            let cfg = crate::edits::EditConfig::with_tools(&env.repo, &env.settings.tools, &env.settings.plugin_folders);
+            let cfg = crate::edits::EditConfig::with_tools(&env.repo, &env.settings.tools);
             let ed = editor::SharedEditor::new(crate::edits::Editor::new(cfg));
             let render = RustRenderer::new(&env.repo, Box::new(ed.clone()));
             music_model::seams::Backends { samples: Box::new(ed), render: Box::new(render), library: Box::new(py) }

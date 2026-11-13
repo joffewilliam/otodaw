@@ -13,8 +13,9 @@
 //!
 //!     cargo run --release -p music-songrender --example song_parity -- <song.toml> <py dump folder> <rust cache root> [--out <folder> [--stems <a,b>]]
 //!
-//! The cache root gets the Rust editor's built samples and Surge renders (`daw_edits`, `stems`,
-//! `framework_patches`); give an empty folder for a cold build.
+//! The cache root gets the Rust editor's built samples (`daw_edits`); give an empty folder for a
+//! cold build. `resample synth` samples differ from Python's: Python renders them with Surge XT,
+//! Rust with the built-in synth.
 
 use music_model::song::Song;
 use songrender::compare::{bands_db, figures, null_db, Figures, BANDS};

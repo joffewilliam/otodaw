@@ -287,7 +287,7 @@ mod window {
 fn a_real_plugin_editor_opens_in_a_window_and_closes() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     setup();
-    let opts = plughost::scan::ScanOptions { exe: songrender::edits::surge::host_exe(), ..Default::default() };
+    let opts = plughost::scan::ScanOptions { exe: songrender::plugins::host_exe(), ..Default::default() };
     let report = plughost::scan::scan(&scratch("surge-scan").join("scan.json"), &[], &[(surge_vst3(), Format::Vst3)], &opts).expect("the scan runs");
     let reg = plugdev::PluginRegistry::from_scan(&report.entries);
     let entry = reg.entries.iter().find(|e| e.name == "Surge XT" && e.format == Format::Vst3).cloned().unwrap_or_else(|| panic!("no Surge XT VST3 at {}: {:?}", surge_vst3(), reg.entries));
@@ -333,7 +333,7 @@ fn a_real_editor_closed_with_no_edit_changes_nothing() {
     let vst3 = surge_vst3();
     let clap = vst3.replace(".vst3", ".clap");
     for (bundle, format, word) in [(vst3, Format::Vst3, "vst3"), (clap, Format::Clap, "clap")] {
-        let opts = plughost::scan::ScanOptions { exe: songrender::edits::surge::host_exe(), ..Default::default() };
+        let opts = plughost::scan::ScanOptions { exe: songrender::plugins::host_exe(), ..Default::default() };
         let report = plughost::scan::scan(&scratch(&format!("surge-scan-{word}")).join("scan.json"), &[], &[(bundle.clone(), format)], &opts).expect("the scan runs");
         let reg = plugdev::PluginRegistry::from_scan(&report.entries);
         let entry = reg.entries.iter().find(|e| e.name == "Surge XT" && e.format == format).cloned().unwrap_or_else(|| panic!("no Surge XT at {bundle}: {:?}", reg.entries));
