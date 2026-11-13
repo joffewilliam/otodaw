@@ -195,7 +195,7 @@ fn flac_and_wav_zones_decode_to_the_same_audio() {
     assert!(f[0] == f[1] && w[0].iter().zip(&x).all(|(a, b)| (a - b).abs() < 1e-6));
     assert!(songrender::instfile::decode(&dir.join("none.wav")).is_err());
     std::fs::write(dir.join("text.wav"), "not audio").unwrap();
-    assert!(songrender::instfile::decode(&dir.join("text.wav")).unwrap_err().contains("not a FLAC or WAV file"));
+    assert!(songrender::instfile::decode(&dir.join("text.wav")).unwrap_err().contains("not a FLAC, WAV or Ogg Vorbis file"));
 }
 
 #[test]

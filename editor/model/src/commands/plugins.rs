@@ -168,6 +168,9 @@ fn kind_word(d: &PluginDesc) -> &str {
 /// `name version (format)`; a built-in instrument: `Synth (built-in)`, with its preset.
 pub(super) fn desc_text(p: &PluginInst) -> String {
     if p.is_builtin() {
+        if let Some(path) = crate::sfz::path_of(&p.id) {
+            return if std::path::Path::new(path).is_file() { format!("{} (SFZ file)", p.name) } else { format!("{} (SFZ file not found: {path})", p.name) };
+        }
         // an instrument loaded by name that this computer doesn't have
         if crate::builtin::kind_of(&p.id) == Some(crate::builtin::INSTRUMENT) && crate::named::list().of_plugin(&p.id).is_none() {
             return format!("{} (built-in, not installed: it plays silence)", p.name);
@@ -200,7 +203,9 @@ pub(super) fn inst_line(p: &PluginInst) -> String {
             }
             // an instrument that loads by name: an instrument file or a generated instrument
             _ => {
-                if let Some(n) = crate::named::list().of_plugin(&p.id) {
+                if let Some(path) = crate::sfz::path_of(&p.id) {
+                    bits.push(format!("file {path}"));
+                } else if let Some(n) = crate::named::list().of_plugin(&p.id) {
                     bits.push(format!("{} {}", if n.kit { "keys" } else { "plays" }, n.keys));
                 }
             }
@@ -512,6 +517,13 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         }
         return set_builtin(s, track, id, name, extra);
     }
+    // an SFZ file by its full path
+    if let Some(path) = v.strip_prefix("sfz:") {
+        if format.is_some() {
+            return bad("format= goes with instrument=plugin:\"<name>\"");
+        }
+        return set_sfz(s, track, py::strip(path), extra);
+    }
     // an instrument by its name: "Grand piano", or a start only one name has
     if !v.starts_with("plugin:") && !["", "none", "samples"].contains(&v) {
         if format.is_some() {
@@ -533,7 +545,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
                 if let Some(d) = plugs.iter().find(|d| d.kind == "instrument" && lower(&d.name).starts_with(&lower(v))) {
                     return bad(format!("instrument={v}: a plugin is loaded with instrument=plugin:\"{}\"", d.name));
                 }
-                bad(format!("instrument={v}: {e} (other kinds: instrument=synth, drums, sampler, plugin:\"<name or id>\", none)"))
+                bad(format!("instrument={v}: {e} (other kinds: instrument=synth, drums, sampler, plugin:\"<name or id>\", sfz:\"<path>\", none)"))
             }
         };
     }
@@ -563,7 +575,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         return Ok(vec![format!("{track}: note clips play their samples")]);
     }
     let Some(what) = v.strip_prefix("plugin:") else {
-        return bad(format!("instrument={v}: use instrument=\"<instrument name>\", instrument=plugin:\"<name or id>\", instrument=synth, drums or sampler, or instrument=none"));
+        return bad(format!("instrument={v}: use instrument=\"<instrument name>\", instrument=plugin:\"<name or id>\", instrument=sfz:\"<path>\", instrument=synth, drums or sampler, or instrument=none"));
     };
     let d = match resolve(s, what, format) {
         Ok(d) => d,
@@ -1079,11 +1091,30 @@ fn pairs(vals: &[String]) -> CR<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// `track set <t> instrument=sfz:"<full path>" [<param>=]`: the track plays the SFZ file
+/// (docs/sfz.md). The song keeps the path and reads the file again when it opens.
+fn set_sfz(s: &mut Session, track: &str, path: &str, extra: &[String]) -> CR<Vec<String>> {
+    let path = path.trim().replace('\\', "/");
+    let p = std::path::Path::new(&path);
+    if !p.is_absolute() || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sfz")) {
+        return bad(format!("instrument=sfz:\"{path}\": give the .sfz file's full path, like sfz:\"D:/Samples/Piano/piano.sfz\""));
+    }
+    let sfz = crate::sfz::load(p).map_err(CmdError::Bad)?;
+    if sfz.regions.is_empty() {
+        return bad(format!("{} has no regions this player can play", sfz.name));
+    }
+    let mut out = set_builtin(s, track, &crate::sfz::plugin_id(p), &sfz.name, extra)?;
+    out.extend(sfz.notes().into_iter().map(|n| format!("  {n}")));
+    Ok(out)
+}
+
 /// The key of a new built-in instrument: `<kind>_<track>` (`synth_keys`), with `_2`, `_3`, ...
 /// when that is taken. The same commands give the same file.
 fn builtin_key(song: &Song, id: &str, track: &str) -> String {
-    // `synth_keys`; an instrument loaded by name: its own id, `grand_piano_keys`
-    let base = format!("{}_{track}", id.rsplit(':').next().filter(|w| !w.is_empty()).unwrap_or("inst"));
+    // `synth_keys`; an instrument loaded by name: its own id, `grand_piano_keys`; an SFZ file:
+    // `sfz_keys`
+    let kind = if crate::sfz::path_of(id).is_some() { "sfz" } else { id.rsplit(':').next().filter(|w| !w.is_empty()).unwrap_or("inst") };
+    let base = format!("{kind}_{track}");
     let mut k = base.clone();
     let mut n = 2;
     while song.plugins.contains_key(&k) {

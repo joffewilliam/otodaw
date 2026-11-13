@@ -29,6 +29,35 @@ pub const PRELOAD_BYTES: u64 = 1 << 30;
 
 /// One audio file: planar channels (one or two) and its rate. FLAC or WAV, by its content.
 pub fn decode(path: &Path) -> Result<(Vec<Vec<f32>>, f64), String> {
+    decode_with_loop(path).map(|(c, r, _)| (c, r))
+}
+
+/// The first loop of a WAV file's sampler chunk (`smpl`): start, and the first frame after it.
+pub fn wav_loop(bytes: &[u8]) -> Option<(u64, u64)> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let mut i = 12;
+    while i + 8 <= bytes.len() {
+        let size = u32_at(i + 4)? as usize;
+        if &bytes[i..i + 4] == b"smpl" {
+            let c = i + 8;
+            // 36 bytes of header, then 24 bytes a loop: id, type, start, end (its last frame), ...
+            if u32_at(c + 28)? == 0 {
+                return None;
+            }
+            let (start, end) = (u32_at(c + 36 + 8)? as u64, u32_at(c + 36 + 12)? as u64);
+            return (end >= start).then_some((start, end + 1));
+        }
+        // chunks are padded to an even size
+        i = i.checked_add(8 + size + (size & 1))?;
+    }
+    None
+}
+
+/// `decode`, with the loop the file holds (a WAV file's sampler chunk). Also reads Ogg Vorbis.
+pub fn decode_with_loop(path: &Path) -> Result<(Vec<Vec<f32>>, f64, Option<(u64, u64)>), String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let mut head = [0u8; 4];
     {
@@ -36,14 +65,33 @@ pub fn decode(path: &Path) -> Result<(Vec<Vec<f32>>, f64), String> {
         let mut f = std::fs::File::open(path).map_err(|e| err(&e))?;
         f.read_exact(&mut head).map_err(|e| err(&e))?;
     }
-    let (inter, ch, rate): (Vec<f32>, usize, u32) = if &head == b"fLaC" {
+    let mut file_loop = None;
+    let (inter, ch, rate): (Vec<f32>, usize, u32) = if &head == b"OggS" {
+        let bytes = std::fs::read(path).map_err(|e| err(&e))?;
+        let mut dec = vorbis_rs::VorbisDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| err(&e))?;
+        let (ch, rate) = (dec.channels().get() as usize, dec.sampling_frequency().get());
+        let mut inter = vec![];
+        while let Some(block) = dec.decode_audio_block().map_err(|e| err(&e))? {
+            let s = block.samples();
+            let n = s.first().map(|c| c.len()).unwrap_or(0);
+            inter.reserve(n * ch);
+            for i in 0..n {
+                for c in s.iter().take(ch) {
+                    inter.push(c[i]);
+                }
+            }
+        }
+        (inter, ch, rate)
+    } else if &head == b"fLaC" {
         let mut r = claxon::FlacReader::open(path).map_err(|e| err(&e))?;
         let info = r.streaminfo();
         let scale = 1.0 / (1u64 << (info.bits_per_sample - 1)) as f64;
         let s: Vec<f32> = r.samples().map(|s| s.map(|v| (v as f64 * scale) as f32)).collect::<Result<_, _>>().map_err(|e| err(&e))?;
         (s, info.channels as usize, info.sample_rate)
     } else if &head == b"RIFF" || &head == b"RF64" {
-        let mut r = hound::WavReader::open(path).map_err(|e| err(&e))?;
+        let bytes = std::fs::read(path).map_err(|e| err(&e))?;
+        file_loop = wav_loop(&bytes);
+        let mut r = hound::WavReader::new(std::io::Cursor::new(bytes)).map_err(|e| err(&e))?;
         let spec = r.spec();
         let s: Vec<f32> = match spec.sample_format {
             hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),
@@ -55,36 +103,38 @@ pub fn decode(path: &Path) -> Result<(Vec<Vec<f32>>, f64), String> {
         .map_err(|e| err(&e))?;
         (s, spec.channels as usize, spec.sample_rate)
     } else {
-        return Err(err(&"not a FLAC or WAV file"));
+        return Err(err(&"not a FLAC, WAV or Ogg Vorbis file"));
     };
     if ch == 0 || rate == 0 || inter.len() < ch {
         return Err(err(&"no audio in it"));
     }
     let n = inter.len() / ch;
     let chans: Vec<Vec<f32>> = (0..ch.min(2)).map(|c| (0..n).map(|i| inter[i * ch + c]).collect()).collect();
-    Ok((chans, rate as f64))
+    Ok((chans, rate as f64, file_loop.filter(|l| l.1 <= n as u64)))
 }
 
 type FileStamp = (Option<std::time::SystemTime>, u64);
+type FileLoop = Option<(usize, usize)>;
 
 /// The decoded files in use, so zones and tracks that name one file share its audio. An entry
-/// lasts as long as something plays it.
-fn shared(path: &Path) -> Result<Arc<SampleBuf>, String> {
-    static FILES: Mutex<Option<HashMap<PathBuf, (FileStamp, Weak<SampleBuf>)>>> = Mutex::new(None);
+/// lasts as long as something plays it. Second: the loop the file holds.
+fn shared(path: &Path) -> Result<(Arc<SampleBuf>, FileLoop), String> {
+    static FILES: Mutex<Option<HashMap<PathBuf, (FileStamp, Weak<SampleBuf>, FileLoop)>>> = Mutex::new(None);
     let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let stamp = (m.modified().ok(), m.len());
     {
         let mut g = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let files = g.get_or_insert_with(HashMap::new);
         files.retain(|_, v| v.1.strong_count() > 0);
-        if let Some(b) = files.get(path).filter(|v| v.0 == stamp).and_then(|v| v.1.upgrade()) {
-            return Ok(b);
+        if let Some((b, l)) = files.get(path).filter(|v| v.0 == stamp).and_then(|v| v.1.upgrade().map(|b| (b, v.2))) {
+            return Ok((b, l));
         }
     }
-    let (chans, rate) = decode(path)?;
+    let (chans, rate, l) = decode_with_loop(path)?;
+    let l = l.map(|(a, b)| (a as usize, b as usize));
     let b = Arc::new(SampleBuf::new(chans, rate));
-    FILES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (stamp, Arc::downgrade(&b)));
-    Ok(b)
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (stamp, Arc::downgrade(&b), l));
+    Ok((b, l))
 }
 
 /// Bytes a zone's audio holds, with its lower-rate copies.
@@ -139,8 +189,12 @@ impl Zones {
             return Err(None);
         }
         match shared(&self.def.dir.join(&self.def.zones[i].file)) {
-            Ok(b) => {
+            Ok((b, l)) => {
                 let n = bytes_of(&b);
+                // the loop first: the audio code reads it once the audio is there
+                if let Some(l) = l {
+                    self.laters[i].set_file_loop(l);
+                }
                 self.laters[i].set(b);
                 Ok(n)
             }
@@ -260,24 +314,7 @@ fn load_in_background(z: Arc<Zones>) {
 /// more (`Zones::want`) and to see how far the loading is. Third: files that could not be read
 /// (`Load::Now` only; background loading reports through `take_problems`).
 pub fn device(def: &Arc<Def>, load: Load<'_>) -> (Sampler, Arc<Zones>, Vec<String>) {
-    let zones = Arc::new(Zones::new(def.clone()));
     let mut s = Sampler::instrument();
-    s.set_zones(
-        def.zones
-            .iter()
-            .zip(&zones.laters)
-            .map(|(z, later)| {
-                let (lo, hi) = z.vel_share();
-                let mut zone = Zone::later(later.clone(), z.root as f32).keys(z.keys.0, z.keys.1).vels(lo, hi).rr(z.rr);
-                zone.tune_cents = z.tune as f32;
-                zone.gain_db = z.gain_db as f32;
-                zone.loop_frames = z.loop_frames.map(|(a, b)| (a as usize, b as usize));
-                zone.one_shot = z.one_shot;
-                zone.choke = z.choke;
-                zone
-            })
-            .collect(),
-    );
     s.set_own(p::GAIN, def.gain_db);
     s.set_own(p::ATTACK, def.envelope.attack_ms);
     s.set_own(p::DECAY, def.envelope.decay_ms);
@@ -285,6 +322,26 @@ pub fn device(def: &Arc<Def>, load: Load<'_>) -> (Sampler, Arc<Zones>, Vec<Strin
     s.set_own(p::RELEASE, def.envelope.release_ms);
     s.set_own(p::XFADE, def.loop_crossfade_ms);
     s.set_own(p::VEL_AMP, music_model::builtin::file_values(def)[music_model::builtin::inst::VELOCITY as usize]);
+    let (zones, problems) = attach(def, load, &mut s, |i, later| {
+        let z = &def.zones[i];
+        let (lo, hi) = z.vel_share();
+        let mut zone = Zone::later(later, z.root as f32).keys(z.keys.0, z.keys.1).vels(lo, hi).rr(z.rr);
+        zone.tune_cents = z.tune as f32;
+        zone.gain_db = z.gain_db as f32;
+        zone.loop_frames = z.loop_frames.map(|(a, b)| (a as usize, b as usize));
+        zone.one_shot = z.one_shot;
+        zone.choke = z.choke;
+        zone
+    });
+    (s, zones, problems)
+}
+
+/// Give player `s` the zones of `def`, made by `zone` from each zone's index and the place its
+/// audio comes in, and start reading their audio as `load` says. The zones, and files that could
+/// not be read (`Load::Now` only).
+pub(crate) fn attach(def: &Arc<Def>, load: Load<'_>, s: &mut Sampler, zone: impl Fn(usize, Arc<Later>) -> Zone) -> (Arc<Zones>, Vec<String>) {
+    let zones = Arc::new(Zones::new(def.clone()));
+    s.set_zones(zones.laters.iter().enumerate().map(|(i, later)| zone(i, later.clone())).collect());
     let mut problems = vec![];
     match load {
         Load::Now(notes) => {
@@ -311,7 +368,7 @@ pub fn device(def: &Arc<Def>, load: Load<'_>) -> (Sampler, Arc<Zones>, Vec<Strin
             }
         }
     }
-    (s, zones, problems)
+    (zones, problems)
 }
 
 /// What to say about the notes `def` has no samples for (nothing when every note plays).

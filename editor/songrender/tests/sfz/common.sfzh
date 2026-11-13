@@ -1,0 +1,3 @@
+// The settings every region of keys.sfz shares
+<control> default_path=samples/
+<global> pitch_keycenter=58 ampeg_release=0.03 amp_veltrack=0

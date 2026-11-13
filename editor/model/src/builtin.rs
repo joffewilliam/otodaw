@@ -2,7 +2,9 @@
 //! `[plugins.<key>]` table with `format = "builtin"` and `id = "builtin:synth"`,
 //! `"builtin:drums"` or `"builtin:sampler"`, or `"builtin:inst:<id>"` for an instrument file
 //! (`instfile.rs`, docs/instrument_files.md; its kind word here is `instrument`), or
-//! `"builtin:gen:<id>"` for a generated instrument (`GENERATED`; its kind word is its own). Their
+//! `"builtin:gen:<id>"` for a generated instrument (`GENERATED`; its kind word is its own), or
+//! `"builtin:sfz:<path>"` for an SFZ file (`sfz.rs`, docs/sfz.md; its kind word is `instrument`
+//! too, so it has an instrument file's parameters). Their
 //! parameters, ranges and presets come from the instruments themselves (`editor/instruments`),
 //! so the song checks and the commands can't drift from what plays.
 
@@ -66,10 +68,16 @@ pub fn file_id(id: &str) -> Option<&str> {
     id.strip_prefix(crate::instfile::ID_PREFIX).filter(|x| !x.is_empty())
 }
 
-/// The kind word of a built-in id (`builtin:synth` -> `synth`; an instrument file ->
-/// `instrument`; a generated instrument -> its own, `marimba`), or None.
+/// The kind word of a built-in id (`builtin:synth` -> `synth`; an instrument file or an SFZ file
+/// -> `instrument`; a generated instrument -> its own, `marimba`), or None.
 pub fn kind_of(id: &str) -> Option<&'static str> {
-    KINDS.iter().find(|k| k.1 == id).map(|k| k.0).or_else(|| file_id(id).map(|_| INSTRUMENT)).or_else(|| generated(id).map(|g| g.word))
+    KINDS
+        .iter()
+        .find(|k| k.1 == id)
+        .map(|k| k.0)
+        .or_else(|| file_id(id).map(|_| INSTRUMENT))
+        .or_else(|| crate::sfz::path_of(id).map(|_| INSTRUMENT))
+        .or_else(|| generated(id).map(|g| g.word))
 }
 
 /// The kind for a command word (any case).
@@ -233,8 +241,20 @@ pub fn base_values(p: &PluginInst) -> Vec<f64> {
     base_values_of(&p.id, &p.preset)
 }
 
+/// An SFZ file's values before any are set: its regions have their own envelopes, so Attack and
+/// Release start at 0 and add to them.
+pub fn sfz_values() -> Vec<f64> {
+    let mut v = preset_values(INSTRUMENT, "");
+    v[inst::ATTACK as usize] = 0.0;
+    v[inst::RELEASE as usize] = 0.0;
+    v
+}
+
 /// `base_values` for a built-in id (`builtin:synth`, `builtin:inst:<id>`) and a preset name.
 pub fn base_values_of(id: &str, preset: &str) -> Vec<f64> {
+    if crate::sfz::path_of(id).is_some() {
+        return sfz_values();
+    }
     match file_id(id) {
         Some(f) => match crate::instfile::library().get(f) {
             Some(d) => file_values(d),
@@ -260,7 +280,7 @@ pub fn values(p: &PluginInst) -> Vec<(u32, f64)> {
 /// The song checks of a built-in table (the plugin checks that apply to every format ran first).
 pub fn check(p: &PluginInst) -> Result<(), String> {
     let Some(kind) = kind_of(&p.id) else {
-        return Err(format!("id '{}': a built-in instrument is {} or {}<instrument id>", p.id, KINDS.iter().map(|k| k.1).collect::<Vec<_>>().join(", "), crate::instfile::ID_PREFIX));
+        return Err(format!("id '{}': a built-in instrument is {}, {}<instrument id> or {}<path>", p.id, KINDS.iter().map(|k| k.1).collect::<Vec<_>>().join(", "), crate::instfile::ID_PREFIX, crate::sfz::ID_PREFIX));
     };
     if !p.vendor.is_empty() || !p.version.is_empty() || !p.state.is_empty() {
         return Err("a built-in instrument has no vendor, version or state; its values are in params".into());
