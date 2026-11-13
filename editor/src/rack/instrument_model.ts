@@ -72,7 +72,8 @@ export function familyLabel(family: string): string {
  */
 export function nameGroups(families: Family[], cur: Current): { label: string; items: Named[] }[] {
   const out = families.filter((f) => f.items.length).map((f) => ({ label: familyLabel(f.family), items: f.items }));
-  if (cur.kind === "instrument" && !families.some((f) => f.items.some((n) => n.id === cur.id))) {
+  // an SFZ file is not in the list: the SFZ button shows it
+  if (cur.kind === "instrument" && sfzPath(cur) == null && !families.some((f) => f.items.some((n) => n.id === cur.id))) {
     out.unshift({ label: "Not installed", items: [{ name: cur.name || cur.id, id: cur.id }] });
   }
   return out;
@@ -94,6 +95,22 @@ export function presetGroups(info: Info): { label: string; items: string[] }[] {
   const rest = info.presets.filter((p) => !out.some((g) => g.items.includes(p)));
   if (rest.length) out.push({ label: "Other", items: rest });
   return out;
+}
+
+/** The SFZ file the track plays (`builtin:sfz:<path>`), or null when it plays something else. */
+export function sfzPath(cur: Current): string | null {
+  return cur.kind === "instrument" && cur.id.startsWith("sfz:") ? cur.id.slice(4) : null;
+}
+
+/** The folder of an SFZ file's path: where the file picker starts. */
+export function sfzFolder(path: string): string {
+  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return i > 0 ? path.slice(0, i) : "";
+}
+
+/** Play the SFZ file at `path` (a full path; backslashes are kept as forward slashes). */
+export function sfzLine(track: string, path: string): string {
+  return `track set ${word(track)} instrument=sfz:"${path.replace(/\\/g, "/").replace(/"/g, '\\"')}"`;
 }
 
 /** Choose an instrument by its name. */

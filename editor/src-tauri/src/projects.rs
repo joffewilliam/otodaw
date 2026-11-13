@@ -235,6 +235,20 @@ pub async fn project_save_version(app: State<'_, App>) -> Result<Value, String> 
     .await
 }
 
+/// An SFZ file picker (the instrument panel's SFZ button), starting in `start` when it is a folder.
+#[tauri::command]
+pub async fn pick_sfz(handle: AppHandle, start: String) -> Result<Option<String>, String> {
+    let h = handle.clone();
+    blocking(move || {
+        let mut d = h.dialog().file().set_title("Open SFZ file").add_filter("SFZ", &["sfz"]);
+        if Path::new(&start).is_dir() {
+            d = d.set_directory(&start);
+        }
+        Ok(d.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().replace('\\', "/")))
+    })
+    .await
+}
+
 /// A folder picker (Save as's Change).
 #[tauri::command]
 pub async fn pick_folder(handle: AppHandle, start: String) -> Result<Option<String>, String> {

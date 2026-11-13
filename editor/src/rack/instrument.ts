@@ -1,5 +1,5 @@
 // The instrument panel of a rack row (docs/editor.md, "Channel rack"): choose what the track plays
-// (samples, the synth, the drum sampler, the sampler or an instrument by name), its preset, sample
+// (samples, the synth, the drum sampler, the sampler, an SFZ file or an instrument by name), its preset, sample
 // or pads, and its values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
 // instrument_model.ts.
 import { invoke } from "@tauri-apps/api/core";
@@ -14,7 +14,7 @@ import type { SliceSetting } from "./slices_model";
 import {
   ARP_MODES, ARP_RATES, KINDS, PADS, arpLine, arpOf, arpOffLine, instrumentLane, chooseLine, current, fromPos, groups, layerAddLine, layerChoices,
   layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, infoKind, isCurrent, nameGroups, nameLine, padLine, panelKey, presetGroups, presetLine, sampleLine, sampleNames,
-  show, toPos, valueLine, valueOf, type Family, type Info, type InstSong, type Kind, type Named,
+  sfzFolder, sfzLine, sfzPath, show, toPos, valueLine, valueOf, type Family, type Info, type InstSong, type Kind, type Named,
 } from "./instrument_model";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -246,6 +246,19 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     };
     pick("Samples", "samples", cur.kind === "samples" && !showLayer);
     for (const k of KINDS) pick(k.label, k.kind, cur.kind === k.kind && !showLayer);
+    // an SFZ file: the file picker, again to pick another file
+    const sfz = sfzPath(cur);
+    const sb = el("button", `in-kind${sfz != null && !showLayer ? " on" : ""}`, "SFZ");
+    sb.addEventListener("click", () => void (async () => {
+      const picked = await invoke<string | null>("pick_sfz", { start: sfz ? sfzFolder(sfz) : "" }).catch((e) => {
+        showError(String(e));
+        return null;
+      });
+      if (!picked || !open || open.box !== box) return;
+      open.layer = false;
+      await run([...(layered ? [layerOffLine(track)] : []), sfzLine(track, picked)]);
+    })());
+    kinds.append(sb);
     const lb = el("button", `in-kind${showLayer ? " on" : ""}`, "Layer");
     lb.addEventListener("click", () => {
       if (open) open.layer = true;
@@ -299,7 +312,11 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     const i = await info(infoKind(cur), cur.preset);
     const names = sampleNames(song);
     const head = el("div", "in-head");
-    if (cur.kind === "synth") {
+    if (sfz != null) {
+      const file = el("span", "in-name", cur.kind === "instrument" ? cur.name : "");
+      file.title = sfz;
+      head.append(file);
+    } else if (cur.kind === "synth") {
       head.append(el("span", "in-label", "Preset"), groupedSelect(presetGroups(i), cur.preset, "Default", (v) => void run([presetLine(track, v)])));
       // the synth's own window has every value; the sliders below stay as the short view
       const full = el("button", "in-kind in-open", "Open synth");

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   arpLine, arpOf, arpOffLine, layerAddLine, layerChoices, layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links,
-  chooseLine, current, familyLabel, fromPos, groups, infoKind, isCurrent, nameGroups, nameLine, num, padLine, panelKey, presetGroups, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
+  chooseLine, current, familyLabel, fromPos, groups, infoKind, isCurrent, nameGroups, nameLine, num, padLine, panelKey, presetGroups, presetLine, sampleLine, sampleNames, sfzFolder, sfzLine, sfzPath, show, snap, toPos, valueLine, valueOf,
   word, type Info, type InstSong, type Named, type Param,
 } from "../src/rack/instrument_model.ts";
 
@@ -55,6 +55,35 @@ test("a synth preset is an instrument with a name, and the preset list is in gro
   // no groups: one list without a heading; no presets: nothing
   assert.deepEqual(presetGroups({ params: [], values: [], presets: ["A", "B"] }), [{ label: "", items: ["A", "B"] }]);
   assert.deepEqual(presetGroups({ params: [], values: [], presets: [] }), []);
+});
+
+test("an SFZ file", () => {
+  const s: InstSong = {
+    tracks: [{ name: "strings", instrument: "sfz_strings" }, { name: "keys", instrument: "p1" }],
+    plugins: {
+      sfz_strings: { name: "Violin Section", id: "builtin:sfz:D:/Samples/VSCO/Violin Section.sfz", format: "builtin", params: [{ id: 2, name: "Release", value: 300 }] },
+      p1: { name: "Grand piano", id: "builtin:inst:grand_piano", format: "builtin" },
+    },
+  };
+  const c = current(s, "strings");
+  assert.ok(c.kind === "instrument" && c.name === "Violin Section" && c.set.get(2) === 300);
+  assert.equal(sfzPath(c), "D:/Samples/VSCO/Violin Section.sfz");
+  assert.equal(sfzPath(current(s, "keys")), null);
+  // its values are an instrument's: `builtin_instrument` is asked for `sfz:<path>`
+  assert.equal(infoKind(c), "sfz:D:/Samples/VSCO/Violin Section.sfz");
+  // it is not in the named list, and not shown there as not installed
+  const fams = [{ family: "piano", items: [{ name: "Grand piano", id: "inst:grand_piano" }] }];
+  assert.deepEqual(nameGroups(fams, c).map((g) => g.label), ["Piano"]);
+  assert.ok(!isCurrent(fams[0].items[0], c));
+  // the line the file picker sends; a Windows path keeps forward slashes
+  assert.equal(sfzLine("strings", "D:\\Samples\\VSCO\\Violin Section.sfz"), 'track set strings instrument=sfz:"D:/Samples/VSCO/Violin Section.sfz"');
+  assert.equal(sfzLine("my track", "C:/a.sfz"), 'track set "my track" instrument=sfz:"C:/a.sfz"');
+  assert.equal(sfzFolder("D:/Samples/VSCO/Violin Section.sfz"), "D:/Samples/VSCO");
+  assert.equal(sfzFolder("a.sfz"), "");
+  // another file is another panel
+  const other = structuredClone(s);
+  other.plugins!.sfz_strings.id = "builtin:sfz:D:/Samples/VSCO/Cello Section.sfz";
+  assert.notEqual(panelKey(s, "strings"), panelKey(other, "strings"));
 });
 
 test("an instrument with a name", () => {

@@ -32,6 +32,7 @@ pub mod render;
 pub mod resample;
 pub mod samples;
 pub mod seam;
+pub mod sfz;
 pub mod sound_test;
 pub mod taps;
 pub mod words;

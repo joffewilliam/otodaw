@@ -4,7 +4,8 @@ An instrument file is a recorded instrument the app plays itself: a piano, a str
 drum kit. It is a folder with one `instrument.toml` and the audio the definition names. No plugin,
 no download and no tool is involved, and the `tools` setting plays no part.
 
-This page is the whole format. A converter (for example from SFZ) needs nothing else.
+This page is the whole format. A converter (for example from SFZ) needs nothing else. To play an
+SFZ file as it is, without converting it, see [SFZ files](sfz.md).
 
 Code: the definition is read in `editor/model/src/instfile.rs`, the audio in
 `editor/songrender/src/instfile.rs`, and it is played by `Sampler::instrument` in

@@ -1,0 +1,19 @@
+// Test keys: written for otodaw's tests. The samples are sine waves the test writes.
+#define $HARD 64
+#include "common.sfzh"
+
+// C3-B3: a soft layer, and a hard layer of two samples that take turns
+<group> lovel=1 hivel=63
+<region> sample=soft.wav lokey=48 hikey=59
+
+<group> lovel=$HARD hivel=127 seq_length=2 loop_mode=loop_continuous loop_start=0 loop_end=47999
+<region> sample=hard_a.wav lokey=48 hikey=59 seq_position=1
+<region> sample=hard_b.flac lokey=48 hikey=59 seq_position=2
+
+// C4-F#4: Ogg Vorbis; G4-C5: a WAV file with its own loop
+<group>
+<region> sample=high.ogg lokey=60 hikey=66 pitch_keycenter=64 loop_mode=loop_continuous loop_start=0 loop_end=47999
+<region> sample=looped.wav lokey=67 hikey=72 pitch_keycenter=70
+
+// D3-B3: a sound when the key is let go
+<region> sample=rel.wav lokey=50 hikey=59 trigger=release

@@ -21,10 +21,12 @@ pub fn slot_key(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource) -> 
         .iter()
         .map(|n| if n.is_empty() { String::new() } else { samples.content_key(song, n).unwrap_or_else(|e| format!("error {e}")) })
         .collect();
-    // an instrument file: its definition, so a changed or newly installed one makes a new device
-    let file = match builtin::file_id(&p.id) {
-        Some(id) => music_model::instfile::library().get(id).map(|d| d.stamp.clone()).unwrap_or_else(|| "missing".into()),
-        None => String::new(),
+    // an instrument file: its definition, so a changed or newly installed one makes a new device;
+    // an SFZ file the same
+    let file = match (builtin::file_id(&p.id), music_model::sfz::path_of(&p.id)) {
+        (Some(id), _) => music_model::instfile::library().get(id).map(|d| d.stamp.clone()).unwrap_or_else(|| "missing".into()),
+        (None, Some(path)) => crate::sfz::stamp(path),
+        (None, None) => String::new(),
     };
     format!("builtin:{}:{}:{}:{}{}", p.key, p.id, p.preset, smp.join(","), file)
 }
@@ -72,6 +74,14 @@ pub fn device_for(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, s
                 }
             }
             Box::new(d)
+        }
+        builtin::INSTRUMENT if music_model::sfz::path_of(&p.id).is_some() => {
+            let path = music_model::sfz::path_of(&p.id).unwrap_or_default();
+            let load = if plays.offline { crate::instfile::Load::Now(plays.notes) } else { crate::instfile::Load::Background(plays.notes) };
+            let (s, z, problems) = crate::sfz::device(path, load)?;
+            notes = problems;
+            zones = Some(z);
+            Box::new(s)
         }
         builtin::INSTRUMENT => {
             let lib = music_model::instfile::library();
@@ -136,6 +146,12 @@ pub enum Kept {
 pub fn sound(id: &str, kept: Kept) -> Option<Result<Option<music_model::seams::SoundFacts>, String>> {
     if let Some(g) = builtin::generated(id) {
         return Some(generated_sound(g, kept));
+    }
+    if music_model::sfz::path_of(id).is_some() {
+        return Some(match kept {
+            Kept::Only => Ok(None),
+            _ => Err("an SFZ file's sound is not measured".into()),
+        });
     }
     builtin::file_id(id)?;
     let lib = music_model::instfile::library();
@@ -208,6 +224,9 @@ fn generated_sound(g: &builtin::Generated, kept: Kept) -> Result<Option<music_mo
 pub fn forget_sound(id: &str) -> Option<usize> {
     if let Some(g) = builtin::generated(id) {
         return Some(crate::instfile::forget_sound(generated_sound_id(g)) as usize);
+    }
+    if music_model::sfz::path_of(id).is_some() {
+        return Some(0);
     }
     Some(crate::instfile::forget_sound(builtin::file_id(id)?) as usize)
 }

@@ -14,6 +14,12 @@
 //! be a one-shot, belong to a choke group, and get its audio later (`Later`), so a large
 //! instrument plays while its samples are still being read. A note on a zone whose audio isn't
 //! there yet is silent and asks for it (`Later::want`); the audio code never reads a file.
+//!
+//! An SFZ file's player (`Sampler::sfz`, docs/sfz.md) is an instrument file's player whose zones
+//! carry SFZ settings (`SfzZone`): every zone that fits a note plays (layers), each with its own
+//! envelope, start point, pan and velocity response; zones may play on a note's end (release
+//! triggers), in turn (`seq`), by chance (`rand`), only under a keyswitch, and stop each other
+//! (`group`, `off_by`).
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
@@ -34,6 +40,8 @@ pub const MAX_VOICES: usize = 64;
 #[derive(Debug, Default)]
 pub struct Later {
     buf: OnceLock<Arc<SampleBuf>>,
+    /// The loop the audio file itself holds (a WAV file's sampler chunk), in frames.
+    file_loop: OnceLock<(usize, usize)>,
     wanted: AtomicBool,
 }
 
@@ -44,6 +52,15 @@ impl Later {
     /// Give the audio. Off the audio thread. A second call is ignored.
     pub fn set(&self, b: Arc<SampleBuf>) {
         let _ = self.buf.set(b);
+    }
+    /// Give the loop the file holds (start, first frame after it). Before `set`, off the audio
+    /// thread.
+    pub fn set_file_loop(&self, l: (usize, usize)) {
+        let _ = self.file_loop.set(l);
+    }
+    #[inline]
+    pub fn file_loop(&self) -> Option<(usize, usize)> {
+        self.file_loop.get().copied()
     }
     #[inline]
     pub fn get(&self) -> Option<&SampleBuf> {
@@ -94,11 +111,130 @@ pub struct Zone {
     pub choke: u8,
     /// The audio comes later; until then `sample` is a stand-in and the zone is silent.
     pub later: Option<Arc<Later>>,
+    /// An SFZ region's settings (only in an SFZ file's player).
+    pub sfz: Option<Box<SfzZone>>,
+}
+
+/// When an SFZ zone plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SfzTrigger {
+    Attack,
+    /// On the note's end, at the note's velocity.
+    Release,
+    /// On a note's start when no other note is held.
+    First,
+    /// On a note's start when another note is held.
+    Legato,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SfzLoop {
+    NoLoop,
+    OneShot,
+    /// Round the loop until the release has faded.
+    Continuous,
+    /// Round the loop while the note is held, then on to the end.
+    Sustain,
+}
+
+/// An SFZ zone's envelope: times in ms, sustain 0..1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZoneEnv {
+    pub delay_ms: f32,
+    pub attack_ms: f32,
+    pub hold_ms: f32,
+    pub decay_ms: f32,
+    pub sustain: f32,
+    pub release_ms: f32,
+}
+
+impl Default for ZoneEnv {
+    fn default() -> ZoneEnv {
+        ZoneEnv { delay_ms: 0.0, attack_ms: 0.0, hold_ms: 0.0, decay_ms: 0.0, sustain: 1.0, release_ms: 0.0 }
+    }
+}
+
+/// An SFZ region's settings on a zone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SfzZone {
+    pub trigger: SfzTrigger,
+    /// Round robin: (length, position from 1). The zone plays on every length-th note that fits
+    /// it, starting at that position.
+    pub seq: (u32, u32),
+    /// The zone plays when the note's random number (0..1) is in [lo, hi).
+    pub rand: (f32, f32),
+    /// Frames into the file where a note starts.
+    pub offset: usize,
+    /// The first frame after the part that plays.
+    pub end: Option<usize>,
+    pub env: ZoneEnv,
+    /// How much the level follows velocity, -1..1.
+    pub vel_track: f32,
+    /// -1 (left) to 1 (right).
+    pub pan: f32,
+    /// Semitones of pitch per key away from the root (1 = follows the keyboard).
+    pub keytrack: f32,
+    /// None: the zone's or the file's loop when there is one, else no loop.
+    pub loop_mode: Option<SfzLoop>,
+    /// dB a release zone loses per second the note was held.
+    pub rt_decay: f32,
+    pub group: i64,
+    /// A zone of this group starting stops this zone.
+    pub off_by: Option<i64>,
+    /// The keyswitch the zone needs.
+    pub sw_last: Option<u8>,
+    pub reverse: bool,
+}
+
+impl Default for SfzZone {
+    fn default() -> SfzZone {
+        SfzZone { trigger: SfzTrigger::Attack, seq: (1, 1), rand: (0.0, 1.0), offset: 0, end: None, env: ZoneEnv::default(), vel_track: 1.0, pan: 0.0, keytrack: 1.0, loop_mode: None, rt_decay: 0.0, group: 0, off_by: None, sw_last: None, reverse: false }
+    }
+}
+
+/// Most zones one note of an SFZ file starts.
+pub const MAX_LAYERS: usize = 32;
+
+/// What an SFZ file's player keeps between notes.
+#[derive(Clone, Debug)]
+struct SfzState {
+    /// Notes that fitted each zone so far (round robin).
+    seq: Vec<u32>,
+    rng: u64,
+    /// The keyswitch range, the switch in force and the one before any is pressed.
+    sw_range: Option<(u8, u8)>,
+    sw: Option<u8>,
+    sw_default: Option<u8>,
+    /// Per key: the held note's id, its velocity, the frame it started on and its channel.
+    held: [Option<(u32, f32, u64, u8)>; 128],
+}
+
+const RNG_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+impl SfzState {
+    fn new() -> SfzState {
+        SfzState { seq: vec![], rng: RNG_SEED, sw_range: None, sw: None, sw_default: None, held: [None; 128] }
+    }
+    fn reset(&mut self) {
+        self.seq.iter_mut().for_each(|c| *c = 0);
+        self.rng = RNG_SEED;
+        self.sw = self.sw_default;
+        self.held = [None; 128];
+    }
+    /// The next random number, 0..1 (xorshift: the same notes after a reset get the same numbers).
+    fn random(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng = x;
+        (x >> 40) as f32 / (1u64 << 24) as f32
+    }
 }
 
 impl Zone {
     pub fn new(sample: Arc<SampleBuf>, root: f32) -> Zone {
-        Zone { sample, keys: (0, 127), vels: (0.0, 1.0), root, tune_cents: 0.0, gain_db: 0.0, rr: 0, loop_frames: None, one_shot: false, choke: 0, later: None }
+        Zone { sample, keys: (0, 127), vels: (0.0, 1.0), root, tune_cents: 0.0, gain_db: 0.0, rr: 0, loop_frames: None, one_shot: false, choke: 0, later: None, sfz: None }
     }
     /// A zone whose audio is given later through `later`.
     pub fn later(later: Arc<Later>, root: f32) -> Zone {
@@ -111,6 +247,11 @@ impl Zone {
             None => Some(&self.sample),
             Some(l) => l.get(),
         }
+    }
+    /// The loop the zone's audio file holds, once its audio is there.
+    #[inline]
+    fn file_loop(&self) -> Option<(usize, usize)> {
+        self.later.as_ref().and_then(|l| l.file_loop())
     }
     pub fn keys(mut self, lo: u8, hi: u8) -> Zone {
         self.keys = (lo.min(hi), hi.max(lo));
@@ -307,6 +448,18 @@ struct Voice {
     pl_step: f32,
     pr_step: f32,
     choke: u8,
+    /// An SFZ zone's own envelope times (else the sampler's).
+    own_t: Option<AdsrTimes>,
+    /// Frames before the voice starts (an SFZ zone's delay).
+    delay_left: u32,
+    /// The loop ends with the note (SFZ `loop_sustain`).
+    loop_sustain: bool,
+    /// A voice of this SFZ group starting stops this one.
+    off_by: Option<i64>,
+    /// The zone's pan, -1..1.
+    zone_pan: f32,
+    /// An SFZ zone's own release time.
+    zone_release_ms: f32,
 }
 
 impl VoiceSlot for Voice {
@@ -357,6 +510,8 @@ pub struct Sampler {
     /// Called for a zone whose audio isn't there when a note needs it; it may give the audio
     /// before it returns. Only for offline renders: it runs inside `process`.
     on_miss: Option<Box<dyn FnMut(usize) + Send>>,
+    /// An SFZ file's player.
+    sfz: Option<Box<SfzState>>,
 }
 
 impl Sampler {
@@ -386,6 +541,7 @@ impl Sampler {
             ex_k: expr::coef(CONTROL, 48000.0),
             view: None,
             on_miss: None,
+            sfz: None,
         }
     }
 
@@ -398,6 +554,27 @@ impl Sampler {
         s.params.set(p::VOICES, MAX_VOICES as f64);
         s.view = Some(&INSTRUMENT_PARAMS);
         s
+    }
+
+    /// The player of an SFZ file: an instrument file's player whose zones carry `SfzZone`
+    /// settings. Every zone that fits a note plays. Attack and Release add to each zone's own.
+    pub fn sfz() -> Sampler {
+        let mut s = Sampler::instrument();
+        s.sfz = Some(Box::new(SfzState::new()));
+        s.params.set(p::ATTACK, 0.0);
+        s.params.set(p::RELEASE, 0.0);
+        s.times();
+        s
+    }
+
+    /// An SFZ file's keyswitches: keys `lo` to `hi` choose the zones with that `sw_last` instead of
+    /// playing; `default` is in force before one is pressed. Off the audio thread.
+    pub fn set_keyswitch(&mut self, lo: u8, hi: u8, default: Option<u8>) {
+        if let Some(st) = self.sfz.as_mut() {
+            st.sw_range = Some((lo.min(hi), hi.max(lo)));
+            st.sw_default = default;
+            st.sw = default;
+        }
     }
 
     /// One of the sampler's own parameters (`p::*`), whatever list `params` shows. Off the audio
@@ -437,6 +614,9 @@ impl Sampler {
     /// Off the audio thread.
     pub fn set_zones(&mut self, zones: Vec<Zone>) {
         self.rr_count = vec![0; zones.len()];
+        if let Some(st) = self.sfz.as_mut() {
+            st.seq = vec![0; zones.len()];
+        }
         self.zones = zones;
     }
     pub fn zones(&self) -> &[Zone] {
@@ -578,6 +758,9 @@ impl Sampler {
     }
 
     fn note_on(&mut self, key: u8, vel: f32, channel: u8, id: u32) {
+        if self.sfz.is_some() {
+            return self.sfz_note_on(key, vel, channel, id);
+        }
         let ps = &self.params;
         let mono = ps.on(p::MONO);
         let slice_mode = ps.on(p::SLICE_MODE);
@@ -604,6 +787,94 @@ impl Sampler {
         }
         let zone = if slice_mode { if self.zones.is_empty() { None } else { Some(0) } } else { self.pick_zone(key, vel) };
         let Some(zi) = zone else { return };
+        self.start_voice(zi, key, vel, channel, id, held_before, 0.0);
+    }
+
+    /// An SFZ file's note: a keyswitch, or every zone that fits it.
+    fn sfz_note_on(&mut self, key: u8, vel: f32, channel: u8, id: u32) {
+        let Some(st) = self.sfz.as_deref_mut() else { return };
+        if let Some((lo, hi)) = st.sw_range {
+            if key >= lo && key <= hi {
+                st.sw = Some(key);
+                return;
+            }
+        }
+        if key >= 128 {
+            return;
+        }
+        let others = !self.stack.is_empty();
+        self.stack.push(key, channel, id, vel);
+        st.held[key as usize] = Some((id, vel, self.frame, channel));
+        let (picks, n) = self.sfz_pick(key, vel, false, others);
+        for &zi in &picks[..n] {
+            self.start_voice(zi, key, vel, channel, id, others, 0.0);
+        }
+    }
+
+    /// The end of an SFZ file's note `id`: its release zones.
+    fn sfz_release(&mut self, id: u32) {
+        let Some(st) = self.sfz.as_deref_mut() else { return };
+        let Some(key) = (0..128).find(|&k| st.held[k].is_some_and(|h| h.0 == id)) else { return };
+        let Some((_, vel, from, channel)) = st.held[key].take() else { return };
+        let held_s = self.frame.saturating_sub(from) as f32 / self.sr as f32;
+        let others = !self.stack.is_empty();
+        let (picks, n) = self.sfz_pick(key as u8, vel, true, others);
+        for &zi in &picks[..n] {
+            let decay = self.zones[zi].sfz.as_ref().map(|s| s.rt_decay).unwrap_or(0.0);
+            self.start_voice(zi, key as u8, vel, channel, id, others, -decay * held_s);
+        }
+    }
+
+    /// The SFZ zones that play key `key` at velocity `vel`: on its start, or its end (`release`).
+    /// `others`: another note is held. Moves the round-robin counts on.
+    fn sfz_pick(&mut self, key: u8, vel: f32, release: bool, others: bool) -> ([usize; MAX_LAYERS], usize) {
+        let mut out = [0usize; MAX_LAYERS];
+        let mut n = 0;
+        let Some(st) = self.sfz.as_deref_mut() else { return (out, 0) };
+        let r = st.random();
+        for (zi, z) in self.zones.iter().enumerate() {
+            let Some(s) = z.sfz.as_deref() else { continue };
+            let when = match s.trigger {
+                SfzTrigger::Attack => !release,
+                SfzTrigger::Release => release,
+                SfzTrigger::First => !release && !others,
+                SfzTrigger::Legato => !release && others,
+            };
+            if !when || key < z.keys.0 || key > z.keys.1 || vel < z.vels.0 - 1e-6 || vel > z.vels.1 + 1e-6 {
+                continue;
+            }
+            if s.sw_last.is_some_and(|sw| st.sw != Some(sw)) {
+                continue;
+            }
+            let Some(c) = st.seq.get_mut(zi) else { continue };
+            let turn = *c;
+            *c = c.wrapping_add(1);
+            if s.seq.0 > 1 && turn % s.seq.0 != s.seq.1 - 1 {
+                continue;
+            }
+            if r < s.rand.0 || (r >= s.rand.1 && s.rand.1 < 1.0) {
+                continue;
+            }
+            if n < MAX_LAYERS {
+                out[n] = zi;
+                n += 1;
+            }
+        }
+        (out, n)
+    }
+
+    /// An SFZ zone's envelope times, with the Attack and Release values added.
+    fn zone_times(&self, s: &SfzZone) -> AdsrTimes {
+        let ps = &self.params;
+        AdsrTimes::from_ms(s.env.attack_ms + ps.cur(p::ATTACK), s.env.decay_ms, s.env.sustain, (s.env.release_ms + ps.cur(p::RELEASE)).max(MIN_EDGE_MS), self.sr).with_hold_ms(s.env.hold_ms, self.sr)
+    }
+
+    /// Start a voice on zone `zi` for a note. `held_before`: another note was held. `extra_db`:
+    /// level added (a release zone's decay).
+    #[allow(clippy::too_many_arguments)]
+    fn start_voice(&mut self, zi: usize, key: u8, vel: f32, channel: u8, id: u32, held_before: bool, extra_db: f32) {
+        let mono = self.params.on(p::MONO);
+        let slice_mode = self.params.on(p::SLICE_MODE);
         // a zone whose audio isn't there yet: ask for it; without it the note is silent
         if let Some(l) = &self.zones[zi].later {
             if !l.ready() {
@@ -635,6 +906,13 @@ impl Sampler {
                 v.amp.fast_release(steal_frames);
             }
         }
+        let sz = self.zones[zi].sfz.as_deref().copied();
+        if let Some(g) = sz.map(|s| s.group) {
+            for v in self.voices.iter_mut().filter(|v| v.on && !v.fade && v.off_by == Some(g)) {
+                v.fade = true;
+                v.amp.fast_release(steal_frames);
+            }
+        }
         let pick = alloc::pick(&self.voices, limit);
         if let Some(s) = pick.steal {
             self.voices[s].fade = true;
@@ -647,10 +925,26 @@ impl Sampler {
         let Some(smp) = z.buf() else { return };
         let n = smp.frames() as f64;
         let ps = &self.params;
-        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: !z.one_shot, dir: 1.0, ex, choke, ..Voice::default() };
+        let release_zone = sz.is_some_and(|s| s.trigger == SfzTrigger::Release);
+        // a one-shot, and a release zone, play to their end whatever the note's length
+        let one_shot = z.one_shot || release_zone || sz.is_some_and(|s| s.loop_mode == Some(SfzLoop::OneShot));
+        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: !one_shot, dir: 1.0, ex, choke, ..Voice::default() };
         let edge = (ps.cur(p::SLICE_FADE) as f64 / 1000.0 * smp.rate).max(0.0);
-        // an instrument file's zone loops only on its own loop points
-        let loop_mode = if self.view.is_some() && z.loop_frames.is_none() { 0 } else { ps.int(p::LOOP) as u8 };
+        // an SFZ zone: its own loop points, else the file's
+        let zone_loop = z.loop_frames.or_else(|| sz.and_then(|_| z.file_loop()));
+        let loop_mode = match sz {
+            // a release zone plays once
+            Some(_) if release_zone => 0,
+            Some(s) => match s.loop_mode {
+                Some(SfzLoop::NoLoop | SfzLoop::OneShot) => 0,
+                // without loop points the whole sample loops
+                Some(SfzLoop::Continuous | SfzLoop::Sustain) => 1,
+                None => zone_loop.is_some() as u8,
+            },
+            // an instrument file's zone loops only on its own loop points
+            None if self.view.is_some() && z.loop_frames.is_none() => 0,
+            None => ps.int(p::LOOP) as u8,
+        };
         let mut gain_db = z.gain_db;
         if let Some(si) = slice {
             let (s0, s1) = match self.slices.get(si) {
@@ -671,12 +965,16 @@ impl Sampler {
             v.fade_out = true;
             v.gated = ps.on(p::SLICE_GATE);
         } else {
-            let a = (ps.cur(p::START) as f64 * n).floor();
-            let b = (ps.cur(p::END) as f64 * n).ceil().max(a);
+            let mut a = (ps.cur(p::START) as f64 * n).floor();
+            let mut b = (ps.cur(p::END) as f64 * n).ceil().max(a);
+            if let Some(s) = sz {
+                a = a.max(s.offset as f64).min(n);
+                b = s.end.map(|e| (e as f64).min(b)).unwrap_or(b).max(a);
+            }
             v.s = a;
             v.e = b;
-            v.reverse = ps.on(p::REVERSE);
-            let (ls, le) = match z.loop_frames {
+            v.reverse = ps.on(p::REVERSE) ^ sz.is_some_and(|s| s.reverse);
+            let (ls, le) = match zone_loop {
                 Some((x, y)) => (x as f64, y as f64),
                 None => (ps.cur(p::LOOP_START) as f64 * n, ps.cur(p::LOOP_END) as f64 * n),
             };
@@ -706,7 +1004,23 @@ impl Sampler {
         }
         v.pos = v.s;
         let vel_amp = ps.cur(p::VEL_AMP);
-        v.gain = db2a(gain_db) * (1.0 - vel_amp + vel_amp * vel * vel);
+        let follow = match sz {
+            // an SFZ zone's amp_veltrack, scaled by Velocity sensitivity; below 0 soft notes are louder
+            Some(s) => {
+                let t = (s.vel_track * vel_amp).clamp(-1.0, 1.0);
+                let curve = if t >= 0.0 { vel * vel } else { (1.0 - vel) * (1.0 - vel) };
+                1.0 - t.abs() + t.abs() * curve
+            }
+            None => 1.0 - vel_amp + vel_amp * vel * vel,
+        };
+        v.gain = db2a(gain_db + extra_db) * follow;
+        if let Some(s) = sz {
+            v.loop_sustain = v.looping != 0 && s.loop_mode == Some(SfzLoop::Sustain);
+            v.off_by = s.off_by;
+            v.zone_pan = s.pan;
+            v.zone_release_ms = s.env.release_ms;
+            v.delay_left = (s.env.delay_ms as f64 / 1000.0 * self.sr).round() as u32;
+        }
         // pitch and glide
         let gf = self.glide_frames();
         let glide_ok = gf >= 1.0 && (!ps.on(p::GLIDE_LEGATO) || held_before);
@@ -717,7 +1031,8 @@ impl Sampler {
         };
         v.glide_step = if gf >= 1.0 { (v.key_target - v.key_now) / gf * CONTROL as f64 } else { 0.0 };
         self.last_key = Some(key as f64);
-        v.amp.gate_on(&self.amp_t);
+        v.own_t = sz.map(|s| self.zone_times(&s));
+        v.amp.gate_on(&v.own_t.unwrap_or(self.amp_t));
         v.fenv.gate_on(&self.fenv_t);
         self.voices[pick.slot] = v;
         let slot = pick.slot;
@@ -746,20 +1061,43 @@ impl Sampler {
             }
         }
         let (at, ft) = (self.amp_t, self.fenv_t);
+        let (rel, sr) = (self.params.cur(p::RELEASE), self.sr);
         for v in self.voices.iter_mut().filter(|v| v.on && !v.fade && v.id == id) {
             if v.gated {
-                v.amp.gate_off(&at);
+                v.amp.gate_off(&Self::release_times(v, at, rel, sr));
                 v.fenv.gate_off(&ft);
+                if v.loop_sustain {
+                    // out of the loop and on to the sample's end
+                    v.looping = 0;
+                    v.xfade = 0.0;
+                    v.xstart = 0.0;
+                }
             }
+        }
+        self.sfz_release(id);
+    }
+
+    /// The times a voice's release takes: an SFZ zone's own release with Release added now.
+    fn release_times(v: &Voice, at: AdsrTimes, rel: f32, sr: f64) -> AdsrTimes {
+        match v.own_t {
+            Some(mut t) => {
+                t.release = (v.zone_release_ms + rel).max(MIN_EDGE_MS) * (sr / 1000.0) as f32;
+                t
+            }
+            None => at,
         }
     }
 
     fn all_off(&mut self) {
         self.stack.clear();
         self.ch.clear_held();
+        if let Some(st) = self.sfz.as_deref_mut() {
+            st.held = [None; 128];
+        }
         let (at, ft) = (self.amp_t, self.fenv_t);
+        let (rel, sr) = (self.params.cur(p::RELEASE), self.sr);
         for v in self.voices.iter_mut().filter(|v| v.on) {
-            v.amp.gate_off(&at);
+            v.amp.gate_off(&Self::release_times(v, at, rel, sr));
             v.fenv.gate_off(&ft);
         }
     }
@@ -787,7 +1125,7 @@ impl Sampler {
         let tune = ps.cur(p::TUNE) as f64 + ps.cur(p::FINE) as f64 / 100.0 + z.tune_cents as f64 / 100.0 + ex.semis as f64;
         let semis = match v.slice {
             Some(si) => (v.key_now - (ps.int(p::SLICE_KEY) as f64 + si as f64)) + v.slice_pitch as f64 + tune,
-            None => v.key_now - z.root as f64 + tune,
+            None => (v.key_now - z.root as f64) * z.sfz.as_ref().map(|s| s.keytrack as f64).unwrap_or(1.0) + tune,
         };
         let ratio = (semis / 12.0).exp2() * rate / sr;
         if jump {
@@ -805,7 +1143,7 @@ impl Sampler {
         } else {
             v.xg_step = (xg - v.xg) / CONTROL as f32;
         }
-        let (gl, gr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
+        let (gl, gr) = pan_gains((ps.cur(p::PAN) + ex.pan + v.zone_pan).clamp(-1.0, 1.0));
         if jump {
             (v.pl, v.pr) = (gl, gr);
             (v.pl_step, v.pr_step) = (0.0, 0.0);
@@ -933,7 +1271,12 @@ impl Sampler {
             v.fade = false;
             return;
         };
+        let at = v.own_t.unwrap_or(at);
         for k in from..to {
+            if v.delay_left > 0 {
+                v.delay_left -= 1;
+                continue;
+            }
             let reach = if v.looping != 0 { smp.reach(v.ratio) } else { 0.0 };
             let (mut a, mut b) = Self::read_at(v, smp, v.pos, reach);
             // the other side of a crossfade is read straight from the sample: it is the sample
@@ -1021,7 +1364,9 @@ impl Device for Sampler {
         self.times();
     }
     fn tail(&self) -> Tail {
-        let rel = self.params.get(p::RELEASE) / 1000.0 * self.sr;
+        // an SFZ zone's own release and delay come on top
+        let own = self.zones.iter().filter_map(|z| z.sfz.as_ref()).map(|s| (s.env.release_ms + s.env.delay_ms) as f64).fold(0.0, f64::max);
+        let rel = (self.params.get(p::RELEASE) + own) / 1000.0 * self.sr;
         let hits = self.zones.iter().filter(|z| z.one_shot).filter_map(|z| z.buf()).map(|b| b.frames() as f64 * self.sr / b.rate).fold(0.0, f64::max) * 4.0;
         let one_shot = hits + if self.params.get(p::SLICE_MODE) >= 0.5 && self.params.get(p::SLICE_GATE) < 0.5 {
             self.zones.iter().map(|z| z.sample.frames() as f64 * self.sr / z.sample.rate).fold(0.0, f64::max) * 4.0
@@ -1087,6 +1432,9 @@ impl Device for Sampler {
         self.last_key = None;
         // the round robin starts over, so the same notes after a reset pick the same samples
         self.rr_count.iter_mut().for_each(|c| *c = 0);
+        if let Some(st) = self.sfz.as_deref_mut() {
+            st.reset();
+        }
         self.params.settle();
         self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));

@@ -192,6 +192,55 @@ fn instrument_file_player_never_allocates() {
     assert!(n <= SLACK, "instrument file player touched the heap {n} times");
 }
 
+/// The SFZ player: layers, round robin by `seq` and `rand`, release regions, loop modes, envelope
+/// stages, a group that cuts another, keyswitches, and a file's own loop.
+#[test]
+fn sfz_player_never_allocates() {
+    use instruments::sampler::{SfzLoop, SfzTrigger, SfzZone, ZoneEnv};
+    let _turn = serial();
+    let laters: Vec<std::sync::Arc<instruments::Later>> = (0..10).map(|_| std::sync::Arc::new(instruments::Later::new())).collect();
+    let mut zones = vec![];
+    for (i, l) in laters.iter().enumerate() {
+        let lo = 36 + (i as u8 % 4) * 12;
+        let mut z = instruments::Zone::later(l.clone(), lo as f32 + 6.0).keys(lo, lo + 11);
+        z.sfz = Some(Box::new(SfzZone {
+            trigger: if i == 8 { SfzTrigger::Release } else { SfzTrigger::Attack },
+            seq: if i < 4 { (2, i as u32 % 2 + 1) } else { (1, 1) },
+            rand: if (4..6).contains(&i) { (0.5 * (i - 4) as f32, 0.5 * (i - 3) as f32) } else { (0.0, 1.0) },
+            offset: if i == 6 { 1000 } else { 0 },
+            end: if i == 6 { Some(30000) } else { None },
+            env: ZoneEnv { delay_ms: if i == 7 { 20.0 } else { 0.0 }, attack_ms: 5.0, hold_ms: 10.0, decay_ms: 100.0, sustain: 0.6, release_ms: 200.0 },
+            loop_mode: [Some(SfzLoop::Continuous), Some(SfzLoop::Sustain), Some(SfzLoop::OneShot), None][i % 4],
+            rt_decay: if i == 8 { 3.0 } else { 0.0 },
+            group: if i == 9 { 2 } else { 1 },
+            off_by: if i == 9 { Some(1) } else { None },
+            sw_last: if i == 3 { Some(24) } else { None },
+            reverse: i == 5,
+            pan: 0.25,
+            keytrack: 0.9,
+            vel_track: if i == 4 { -1.0 } else { 1.0 },
+        }));
+        if i % 4 == 0 {
+            z.loop_frames = Some((4800, 24000));
+        }
+        zones.push(z);
+    }
+    let mut s = instruments::Sampler::sfz();
+    s.set_keyswitch(24, 26, Some(24));
+    s.set_zones(zones);
+    for l in laters.iter().step_by(2) {
+        l.set_file_loop((2400, 12000));
+        l.set(saw_sample(48000.0, 110.0, 1.0));
+    }
+    let n = drive(&mut s, 96000.0, &[3, 0]);
+    assert!(n <= SLACK, "SFZ player touched the heap {n} times with zones still loading");
+    for l in laters.iter().skip(1).step_by(2) {
+        l.set(saw_sample(44100.0, 220.0, 0.5));
+    }
+    let n = drive(&mut s, 96000.0, &[3, 0]);
+    assert!(n <= SLACK, "SFZ player touched the heap {n} times");
+}
+
 #[test]
 fn the_counter_sees_an_allocation_in_audio_code() {
     let _turn = serial();
