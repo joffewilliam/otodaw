@@ -39,6 +39,7 @@ pub mod py;
 pub mod roll;
 pub mod seams;
 pub mod settings;
+pub mod sfz;
 pub mod sidefiles;
 pub mod song;
 pub mod spread;

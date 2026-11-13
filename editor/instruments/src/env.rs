@@ -10,6 +10,8 @@ pub enum Stage {
     #[default]
     Off,
     Attack,
+    /// Full level for the hold time, after the attack.
+    Hold,
     Decay,
     Sustain,
     Release,
@@ -39,6 +41,8 @@ pub struct AdsrTimes {
     pub decay: f32,
     pub sustain: f32,
     pub release: f32,
+    /// Frames at full level between the attack and the decay.
+    pub hold: f32,
 }
 
 /// Shortest attack and release where a 0 ms setting would start or stop a wave mid-cycle in one
@@ -48,7 +52,12 @@ pub const MIN_EDGE_MS: f32 = 1.0;
 impl AdsrTimes {
     pub fn from_ms(a: f32, d: f32, s: f32, r: f32, sr: f64) -> AdsrTimes {
         let k = (sr / 1000.0) as f32;
-        AdsrTimes { attack: a.max(0.0) * k, decay: d.max(0.0) * k, sustain: s.clamp(0.0, 1.0), release: r.max(0.0) * k }
+        AdsrTimes { attack: a.max(0.0) * k, decay: d.max(0.0) * k, sustain: s.clamp(0.0, 1.0), release: r.max(0.0) * k, hold: 0.0 }
+    }
+    /// The same times with a hold of `ms` after the attack.
+    pub fn with_hold_ms(mut self, ms: f32, sr: f64) -> AdsrTimes {
+        self.hold = ms.max(0.0) * (sr / 1000.0) as f32;
+        self
     }
 }
 
@@ -85,13 +94,22 @@ impl Adsr {
     fn enter_attack(&mut self, t: &AdsrTimes) {
         if t.attack < 1.0 {
             self.level = 1.0;
-            self.enter_decay(t);
+            self.enter_hold(t);
             return;
         }
         self.stage = Stage::Attack;
         let n = ((1.0 - self.level) * t.attack).round().max(1.0);
         self.left = n as u32;
         self.step = (1.0 - self.level) / n;
+    }
+
+    fn enter_hold(&mut self, t: &AdsrTimes) {
+        if t.hold < 1.0 {
+            self.enter_decay(t);
+            return;
+        }
+        self.stage = Stage::Hold;
+        self.left = t.hold.round().max(1.0) as u32;
     }
 
     fn enter_decay(&mut self, t: &AdsrTimes) {
@@ -143,10 +161,18 @@ impl Adsr {
                 if self.left <= 1 {
                     self.level = 1.0;
                     self.left = 0;
-                    self.enter_decay(t);
+                    self.enter_hold(t);
                 } else {
                     self.left -= 1;
                     self.level += self.step;
+                }
+            }
+            Stage::Hold => {
+                if self.left <= 1 {
+                    self.left = 0;
+                    self.enter_decay(t);
+                } else {
+                    self.left -= 1;
                 }
             }
             Stage::Decay | Stage::Release => {
@@ -205,5 +231,22 @@ mod tests {
         }
         assert_eq!(n, 1440);
         assert_eq!(e.level, 0.0);
+    }
+
+    #[test]
+    fn the_hold_keeps_full_level_between_attack_and_decay() {
+        let t = AdsrTimes::from_ms(10.0, 20.0, 0.5, 30.0, 48000.0).with_hold_ms(5.0, 48000.0);
+        let mut e = Adsr::default();
+        e.gate_on(&t);
+        while e.stage == Stage::Attack {
+            e.next(&t);
+        }
+        let mut n = 0;
+        while e.stage == Stage::Hold {
+            assert_eq!(e.next(&t), 1.0);
+            n += 1;
+        }
+        assert_eq!(n, 240);
+        assert_eq!(e.stage, Stage::Decay);
     }
 }
