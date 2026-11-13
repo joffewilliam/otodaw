@@ -810,9 +810,8 @@ shows once.
    use the agent.
 2. **Sounds.** Sample folders and plugin folders. Plugin folders start with
    `C:\Program Files\Common Files\VST3`. The scan starts at once, shows its progress, and keeps
-   running in the background through the next steps. If Surge XT isn't found, **Get Surge XT**
-   opens its download page; the app can't bundle it (GPL 3). **Skip**: the library holds only the
-   sounds that ship with the app.
+   running in the background through the next steps. **Skip**: the library holds only the sounds
+   that ship with the app.
 3. **Sound device.** The output device and **Test sound**. **Skip**: the Windows default output.
 4. **Projects.** The projects folder (**Change**), and two choices: **Git repository** or
    **Plain folder, no version control**.

@@ -262,7 +262,6 @@ pub fn onboarding_set(done: bool) -> Result<(), String> {
 pub fn open_page(which: String) -> Result<(), String> {
     let url = match which.as_str() {
         "node" => "https://nodejs.org/en/download",
-        "surge" => "https://surge-synthesizer.github.io/",
         "claude" => "https://github.com/anthropics/claude-code",
         "codex" => "https://github.com/openai/codex",
         _ => return Err("No such page.".into()),

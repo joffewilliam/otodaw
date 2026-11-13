@@ -150,14 +150,13 @@ that CC BY 4.0 and MIT ask for (`instruments_src/notices/`).
 | @xterm/addon-fit | 0.11.0 | MIT |
 | @xterm/xterm | 6.0.0 | MIT |
 
-## Rust crates (318)
+## Rust crates (313)
 
 Normal dependencies of `music-editor` and `music-plughost` for `x86_64-pc-windows-msvc`;
 build tools and dev dependencies aren't shipped and aren't listed.
 
 | Crate | Version | Licence |
 |---|---|---|
-| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | agent-client-protocol | 5.0.0 | Apache-2.0 |
 | agent-client-protocol-schema | 1.15.1 | Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
@@ -206,7 +205,6 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctor | 1.0.13 | Apache-2.0 OR MIT |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
-| deflate64 | 0.1.12 | MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | derive_more | 2.1.1 | MIT |
 | digest | 0.10.7 | MIT OR Apache-2.0 |
@@ -226,7 +224,6 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | filedescriptor | 0.8.3 | MIT |
 | fixedbitset | 0.5.7 | MIT OR Apache-2.0 |
 | flacenc | 0.5.1 | Apache-2.0 |
-| flate2 | 1.1.10 | MIT OR Apache-2.0 |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
 | foldhash | 0.2.0 | Zlib |
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
@@ -292,7 +289,6 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | midir | 0.10.4 | MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
 | minisign-verify | 0.3.0 | MIT |
-| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
 | muda | 0.20.0 | Apache-2.0 OR MIT |
 | nanomp3 | 0.2.0 | MIT OR Apache-2.0 |
@@ -360,7 +356,6 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | sha2 | 0.11.1 | MIT OR Apache-2.0 |
 | shared_library | 0.1.9 | Apache-2.0/MIT |
 | shell-words | 1.1.1 | MIT/Apache-2.0 |
-| simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | smallvec | 1.16.4 | MIT OR Apache-2.0 |

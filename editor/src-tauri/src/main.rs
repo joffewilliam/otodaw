@@ -15,7 +15,6 @@ mod audio;
 mod audition;
 mod browser;
 mod export;
-mod free_instruments;
 mod layout;
 mod mixer;
 mod options;
@@ -374,7 +373,6 @@ fn main() {
         .manage(editor_core::dictation::Dictation::default())
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
-        .manage(free_instruments::FreeInstruments::default())
         .on_window_event(|w, e| {
             panels::window_event(w, e);
             synthwin::window_event(w, e);
@@ -402,7 +400,6 @@ fn main() {
             appsettings::repo_setup, appsettings::repo_prompt, appsettings::onboarding_done, appsettings::onboarding_set,
             appsettings::open_page,
             appsettings::plugin_default_folders,
-            free_instruments::free_instruments_state, free_instruments::free_instruments_download, free_instruments::free_instruments_cancel, free_instruments::free_instruments_not_now,
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear, agents::builtin_check,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::listen_volume, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
@@ -487,8 +484,7 @@ fn main() {
                 }
             }
             options::start_prebuild(app.handle().clone());
-            if let Some(s) = &st.settings {
-                free_instruments::start(app.handle(), s.tools.clone(), &s.code);
+            if st.settings.is_some() {
                 sound_prep::start(app.handle());
             }
             if let Some(n) = first.clone() {

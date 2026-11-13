@@ -19,8 +19,6 @@ export type WizardActions = {
   newProject: () => void;
   /** **Open project** on the last step. */
   openProject: () => void;
-  /** The wizard closed. */
-  closed?: () => void;
 };
 
 let root: HTMLElement | null = null;
@@ -60,7 +58,7 @@ function mountStep() {
     case "sounds": {
       host.innerHTML = `<h3>Samples</h3><div class="a"></div><h3>Plugins</h3><div class="b"></div>`;
       const a = mountSampleFolders(host.querySelector<HTMLElement>(".a")!);
-      const b = mountPluginFolders(host.querySelector<HTMLElement>(".b")!, { list: false, scanNow: true, surgeLink: true });
+      const b = mountPluginFolders(host.querySelector<HTMLElement>(".b")!, { list: false, scanNow: true });
       mounted = { dispose() { a.dispose(); b.dispose(); host.innerHTML = ""; } };
       break;
     }
@@ -97,7 +95,6 @@ function close() {
   mounted.dispose();
   mounted = none;
   if (root) root.hidden = true;
-  actions.closed?.();
 }
 
 function build() {

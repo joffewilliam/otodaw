@@ -248,17 +248,12 @@ fn blocked_now(app: &App) -> Vec<String> {
 /// it changes. A plugin that crashes in the scan is listed as failed; the scan goes on.
 #[tauri::command]
 pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool, retry: Option<bool>) -> Result<Value, String> {
-    Ok(plugins_and_scan(&app, &b, rescan, retry))
-}
-
-/// `browser_plugins`' work, for a caller that isn't the page (the free instruments download).
-pub fn plugins_and_scan(app: &App, b: &Browser, rescan: bool, retry: Option<bool>) -> Value {
     let cache = scan_cache();
     let folders = app.settings_now().map(|s| plugdev::registry::settings_folders(&s.plugin_folders, &s.tools)).unwrap_or_default();
     let known = PluginRegistry::from_scan(&ScanCache::load(&cache).entries);
     // one scan at a time: a second request gets the state of the one running
     let start = rescan && !b.scanning.swap(true, Ordering::SeqCst);
-    let first = plugins_json(&known, &blocked_now(app), b.scanning.load(Ordering::SeqCst));
+    let first = plugins_json(&known, &blocked_now(&app), b.scanning.load(Ordering::SeqCst));
     *b.plugins.lock().unwrap() = first.clone();
     if start {
         let flag = Reset(b.scanning.clone());
@@ -290,16 +285,7 @@ pub fn plugins_and_scan(app: &App, b: &Browser, rescan: bool, retry: Option<bool
             emit("browser-plugins", v);
         });
     }
-    first
-}
-
-/// Scan for plugins, waiting first for a scan already running to finish. Runs on the caller's
-/// thread: use a thread that can wait. The free instruments download calls this when it finishes.
-pub fn scan_when_free(app: &App, b: &Browser) {
-    while b.scanning.load(Ordering::SeqCst) {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    plugins_and_scan(app, b, true, Some(false));
+    Ok(first)
 }
 
 /// Block (`blocked` true) or unblock a plugin by id. A blocked plugin is not offered in the

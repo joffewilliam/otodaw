@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
-  firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
+  firstFailing, folderName, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
   rowStatus, sameFolder, scanLine, scanFailures, scanProgressLine, scanShare, updateOffer, wholeNumber, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo, type ScanStep,
   builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
@@ -208,11 +208,6 @@ test("a scan shows how many files are done and lists the ones that failed", () =
   f = scanFailures(f, step(3, 3, "C:/y/Slow.clap", "timed_out", "no answer within 60 s"));
   assert.deepEqual(f.map((x) => `${x.name}: ${x.error}`), ["Bad.vst3: the scan process crashed (exit code 0xc0000005)", "Slow.clap: no answer within 60 s"]);
   assert.equal(scanFailures(f, step(3, 3, "C:/x/Bad.vst3", "failed", null)).length, 2, "a file is listed once");
-});
-
-test("Surge XT is found by its name, not by Surge XT Effects", () => {
-  assert.ok(hasSurge(info()));
-  assert.ok(!hasSurge({ ...info(), plugins: info().plugins.filter((p) => p.name !== "Surge XT") }));
 });
 
 // ------------------------------------------------------------------ model and spending limit

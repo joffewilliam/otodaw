@@ -94,10 +94,6 @@
   "words_import": ["user", "the word bank is the user's setup; the agent does not use it"],
   "words_add_link": ["user", "the word bank is the user's setup; the agent does not use it"],
   "words_progress": ["user", "the word bank is the user's setup; the agent does not use it"],
-  "free_instruments_state": ["user", "downloads of free instruments are the user's setup"],
-  "free_instruments_download": ["user", "downloads of free instruments are the user's setup"],
-  "free_instruments_cancel": ["user", "downloads of free instruments are the user's setup"],
-  "free_instruments_not_now": ["user", "downloads of free instruments are the user's setup"],
 
   "levels": ["agent", "levels with source live"],
   "spectrum": ["agent", "levels (energy by band)"],

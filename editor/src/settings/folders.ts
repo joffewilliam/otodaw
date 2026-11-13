@@ -3,7 +3,7 @@
 // plugins are found by the scanner in editor/plughost (`browser_plugins`).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { addFolder, hasSurge, pluginRows, pluginSummary, removeFolder, scanFailures, scanLine, scanProgressLine, scanShare, type PluginsInfo, type ScanStep } from "./model";
+import { addFolder, pluginRows, pluginSummary, removeFolder, scanFailures, scanLine, scanProgressLine, scanShare, type PluginsInfo, type ScanStep } from "./model";
 import { pickFolder, saveSettings, settings } from "./store";
 import { errText, esc, folderListHtml, guarded, type Mounted } from "./ui";
 
@@ -100,11 +100,11 @@ export function mountInstrumentFolders(host: HTMLElement): Mounted {
 /// Settings the plugin list: a search box, the format and state of each plugin, **Block** and
 /// **Unblock**, and the files that failed with the reason. A scan shows how far it is and lists
 /// the failed files as they come; a file that crashes the scan doesn't stop it.
-export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; scanNow: boolean; surgeLink: boolean }): Mounted {
+export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; scanNow: boolean }): Mounted {
   host.innerHTML = `<div class="fhost"></div><div class="srow bare"><button id="pscan">${opts.list ? "Rescan" : "Scan"}</button><span class="val" id="psum"></span></div>`
     + `<div class="prog" id="pprog" hidden><div class="bar"><i></i></div><div class="pl">Scanning plugins</div></div>`
     + `<div class="pfails" id="pfails" hidden></div>`
-    + `<div class="serr" id="perr"></div>` + (opts.surgeLink ? `<div class="srow bare" id="psurge" hidden><span class="bad">Surge XT isn't installed.</span><button id="getsurge">Get Surge XT</button></div>` : "")
+    + `<div class="serr" id="perr"></div>`
     + (opts.list ? `<div class="srow bare"><input id="psearch" type="search" placeholder="Search" spellcheck="false" autocomplete="off"></div><div class="plist" id="plist"></div>` : "");
   const sum = host.querySelector<HTMLElement>("#psum")!;
   const scan = host.querySelector<HTMLButtonElement>("#pscan")!;
@@ -114,7 +114,6 @@ export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; sca
   const progLine = prog.querySelector<HTMLElement>(".pl")!;
   const fails = host.querySelector<HTMLElement>("#pfails")!;
   const err = host.querySelector<HTMLElement>("#perr")!;
-  const surge = host.querySelector<HTMLElement>("#psurge");
   const plist = host.querySelector<HTMLElement>("#plist");
   const search = host.querySelector<HTMLInputElement>("#psearch");
   let dead = false;
@@ -154,7 +153,6 @@ export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; sca
       failures = [];
       fails.hidden = true;
     }
-    if (surge) surge.hidden = info.scanning || hasSurge(info);
     drawList();
   }
 
@@ -189,7 +187,6 @@ export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; sca
       b.disabled = false;
     });
   });
-  host.querySelector("#getsurge")?.addEventListener("click", () => invoke("open_page", { which: "surge" }));
   const un = listen<PluginsInfo>("browser-plugins", (e) => show(e.payload));
   const unStep = listen<ScanStep>("plugin-scan", (e) => {
     if (dead) return;

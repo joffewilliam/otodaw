@@ -939,12 +939,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "deflate64"
-version = "0.1.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac6b926516df9c60bfa16e107b21086399f8285a44ca9711344b9e553c5146e2"
-
-[[package]]
 name = "defmt"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2756,7 +2750,6 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs",
- "flate2",
  "getrandom 0.3.4",
  "git2",
  "hound",
@@ -2779,14 +2772,12 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "symphonia",
  "tokio",
  "tokio-util",
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]
@@ -6873,8 +6864,6 @@ checksum = "df3845f734baabdd02de353a20580e30ceccd03897def44a4eb8e9654992e294"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
- "deflate64",
- "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "libc",

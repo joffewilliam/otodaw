@@ -494,6 +494,3 @@ export function scanFailures(list: { path: string; name: string; error: string }
   const name = s.path.split(/[\/]/).pop() || s.path;
   return [...list.filter((f) => f.path !== s.path), { path: s.path, name, error: s.error || "It did not load." }];
 }
-
-/** Surge XT is the synth the app's own sounds use; the Plugins and wizard steps say when it is missing. */
-export const hasSurge = (info: PluginsInfo) => info.plugins.some((p) => p.name.trim().toLowerCase() === "surge xt");
