@@ -2,7 +2,7 @@
 //! runs the agent loop itself, against the OpenAI-compatible chat API that OpenRouter, Ollama and
 //! LM Studio serve (`POST <base>/chat/completions`, streamed, with tool calls).
 //!
-//! Each turn sends the MCP server's instructions and the command guide as the system message and
+//! Each turn sends the text every agent works from (`mcp::tools::instructions`) as the system message and
 //! offers the MCP server's own tool list (`mcp::Direct`). Tool calls run through `Direct::call`,
 //! the same code the server runs: the song commands, undo steps, `commands.log` as
 //! `agent:<provider>`, the inbox and the spending limit's refusal.

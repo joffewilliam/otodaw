@@ -979,6 +979,11 @@ Differs or can't be checked:
 - Drum grids and swing: too sparse or too reverberant to read. Swing unclear on all three.
 """
 
+[checks]
+# What done, levels and measure hold a cinematic orchestral song against, where the defaults are
+# wrong for it. Keys left out keep their defaults.
+drums_over_pitched_max_db = 3  # the percussion is big, but it carries the orchestra and does not bury it ([drums] role); a judgement, not a measured number: the reference tracks have no stems
+
 [references]
 # For listening study only. Never copy from them. Notes come from the author's general knowledge of
 # these pieces plus the cited sources; they were not verified by fetching the recordings.

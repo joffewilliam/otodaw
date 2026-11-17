@@ -614,8 +614,10 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
 
 - The app runs the agent loop itself through the OpenAI-compatible chat API that OpenRouter,
   Ollama (port 11434) and LM Studio (port 1234) accept.
-- The agent gets the same tools as the MCP server. Its instructions are the server's instructions
-  and the guide's index (`docs/guide/index.md`); it reads the topics with the `guide` tool.
+- The agent gets the same tools as the MCP server. Its system message is the text every agent
+  works from (`mcp::tools::instructions`, docs/editor.md): the instructions, what this computer
+  has, and the guide's index. Claude and Codex get the same text with the first prompt of a
+  session. It reads the topics with the `guide` tool.
 - A spending limit per day stops the agent when today's cost reaches it.
 - Built (2026-11-08): the loop runs in `editor/core/src/builtin` against `<base>/chat/completions`,
   streamed, with tool calls. The tools are the MCP server's own list and run through the same code

@@ -129,6 +129,7 @@ notes = ""
 # are wrong for it. Leave a key out to keep its default.
 # loop_bars_max = 16         # more bars than this in which every track only loops stop done; 0 allows any loop
 # new_bars_min_percent = 20  # at least this share of the bars is not a bar heard before
+# drums_over_pitched_max_db = 9  # the most the drum tracks may measure over all the pitched tracks together; 0 by default for a song of mostly orchestral instruments
 # same_bars_max = 16         # more bars than this with the same level, brightness and tracks get a line; 0 allows any
 # drums = false              # the genre has no drums ([drums] kit says it has)
 # bass = false               # the genre has no bass

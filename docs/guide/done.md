@@ -68,6 +68,17 @@ automated on it), the band lines when 1 to 3 dB outside, and `asked for` when a 
 plays in under a third of the bars. Fixes are in topics `arranging`, `writing`, `automation` and
 `mixing`.
 
+These `-` lines read the written notes, so they need no render. Each names its tracks and bars:
+
+| Line | It means | Topic |
+|---|---|---|
+| `same rhythm` | 6 or more pitched tracks start their notes at the same places for 16 bars in a row, or for half the song: one block of chords. | `orchestration` |
+| `drums on top` | The drums measure more than 9 dB over all the pitched tracks together where both play. 0 dB for a song of mostly orchestral instruments; a genre file can set its own. | `orchestration` |
+| `restarts every bar` | A sound that holds plays one long note a bar that stops at each bar line, for 8 bars or more, with no lane on its level. | `performance` |
+| `flat velocity` | 16 notes or more over 8 bars at one velocity, or at one velocity a bar. | `performance` |
+| `slow attack` | 8 notes in a row or more are shorter than 1.25 times the sound's attack. | `performance` |
+| `no space` | 3 or more pitched tracks play 16 bars or more and none reaches a reverb or delay. Whole song only; not judged when a track plays a plugin. | `mixing`, "Space" |
+
 A `done` that goes through still lists what is left and notes such as a song where nothing moves
 or sounds that are as loaded. Read them: they are the first things to fix when the user comes back.
 

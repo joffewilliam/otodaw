@@ -31,6 +31,7 @@ pub mod lock;
 pub mod midifile;
 pub mod paths;
 pub mod pattern;
+pub mod performance;
 pub mod pybridge;
 pub mod quality;
 pub mod render_check;

@@ -20,14 +20,17 @@ changes the sound, `run` renders the bars it changed and lists what is wrong. Fi
 1. `changes` and `picks`. Then topic `plan`: list every part, feel and length the user named,
    and plan the sections.
 2. Set up: `song`, `genre show <id>`, `section` (topics `song`, `genres`).
-3. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
+3. Decide the chords and which track has which job in each section (topics `theory`,
+   `orchestration`).
+4. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
    `synth_recipes`, `synth_drums`).
-4. One section at a time (topics `notes`, `writing`, `patterns`): write it in one batch, fix the
-   problems `run` lists after it, then write the next. A song written in one batch carries each
-   fault into every section.
-5. Make the sections differ and lead into each other (topics `arranging`, `automation`).
-6. Mix (topic `mixing`). Then `levels all` and `repeats all`, and fix what they list.
-7. Read topic `done`, then end the turn with `done "<summary>"`.
+5. One section at a time (topics `notes`, `writing`, `performance`, `patterns`): write it in one
+   batch, fix the problems `run` lists after it, then write the next. A song written in one
+   batch carries each fault into every section.
+6. Make the sections differ and lead into each other (topics `arranging`, `automation`).
+7. Mix as you go and again at the end (topic `mixing`): levels, eq by role, reverb and delay on
+   returns. Then `levels all` and `repeats all`, and fix what they list.
+8. Read topic `done`, then end the turn with `done "<summary>"`.
 
 ## Topics
 
@@ -36,6 +39,8 @@ Read a topic with `guide <topic>` before you do what it covers.
 - `running`: a batch failed; names, undo history, files.
 - `song`: tempo, key, length, sections, tempo and time signature changes, markers, templates.
 - `plan`: read the request, plan the parts and the sections. First for a new song.
+- `theory`: chords, progressions, voice leading, melody.
+- `orchestration`: which track plays what; doubling, spacing, what each instrument does well.
 - `genres`: `genre show`; write the file for a genre that has none.
 - `riddim`: only for a riddim song.
 - `sounds`: choose and load the sound of each part.
@@ -50,6 +55,7 @@ Read a topic with `guide <topic>` before you do what it covers.
 - `audio_clips`: stretch, warp, transpose, crossfade, takes.
 - `notes`: note text: degrees, chords, velocity, swing, drum kit keys.
 - `writing`: parts that develop: hook, chords, bass, drums.
+- `performance`: note length, phrasing, velocity, attack: notes that sound played.
 - `roll`: change single notes; mod wheel, pressure and controller lanes.
 - `patterns`: drum steps in one line; pattern clips.
 - `named_patterns`: patterns with several rows, placed many times.

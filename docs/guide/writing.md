@@ -2,7 +2,9 @@
 
 A part that plays the same bars all the way through is a loop. A part develops when a listener
 hears something they know come back changed. Note text is in topic `notes`; these examples are in
-A minor and show technique, so write your own notes.
+A minor and show technique, so write your own notes. Which chords and why is in topic `theory`,
+which track plays what in topic `orchestration`, and how the notes are played in topic
+`performance`.
 
 <!-- test-setup: track set drum_kit instrument="Drum machine kit" -->
 

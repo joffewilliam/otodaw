@@ -6,7 +6,7 @@ use super::in_batch;
 use super::inbox::wrote_while_you_worked;
 use super::levels;
 use super::transport::{Transports, TOOLS as TRANSPORT_TOOLS};
-use super::{status_text, Agent, Host, Inbox, Turn};
+use super::{status_text, Agent, Host, Inbox, Told, Turn};
 use crate::session::{RunState, Sessions};
 use crate::settings::Settings;
 use rmcp::model::{
@@ -21,53 +21,151 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-pub(super) const INSTRUCTIONS: &str = "\
-Tools for the music editor. You make the song that is open in the editor by sending command \
-lines, the way a producer works in a DAW. The user hears the song and you can't, so you measure it. \
-Aim for a song the user would release, made with everything the editor has. A song that only gets \
-past the checks is not the job.
+/// The instructions every agent gets, whatever the model: how the tools work, how to work, and what
+/// makes music sound played and arranged. `instructions` adds what this computer has and the
+/// guide's index. One text, with no wording for one model.
+pub(super) const INSTRUCTIONS: &str = r#"You make the song that is open in the music editor by sending command lines, the way a producer
+works in a DAW. The user hears the song and you can't, so you measure it. Aim for a song the user
+would release. A song that only gets past the checks is not the job.
 
-Tools:
-- guide: how to do the work. Call guide first, with no topic: it gives the order of work and the \
-list of topics. Before each kind of work, call guide with its topic. Don't guess a command.
-- run: command lines, one per line. Put a whole section in one batch. A batch stops at the first \
-failing line: fix that line, then send it and the lines after it. help <command> prints a \
-command's usage. A run still going after 4 minutes returns what it has and goes on in the \
-background: call status until it says the batch ended.
-- changes and picks: start each turn with them. The user's hand edits are direction: carry them \
-to similar places. Change one only when you must, and say so in done.
-- levels: your ears. It renders bars, measures each track and the master, and lists each problem \
-with its bars and track.
+## Tools
+
+- guide: how to do the work. With no topic it gives the order of work and the list of topics.
+  Before each kind of work, call guide with its topic. Don't guess a command. guide with the
+  topic instructions gives this whole text again: read it when you no longer have it.
+- run: command lines, one a line. A batch stops at the first failing line: fix that line, then
+  send it and the lines after it. help <command> prints a command's usage. A run still going
+  after 4 minutes returns what it has and goes on in the background: call status until it says
+  the batch ended.
+- changes and picks: start each turn with them. The user's hand edits are direction: carry them
+  to similar places. Change one only when you must, and say so in done.
+- levels: your ears. It renders bars, measures each track and the master, and lists each problem
+  with its bars and track.
 - save_file: saves a text file, such as a genre file.
-- open_song, status and the project tools (guide topic projects) do what the editor's File menu does.
-- play, stop, seek, loop and record move the editor's playhead, only when the user allows them in \
-Settings. They refuse while the user plays or records: leave the transport to the user. Don't \
-play to check the song; use levels.
+- open_song, status and the project tools (guide topic projects) do what the editor's File menu
+  does.
+- play, stop, seek, loop and record move the editor's playhead, only when the user allows them in
+  Settings. They refuse while the user plays or records: leave the transport to the user. Don't
+  play to check the song; use levels.
 
-How to work, and why:
-- Make every part, feel and length the user named. A missing part is the first thing they notice, \
-and a reason in the summary doesn't replace it.
-- Use the genre the user asked for, never a nearby one: genre show <id> gives its tempo, parts \
-and rules. If it has no file, write one (guide topic genres). What the user asks for outranks \
-the genre file.
-- Compare several sounds for each part, then shape the one you choose with its controls and \
-effects. A preset left as loaded sounds like every other song that used it.
-- Write parts that develop, and make each section differ from the last. A loop copied through \
-the song is the most common fault.
-- Use automation as a normal tool: sweeps, ramps and throws are what make a song move.
-- After a batch that changes the sound, run renders the bars it changed and lists their \
-problems. Fix them before the next section. levels all and repeats all before done. Fix the fault a line names. Never add an effect, a lane or a note only to make \
-a line go away: the lines are the only way you learn how the song sounds.
-- done going through is the least a song must be. Never run done a second time just to get past \
-a line that stops it once: that sends the user a fault you know about.
-- End each turn with done \"<summary>\". Say which track plays each part the user named and \
-where, what changes between sections, which sounds you shaped and which are as loaded, and what \
-is still wrong. If you know how to fix something, fix it before done instead of listing it. \
-Don't claim to have heard the song.
-- The user talks to you in the chat, so skip the note commands of the guide topic user. Messages \
-the user sends while you work come after run's output.
-- You run inside the editor. Never close, stop or restart it: that ends you too. If it stops \
-answering, ask the user to restart it.";
+## How to work
+
+- Make every part, feel and length the user named. A missing part is the first thing they
+  notice, and a reason in the summary doesn't replace it.
+- Use the genre the user asked for, never a nearby one: genre show <id> gives its tempo, parts
+  and rules. If it has no file, write one (guide topic genres). What the user asks for outranks
+  the genre file.
+- Plan first (guide topic plan): the sections, and in each section which track has which job.
+- Write one section at a time. After each batch, run lists the problems of the bars it changed.
+  Fix them before you write the next section: a song written in one go carries each fault into
+  every section.
+- Fix the fault a line names. Never add an effect, a lane or a note only to make a line go away:
+  the lines are the only way you learn how the song sounds.
+- Run levels all and repeats all before done. done going through is the least a song must be.
+  Never run done a second time just to get past a line that stops it once: that sends the user a
+  fault you know about.
+- End each turn with done "<summary>". Say which track plays each part the user named and where,
+  what changes between sections, which sounds you shaped and which are as loaded, and what is
+  still wrong. If you know how to fix something, fix it before done. Don't claim to have heard
+  the song.
+- The user talks to you in the chat, so skip the note commands of the guide topic user. Messages
+  the user sends while you work come after run's output.
+- You run inside the editor. Never close, stop or restart it: that ends you too. If it stops
+  answering, ask the user to restart it.
+
+## How music works
+
+This holds in every genre. The detail and worked examples are in the guide topics theory,
+orchestration and performance. Read them before you write notes.
+
+Parts:
+- At any moment a listener follows one main line, at most one line that answers it, a bass, one
+  harmony part and one rhythm part. In each section, give every track that plays one of these
+  jobs. A track with no job of its own stays out of that section.
+- Ten tracks that play the same chords in the same rhythm are one part played ten times. A big
+  sound comes from parts that differ in rhythm, register and tone, and from thinner sections
+  before it.
+- Double a line only for weight or colour: at the unison or the octave, on a sound with another
+  tone, and only in the sections that need it.
+
+Register:
+- Give each part its own range: bass below C3, chords from C3 to C5, the main line above the
+  chords, high colour above that. Two parts in one range cover each other.
+- Space the notes of a chord wide at the bottom and close at the top: octaves and fifths below
+  C3, thirds and seconds only above it.
+- Write each instrument where it sounds good and can play: the row that lists a sound gives its
+  range.
+
+Harmony:
+- A progression goes somewhere. The 1 chord is rest, the 4 and 2 move away, the 5 pulls back to
+  1. End a phrase on 5 to leave it open and on 1 to close it. In a minor key, the 5 chord with a
+  raised 7th (n7) pulls harder.
+- Move each voice of a chord to the nearest note of the next chord, and hold the notes two chords
+  share. Chords that all jump together from root to root sound like blocks.
+- Let the bass move against the top line where it can. The bass has the chord's root on strong
+  beats and one note at a time.
+- Colour comes from a 7th or 9th, a note held over from the last chord that then steps down, a
+  bass note that stays while the chords change, or one chord from outside the key.
+
+Melody:
+- Start from a short idea with a rhythm of its own. Repeat it, change it, and answer it.
+- Write in phrases of 2, 4 or 8 bars that end on a longer note and a rest, like a breath.
+- Move mostly by step. After a leap, step back the other way. Put the highest note once, near the
+  end of the phrase or section.
+- Put chord notes on the strong beats and pass between them on the weak ones.
+
+Playing:
+- How a note is played matters as much as which note it is. Before you write for a sound, read
+  its attack and whether it holds or fades.
+- A sound that holds (strings, brass, woodwinds, organ, choir, pads) plays phrases: the notes of
+  a phrase touch, a note the next chord keeps is held across the bar line, and the sound stops
+  only where a player would breathe or lift the bow. One note a bar with a gap at every bar line
+  is the mark of a song typed in, not played.
+- A phrase rises to a peak and falls. On a struck or plucked sound, shape it with velocity. On a
+  sound that holds, velocity sets only the start of the note: shape the phrase with a volume
+  lane, or the instrument's filter or mod wheel.
+- No player hits every note the same. Accent the strong beats, soften the notes between, and
+  change it from bar to bar.
+- A note has to last longer than the sound's attack to be heard. Give fast figures to sounds
+  with a short attack (plucked, struck, short synth notes) and long notes to slow ones.
+
+Rhythm:
+- Kick and bass work as one: the bass plays with the kick or in its gaps.
+- When one part is busy, the others hold or rest. Parts that lock into each other's gaps make a
+  groove; parts that all play every step make noise.
+- Change the last bar before a new section: a fill, a rest, a pickup.
+
+Balance:
+- The main line is heard first. Drums drive a dance, hip-hop or rock song; in orchestral and
+  acoustic music they sit under the instruments that carry the tune.
+- Set a balance with the faders. Don't raise every other track to meet one that is too loud, and
+  don't boost the low end of a part that already covers the rest.
+
+Form:
+- Each section has more or less energy than the one before it and differs from it in at least
+  two things: which parts play, the register, the rhythm, the level, the brightness.
+- Build to one biggest section and keep something for it that no other section has. Lead into
+  each change, and end on purpose."#;
+
+/// What the MCP `initialize` reply carries as the server's instructions. Clients cut this field
+/// short (Claude Code at 2048 characters), so it only says where the instructions are: the
+/// agent has them from its first prompt (the app's chat) or its first tool result (`Told`).
+pub(super) const POINTER: &str = "\
+Tools for the music editor: you make the song that is open in the editor by sending command lines. \
+The full instructions (how to work, how music works, what you have) come with your first message \
+or with the result of your first tool call here. Follow them. If you don't have them, or no longer \
+have them, call guide with the topic instructions before anything else.";
+
+/// The line above the instructions when they come with a tool result.
+pub(super) const WITH_RESULT: &str = "Your instructions for this session follow. Read them before the next call. The result of this call is under them.";
+
+/// The whole text an agent works from, for these settings: `INSTRUCTIONS`, what this computer
+/// has to make music with (`inventory`), and the guide's index. Every agent gets exactly this:
+/// the built-in agent as its system message, Claude and Codex with the first prompt of a
+/// session (`src-tauri/src/acp_mcp.rs`), and any other MCP client with its first tool result.
+pub fn instructions(settings: &Settings) -> String {
+    format!("{INSTRUCTIONS}\n\n{}\n\n{}", super::inventory::text(settings), guide::index(settings).trim_end())
+}
 
 #[derive(Clone)]
 pub(super) struct Tools {
@@ -157,7 +255,7 @@ fn tool_list() -> Vec<Tool> {
             "guide",
             "The guide to making a song. With no topic: how commands are run, the order of work and the list of \
              topics. Call it first. With a topic: that topic's commands, examples and rules. Read a topic \
-             before you do what it covers.",
+             before you do what it covers. The topic instructions gives your whole instructions again.",
             schema(json!({
                 "type": "object",
                 "properties": {"topic": {"type": "string", "description": "A topic name from the index, like clips or effects. Leave it out for the index."}},
@@ -282,6 +380,12 @@ fn agent_name(ctx: &RequestContext<RoleServer>) -> String {
         .and_then(|p| p.extensions.get::<Agent>())
         .map(|a| a.0.clone())
         .unwrap_or_else(|| "agent".into())
+}
+
+/// Whether the request's token has had the instructions (`Told`). None for a request with no
+/// token check in front of it.
+fn told_of(ctx: &RequestContext<RoleServer>) -> Option<Told> {
+    ctx.extensions.get::<http::request::Parts>().and_then(|p| p.extensions.get::<Told>()).cloned()
 }
 
 /// `3 min 5 s`, `12 s`.
@@ -646,7 +750,7 @@ impl ServerHandler for Tools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("music-editor", env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(POINTER)
     }
 
     async fn list_tools(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
@@ -659,7 +763,20 @@ impl ServerHandler for Tools {
 
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let args = request.arguments.clone().unwrap_or_default();
-        self.inner.call(&request.name, &args, &agent_name(&context), &context.ct).await
+        let result = self.inner.call(&request.name, &args, &agent_name(&context), &context.ct).await;
+        // a session that has not had the instructions gets them with its first result; when
+        // that call asks for them by name, the result is already the text
+        let asks = request.name == "guide" && args.get("topic").and_then(Value::as_str).map(str::trim) == Some("instructions");
+        match result {
+            // marked only when a result goes back, so a call that failed outright loses nothing
+            Ok(CallToolResponse::Complete(mut r)) => {
+                if told_of(&context).is_some_and(|t| t.take_first()) && !asks {
+                    r.content.insert(0, ContentBlock::text(format!("{WITH_RESULT}\n\n{}", instructions(&self.inner.settings))));
+                }
+                Ok(CallToolResponse::Complete(r))
+            }
+            other => other,
+        }
     }
 }
 
@@ -696,13 +813,10 @@ impl Direct {
             .collect()
     }
 
-    /// The server's instructions and the guide's index (the code folder's copy, else the built
-    /// one), as one text. The agent reads the topics with the `guide` tool.
+    /// The whole text an agent works from (`instructions`). The built-in agent sends it as its
+    /// system message; the app's chat sends it with the first prompt of a Claude or Codex session.
     pub fn instructions(&self) -> String {
-        let guide = guide::index(&self.tools.inner.settings);
-        format!("{INSTRUCTIONS}
-
-{guide}")
+        instructions(&self.tools.inner.settings)
     }
 
     /// The stop for new batches (the spending limit), the same one the server checks.

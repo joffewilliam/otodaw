@@ -45,7 +45,8 @@ kind: a build has to rise and a drop has to be bigger than the section before it
   `synth`).
 - A job for every part and a relation to the others: the bass locks with the kick, a second
   voice answers in the lead's gaps, a held sound sits behind short ones. Two parts with the same
-  job in the same register fight; change one or leave it out.
+  job in the same register fight; change one or leave it out (topic `orchestration`).
+- The chords of each section, and where they differ between sections (topic `theory`).
 
 When the session or the user's references show earlier songs, don't fall back on the same lead
 sound, hook rhythm and chord movement. Don't open other projects only to compare.

@@ -10,7 +10,9 @@ did nothing; an effect added only to have one makes the mix worse.
 
 1. Set the faders before any effect: `track set <t> vol=`. Start with the kick around -6, then
    bring each part in under it. The kick or the snare is the loudest hit; a lead or vocal sits a
-   few dB under; pads, hats and effects are well under.
+   few dB under; pads, hats and effects are well under. In orchestral and acoustic music the
+   tune is on top and the percussion under it: start with the main line (`drums on top`, topic
+   `orchestration`).
 2. Leave headroom. If a track's line shows a peak near 0 dBFS or `clipped`, lower the synth's
    `"Gain"` or the track's `vol=`. If `measure` says the mix arrives too hot, lower all faders by
    the same amount; don't fix it with a limiter.
@@ -86,6 +88,9 @@ send lead echo2 -14
 send lead hall -12
 ```
 
+- Every song needs a room. Parts with no reverb or delay sound like separate recordings, and
+  `done` reports a song with none as `no space`. How much is the genre's choice: a short room
+  that is hardly heard still joins the parts.
 - A return's effect is `wet=100%`: the dry sound already goes to the master.
 - No reverb on kick, sub or bass. Short room on drums, long hall on pads and leads.
 - More send puts a part further back. The lead is drier than the pad behind it.

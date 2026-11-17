@@ -205,7 +205,14 @@ def run_agent(brief: str, model: str, srv: Server, work: Path, out: Path, minute
     cfg = work / "mcp.json"
     cfg.write_text(json.dumps({"mcpServers": {SERVER_NAME: {
         "type": "http", "url": srv.url, "headers": {"Authorization": f"Bearer {srv.token}"}}}}), encoding="utf-8")
+    # the instructions go with the first message, as the app's chat sends them to every agent
+    # (editor/src-tauri/src/acp_mcp.rs, first_prompt); asking for them marks the token as told
+    instructions, failed = Mcp(srv.url, srv.token).call("guide", {"topic": "instructions"})
+    if failed:
+        sys.exit(f"the server gave no instructions: {instructions}")
+    (out / "instructions.txt").write_text(instructions, encoding="utf-8")
     first = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "text", "text": instructions},
         {"type": "text", "text": f"The song open in the music editor is {SONG} ({srv.song})."},
         {"type": "text", "text": brief},
     ]}}

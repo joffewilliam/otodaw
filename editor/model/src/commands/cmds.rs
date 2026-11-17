@@ -4968,11 +4968,11 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     // on a change made after the render
                     WholeRender::Stale => {
                         must.push(render_check::NO_WHOLE_RENDER.to_string());
-                        quality::repetition(song, &checks, None)
+                        quality::unheard_findings(song, &checks)
                     }
                     WholeRender::Never => {
                         once.push(render_check::NO_WHOLE_RENDER.to_string());
-                        quality::repetition(song, &checks, None)
+                        quality::unheard_findings(song, &checks)
                     }
                 };
                 if let Some(b) = &brief {

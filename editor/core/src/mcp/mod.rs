@@ -28,6 +28,7 @@ pub mod guide;
 mod halt;
 mod in_batch;
 mod inbox;
+mod inventory;
 pub mod levels;
 mod tools;
 mod transport;
@@ -61,11 +62,29 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Agent(pub String);
 
+/// Whether a token's session has had the instructions (`tools::instructions`). The token check
+/// puts it in the request's extensions. A session of the app's chat gets them with its first
+/// prompt and its token is marked (`Grant::told`); any other session gets them with the result
+/// of its first tool call. So every agent has them once, by a way its client can't cut short.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Told(Arc<std::sync::atomic::AtomicBool>);
+
+impl Told {
+    /// Mark the session as having them. True when it had not: the caller then sends them.
+    pub(crate) fn take_first(&self) -> bool {
+        !self.0.swap(true, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn get(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 /// The tokens the server accepts, each bound to an agent name. Cloning gives another handle to
 /// the same set. Tokens live only in memory.
 #[derive(Clone, Default)]
 pub struct Tokens {
-    set: Arc<Mutex<Vec<(String, String)>>>,
+    set: Arc<Mutex<Vec<(String, String, Told)>>>,
 }
 
 impl Tokens {
@@ -74,8 +93,9 @@ impl Tokens {
     pub fn issue(&self, name: &str) -> Result<Grant, String> {
         let token = new_token()?;
         let name = clean_name(name);
-        self.lock().push((token.clone(), name.clone()));
-        Ok(Grant { tokens: self.clone(), token, name })
+        let told = Told::default();
+        self.lock().push((token.clone(), name.clone(), told.clone()));
+        Ok(Grant { tokens: self.clone(), token, name, told })
     }
 
     /// Stop accepting every token.
@@ -93,22 +113,22 @@ impl Tokens {
     }
 
     fn revoke(&self, token: &str) {
-        self.lock().retain(|(t, _)| t != token);
+        self.lock().retain(|(t, _, _)| t != token);
     }
 
     /// The agent `got` was issued for. Compares against every token, each in constant time.
-    fn lookup(&self, got: &str) -> Option<String> {
+    fn lookup(&self, got: &str) -> Option<(String, Told)> {
         let set = self.lock();
         let mut found = None;
-        for (t, name) in set.iter() {
+        for (t, name, told) in set.iter() {
             if same(got.as_bytes(), t.as_bytes()) {
-                found = Some(name.clone());
+                found = Some((name.clone(), told.clone()));
             }
         }
         found
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String, Told)>> {
         self.set.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -118,6 +138,7 @@ pub struct Grant {
     tokens: Tokens,
     token: String,
     name: String,
+    told: Told,
 }
 
 impl Grant {
@@ -129,6 +150,16 @@ impl Grant {
     /// The agent name `commands.log` shows for this token (`agent:<name>`).
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The session has the instructions from its prompt: its tool results don't carry them.
+    pub fn told(&self) {
+        self.told.take_first();
+    }
+
+    /// Whether the session has had the instructions, by `told` or with a tool result.
+    pub fn is_told(&self) -> bool {
+        self.told.get()
     }
 
     /// The HTTP headers the session needs: `Authorization: Bearer <token>`.
@@ -460,8 +491,9 @@ async fn check_request(State(gate): State<Arc<Gate>>, mut req: Request, next: Ne
     let got = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
     let name = got.strip_prefix("Bearer ").and_then(|t| gate.tokens.lookup(t));
     match name {
-        Some(name) => {
+        Some((name, told)) => {
             req.extensions_mut().insert(Agent(name));
+            req.extensions_mut().insert(told);
             next.run(req).await
         }
         None => {

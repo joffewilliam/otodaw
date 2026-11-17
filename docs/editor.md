@@ -420,11 +420,30 @@ agent works, the chat puts your message in the inbox. The next `run` adds it aft
 `The user wrote while you worked: …` and empties the inbox. Messages still waiting when the turn
 ends go into the next prompt. After **Stop**, they go back in the chat box instead.
 
-The server's `instructions` tell the agent to read `guide` first, to use `run` instead of a shell,
-and give the one-line rules from the guide: start each turn with `changes` and `picks`, treat hand
-edits as direction, one section per batch, offer when it is a matter of taste, end with `done`.
-Claude Code and Codex both read the instructions and the tools; the guide is a tool because both
-call tools without setup.
+Every agent works from one text, whatever the model (`mcp::tools::instructions`):
+
+1. `INSTRUCTIONS` in `editor/core/src/mcp/tools.rs`: the tools, how to work (start each turn with
+   `changes` and `picks`, one section per batch, fix what a line names, end with `done`), and how
+   music works (parts, register, harmony, melody, playing, rhythm, balance, form).
+2. "What you have" (`mcp/inventory.rs`): every kind of sound, effect and tool with what it is for
+   and its guide topic. It is built when asked for: the recorded instruments are counted from
+   this computer's instrument folders, and the generated instruments, synth presets and effects
+   come from their registries. A test fails when an effect has no line or a guide topic is named
+   nowhere.
+3. The guide's index (`docs/guide/index.md`).
+
+How it reaches each agent:
+
+| Agent | How |
+|---|---|
+| Built-in agent (OpenRouter, Ollama, LM Studio) | The system message of every request. |
+| Claude and Codex in the chat | The first block of the first prompt of a session (`acp_mcp::first_prompt`). The thread remembers it (`told`), and the session's token is marked, so it is not sent again. |
+| Any other MCP client | In front of the result of its first tool call, once for each token (`mcp::Told`). |
+
+The MCP `initialize` reply carries only a short pointer (`POINTER`), because clients cut that
+field short: Claude Code keeps 2048 characters of it. `guide` with the topic `instructions` gives
+the whole text again, for a session whose context was summarised. The guide is a tool because
+every agent calls tools without setup.
 
 #### Transport and levels
 

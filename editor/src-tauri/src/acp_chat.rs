@@ -53,6 +53,9 @@ pub struct Thread {
     pub builtin: Option<String>,
     /// The agent's own session id, to load the session again later.
     pub session: Option<String>,
+    /// The session has had the agent's instructions with a prompt (`acp_mcp::first_prompt`).
+    #[serde(default)]
+    pub told: bool,
     pub created: u64,
     pub items: Vec<Item>,
 }
@@ -256,7 +259,7 @@ fn new_thread(song: &str, agent: Kind) -> Thread {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let t = now();
-    Thread { id: format!("{t}-{n}"), song: song.into(), agent, builtin: None, session: None, created: t, items: vec![] }
+    Thread { id: format!("{t}-{n}"), song: song.into(), agent, builtin: None, session: None, told: false, created: t, items: vec![] }
 }
 
 /// Fold one agent event into the thread. Returns the index of the item that changed.
@@ -716,6 +719,10 @@ impl Chat {
             }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
+        // the agent's instructions go with the first prompt of a session, the same text for
+        // every agent (acp_mcp::first_prompt)
+        let had = self.0.lock().unwrap().thread.as_ref().is_some_and(|t| t.told);
+        let instructions = if song != SETUP { acp_mcp::first_prompt(first, had, grant.as_ref()) } else { None };
                 i.live.insert(session.clone());
                 if let Some(g) = grant {
                     i.grants.insert(session.clone(), g);
@@ -738,7 +745,18 @@ impl Chat {
             });
         }
         blocks.extend(texts);
-        rt.block_on(conn.prompt(&session, blocks)).map_err(|_| conn.stderr_tail())?
+        let end = rt.block_on(conn.prompt(&session, blocks)).map_err(|_| conn.stderr_tail())?;
+        // the prompt reached the agent: this session is not sent the instructions again
+        if sent {
+            let mut i = self.0.lock().unwrap();
+            if let Some(t) = i.thread.as_mut().filter(|t| t.session.as_deref() == Some(session.as_str())) {
+                t.told = true;
+                save(t);
+            }
+        }
+        end
+        let sent = instructions.is_some();
+        blocks.extend(instructions);
     }
 }
 

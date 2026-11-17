@@ -285,9 +285,12 @@ async fn connect(srv: &McpServer, g: &Grant, client_name: &str, headers: &[(&'st
         .expect("connect")
 }
 
-/// A client for the tests that need no particular agent name.
+/// A client for the tests that need no particular agent name. Its session has had the
+/// instructions, as a session of the app's chat has (`Grant::told`), so each result is only the
+/// tool's own.
 async fn connect_as(srv: &McpServer, name: &str) -> (Client, Grant) {
     let g = srv.tokens().issue(name).unwrap();
+    g.told();
     (connect(srv, &g, "claude-code", &[]).await, g)
 }
 
@@ -434,7 +437,10 @@ async fn lists_the_tools_with_instructions() {
     let (c, _g) = connect_as(&srv, "claude").await;
     let info = c.peer_info().unwrap();
     assert_eq!(info.server_info.as_ref().unwrap().name, "music-editor");
-    assert!(info.instructions.as_deref().unwrap().contains("Call guide first, with no topic"));
+    // the initialize reply only says where the instructions are: clients cut this field short
+    let pointer = info.instructions.as_deref().unwrap();
+    assert_eq!(pointer, crate::mcp::tools::POINTER);
+    assert!(pointer.chars().count() <= 600 && pointer.contains("call guide with the topic instructions"), "{pointer}");
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
@@ -1256,11 +1262,60 @@ async fn the_guide_covers_the_new_tools_and_commands() {
             assert!(g.contains(word), "the guide topic {topic} lacks {word}");
         }
     }
-    let info = c.peer_info().unwrap();
-    let ins = info.instructions.as_deref().unwrap();
+    let (ins, err) = call(&c, "guide", json!({"topic": "instructions"})).await;
+    assert!(!err);
     for word in ["levels", "play, stop, seek, loop and record", "leave the transport to the user"] {
         assert!(ins.contains(word), "the instructions lack {word}");
     }
+    c.cancel().await.unwrap();
+}
+
+/// One text reaches every agent, whatever the model and the client: the built-in agent has it as
+/// its system message (`Direct::instructions`), the app's chat sends the same text with the first
+/// prompt of a Claude or Codex session and marks the token, and a client that never had it gets
+/// it with the result of its first tool call, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_instructions_reach_every_agent_once() {
+    let s = Scratch::new("instructions");
+    let (srv, _) = start(&s);
+    let whole = crate::mcp::tools::instructions(&s.settings);
+    assert!(whole.starts_with(crate::mcp::tools::INSTRUCTIONS) && whole.contains("## What you have") && whole.contains("# Song agent guide"));
+    // the built-in agent, under any provider's name
+    for name in ["openrouter", "ollama", "lmstudio", "claude", "codex"] {
+        assert_eq!(srv.direct(name).instructions(), whole, "{name}");
+    }
+    // a client that was not told: its first result carries the text, whatever the tool
+    for (agent, tool) in [("claude", "status"), ("codex", "guide"), ("some-other-client", "changes")] {
+        let g = srv.tokens().issue(agent).unwrap();
+        assert!(!g.is_told());
+        let c = connect(&srv, &g, agent, &[]).await;
+        assert_eq!(c.peer_info().unwrap().instructions.as_deref(), Some(crate::mcp::tools::POINTER), "{agent}");
+        let (first, _) = call(&c, tool, json!({})).await;
+        assert!(first.starts_with(crate::mcp::tools::WITH_RESULT), "{agent}: {}", &first[..80.min(first.len())]);
+        assert!(first.contains(&whole), "{agent}: the first result lacks the instructions");
+        assert!(first.len() > whole.len() + crate::mcp::tools::WITH_RESULT.len() + 2, "{agent}: the tool's own result is still there");
+        assert!(g.is_told());
+        let (second, _) = call(&c, tool, json!({})).await;
+        assert!(!second.contains("## How music works"), "{agent}: sent twice");
+        // asked for by name, it is the same text
+        let (again, err) = call(&c, "guide", json!({"topic": "instructions"})).await;
+        assert!(!err && again == whole, "{agent}");
+        c.cancel().await.unwrap();
+    }
+    // a client whose first call asks for the text gets it once, not twice
+    let g = srv.tokens().issue("claude").unwrap();
+    let c = connect(&srv, &g, "agent-eval", &[]).await;
+    let (first, err) = call(&c, "guide", json!({"topic": "instructions"})).await;
+    assert!(!err && first == whole && g.is_told());
+    let (second, _) = call(&c, "status", json!({})).await;
+    assert!(!second.contains("## How music works"));
+    c.cancel().await.unwrap();
+    // a session the app's chat told with its prompt: no result carries the text
+    let g = srv.tokens().issue("codex").unwrap();
+    g.told();
+    let c = connect(&srv, &g, "codex", &[]).await;
+    let (first, _) = call(&c, "status", json!({})).await;
+    assert!(!first.contains("## How music works") && !first.starts_with(crate::mcp::tools::WITH_RESULT), "{first}");
     c.cancel().await.unwrap();
 }
 

@@ -44,11 +44,15 @@ pub struct Checks {
     /// The pieces of the genre's drum kit, for the line that says none plays.
     pub kit: Vec<String>,
     pub genre: String,
+    /// The most the drums may measure over all the pitched tracks together, dB (`[checks]
+    /// drums_over_pitched_max_db`). None: `DRUMS_OVER_ORCHESTRA` for a song whose pitched tracks
+    /// are mostly orchestral instruments, else `DRUMS_OVER`.
+    pub drums_over_max_db: Option<f64>,
 }
 
 impl Default for Checks {
     fn default() -> Checks {
-        Checks { limits: Limits::default(), loop_bars_max: 16, new_bars_min: 20.0, drums: false, bass: false, kit: vec![], genre: String::new() }
+        Checks { limits: Limits::default(), loop_bars_max: 16, new_bars_min: 20.0, drums: false, bass: false, kit: vec![], genre: String::new(), drums_over_max_db: None }
     }
 }
 
@@ -60,7 +64,7 @@ impl Checks {
     /// From the text of a genre file. `[measured]` gives the band and width limits (the least
     /// and most its reference tracks measured); `[drums] kit` and `[bass]` say the genre has
     /// them; `[checks]` overrides: `same_bars_max`, `loop_bars_max`, `new_bars_min_percent`,
-    /// `drums`, `bass`, `mono`.
+    /// `drums`, `bass`, `mono`, `drums_over_pitched_max_db`.
     pub fn of(genre: &str, text: &str) -> Checks {
         let mut c = Checks { genre: genre.to_string(), ..Checks::default() };
         let Ok(g) = text.parse::<toml::Table>() else { return c };
@@ -106,6 +110,7 @@ impl Checks {
             if k.get("mono").and_then(|x| x.as_bool()) == Some(true) {
                 c.limits.corr_max = 1.0;
             }
+            c.drums_over_max_db = num(k.get("drums_over_pitched_max_db"));
         }
         c
     }
@@ -127,7 +132,7 @@ impl Checks {
     }
 }
 
-fn is_space(fx: &str) -> bool {
+pub(crate) fn is_space(fx: &str) -> bool {
     let w = fx.split_whitespace().next().unwrap_or("");
     !fx.trim_end().ends_with(" bypass") && ["reverb", "plate", "hall", "room", "delay", "echo", "shimmer"].iter().any(|k| w.contains(k))
 }
@@ -160,7 +165,7 @@ fn section_of(song: &Song, a: i64, b: i64) -> String {
     }
 }
 
-fn is_drum(song: &Song, name: &str) -> bool {
+pub(crate) fn is_drum(song: &Song, name: &str) -> bool {
     let Some(t) = song.tracks.iter().find(|t| t.name == name) else { return false };
     // an orchestra's drums: timpani, taiko, bass drum
     let l = format!("{} {}", t.name, t.group).to_lowercase();
@@ -612,6 +617,96 @@ pub fn notes(song: &Song) -> Vec<Finding> {
     out
 }
 
+/// `drums on top`: the most the drum tracks may measure over all the pitched tracks together, in
+/// the bars both play, when the genre file sets no `drums_over_pitched_max_db`. Drum-led styles
+/// put the kick and snare on top, so only drums that bury the rest get a line.
+pub const DRUMS_OVER: f64 = 9.0;
+/// The same for a song whose pitched tracks are mostly orchestral instruments: percussion
+/// supports the orchestra and does not measure over it.
+pub const DRUMS_OVER_ORCHESTRA: f64 = 0.0;
+/// The line is written from this many bars in which drums and pitched tracks both play.
+const DRUMS_OVER_BARS: usize = 8;
+/// The families of recorded instruments that make an orchestra.
+const ORCHESTRA: [&str; 5] = ["strings", "brass", "woodwind", "choir", "reed"];
+
+/// Half or more of the pitched tracks that play, and at least three, load a recorded instrument
+/// of an orchestral family.
+fn mostly_orchestral(song: &Song) -> bool {
+    let plays = crate::render_check::playing(song);
+    let lib = crate::instfile::library();
+    let pitched: Vec<&str> = plays.iter().copied().filter(|n| song.tracks.iter().any(|t| t.name == *n && t.kind == "track") && !is_drum(song, n)).collect();
+    let orch = pitched.iter().filter(|n| song.instrument(n).and_then(|p| lib.of_plugin(&p.id)).is_some_and(|d| ORCHESTRA.contains(&d.family.as_str()))).count();
+    orch >= 3 && orch * 2 >= pitched.len()
+}
+
+/// The drum tracks measured against all the pitched tracks together, over the bars both play.
+/// `limit`: `Checks::drums_over_max_db`, else by what the song's tracks load.
+pub fn drums_on_top(song: &Song, c: &Checks, heard: &Heard) -> Option<Finding> {
+    let limit = c.drums_over_max_db.unwrap_or_else(|| if mostly_orchestral(song) { DRUMS_OVER_ORCHESTRA } else { DRUMS_OVER });
+    drums_on_top_at(song, heard, limit, c.drums_over_max_db.is_some().then_some(c.genre.as_str()))
+}
+
+fn drums_on_top_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) -> Option<Finding> {
+    let n = heard.bars.len();
+    let (mut drum, mut pitched) = (vec![0f64; n], vec![0f64; n]);
+    let mut drum_tracks: Vec<(String, f64)> = vec![];
+    for st in heard.stems.iter().filter(|st| st.bars.len() == n && song.tracks.iter().any(|t| t.name == st.name && t.kind == "track")) {
+        let is = is_drum(song, &st.name);
+        let into = if is { &mut drum } else { &mut pitched };
+        for (i, e) in st.bars.iter().enumerate() {
+            into[i] += e;
+        }
+        if is {
+            drum_tracks.push((st.name.clone(), st.bars.iter().sum()));
+        }
+    }
+    // a bar counts when both are heard in it: over a thousandth of the loudest bar of each
+    let floor = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max) / 1000.0;
+    let (fd, fp) = (floor(&drum), floor(&pitched));
+    let both: Vec<usize> = (0..n).filter(|i| drum[*i] > fd && pitched[*i] > fp && fd > 0.0 && fp > 0.0).collect();
+    if both.len() < DRUMS_OVER_BARS {
+        return None;
+    }
+    let (d, p): (f64, f64) = (both.iter().map(|i| drum[*i]).sum(), both.iter().map(|i| pitched[*i]).sum());
+    let over = 10.0 * (d / p).log10();
+    if over <= limit + 0.5 {
+        return None;
+    }
+    drum_tracks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let names: Vec<&str> = drum_tracks.iter().map(|x| x.0.as_str()).collect();
+    let facts = track_facts(song);
+    let by = -(over - limit).ceil();
+    // one fader when the drum tracks share a group, else the loudest of them
+    let group = song.tracks.iter().find(|t| t.name == names[0]).map(|t| t.group.clone()).filter(|g| !g.is_empty() && names.iter().all(|n| song.tracks.iter().any(|t| t.name == *n && t.group == *g)) && song.tracks.iter().any(|t| t.name == *g));
+    let change = song_sound::vol_change(&facts, group.as_deref().unwrap_or(names[0]), by);
+    let (a, b) = (heard.first + both[0] as i64, heard.first + both[both.len() - 1] as i64);
+    let why = match genre {
+        Some(g) => format!("the {g} genre file allows {limit:.0} dB"),
+        None if limit <= DRUMS_OVER_ORCHESTRA => "most of this song's pitched tracks are orchestral instruments, and in an orchestra the percussion sits under the strings and brass".to_string(),
+        None => format!("more than {limit:.0} dB leaves the music as a backing for its own drums"),
+    };
+    Some(Finding::new(
+        "drums on top",
+        Tier::Once,
+        9.5,
+        format!(
+            "{} measure{} {over:.1} dB over all the pitched tracks together in the {} bars both play ({}); {why}. Turn the drums down, {change}; don't raise every other track to meet them and don't boost the drums' low end with eq. If the pitched parts are thin where the drums play, that is the arrangement (topic orchestration)",
+            names.iter().take(4).cloned().collect::<Vec<_>>().join(", "),
+            if names.len() == 1 { "s" } else { "" },
+            both.len(),
+            bars_text(a, b),
+        ),
+    ))
+}
+
+/// What the written notes show without a render: bars that only repeat, and the lines of
+/// `performance`.
+pub fn unheard_findings(song: &Song, c: &Checks) -> Vec<Finding> {
+    let mut out = repetition(song, c, None);
+    out.extend(crate::performance::findings(song, None));
+    out
+}
+
 /// How to get past lines that stop `done` once.
 pub const ONCE_HOW: &str = "do what each line says, then done (each kind of line stops done once; a done with no change to the song since is refused again)";
 
@@ -662,7 +757,15 @@ pub fn unchanged_refusal(once: &[String]) -> String {
 /// on a render of the whole song.
 pub fn heard_findings(song: &Song, c: &Checks, mut heard: Heard) -> Vec<Finding> {
     heard.whole = heard.first == 1 && heard.bars.len() as i64 == song.info.bars;
-    song_sound::findings(&heard, &parts(song), &track_facts(song), &c.limits)
+    let mut out = song_sound::findings(&heard, &parts(song), &track_facts(song), &c.limits);
+    out.extend(drums_on_top(song, c, &heard));
+    // the written notes of the bars this render plays
+    let range = (!heard.whole && heard.first > 0 && !heard.bars.is_empty()).then(|| (heard.first, heard.first + heard.bars.len() as i64 - 1));
+    if heard.whole || range.is_some() {
+        out.extend(crate::performance::findings(song, range));
+    }
+    song_sound::sort(&mut out);
+    out
 }
 
 /// The lines `levels` prints for a render file after the mix lines, the worst first.
@@ -679,6 +782,8 @@ pub fn levels_lines(song: &Song, built_in: &Path, mix: &Path, stems: Option<&Pat
 pub fn song_findings(song: &Song, c: &Checks, heard: &Heard, brief: Option<&Brief>) -> Vec<Finding> {
     let mut out = song_sound::findings(heard, &parts(song), &track_facts(song), &c.limits);
     out.extend(repetition(song, c, Some(heard)));
+    out.extend(crate::performance::findings(song, None));
+    out.extend(drums_on_top(song, c, heard));
     out.extend(roles(song, c, Some(heard), brief));
     out.extend(notes(song));
     song_sound::sort(&mut out);
@@ -897,6 +1002,79 @@ mod tests {
         // a short sketch gets no automation note
         let s = build(8, "", &[("pad", "", looped(1, 2, A))]);
         assert_eq!(kinds(&notes(&s)), Vec::<&str>::new());
+    }
+
+    /// A render of `n` bars from bar 1 with one stem a track, each at one energy in the bars it
+    /// plays (`from` to `to`, 1-based).
+    fn heard_with(n: usize, stems: &[(&str, f64, usize, usize)]) -> Heard {
+        use engine::song_sound::{BarSound, StemHeard};
+        Heard {
+            first: 1,
+            bars: vec![BarSound { e: 1.0, centroid: 1000.0 }; n],
+            shares: [20.0; 5],
+            corr: 0.3,
+            width: 30.0,
+            stems: stems
+                .iter()
+                .map(|(name, e, from, to)| StemHeard { name: name.to_string(), job: engine::stem_balance::Job::Held, bands: [1.0; 7], width: 30.0, bars: (1..=n).map(|b| if b >= *from && b <= *to { *e } else { 0.0 }).collect() })
+                .collect(),
+            whole: true,
+        }
+    }
+
+    #[test]
+    fn drums_far_over_the_pitched_tracks_get_a_line() {
+        let hold = "1 . . . . . . . . . . . . . . . | . . . . . . . . 5 . . . . . . . | 4 . . . . . . . . . . . . . . . | . . . . . . . . 3 . . . . . . .";
+        let s = build(16, "", &[("violins", "", looped(1, 4, hold)), ("horns", "", looped(1, 4, hold)), ("drums", "volume_db = -6.0", looped(1, 4, B)), ("taiko", "", looped(9, 2, B))]);
+        // violins and horns at 1 each; the drums at 10, the taiko at 0.5 in half the bars: 164 over 32 is 7.1 dB
+        let h = heard_with(16, &[("violins", 1.0, 1, 16), ("horns", 1.0, 1, 16), ("drums", 10.0, 1, 16), ("taiko", 0.5, 9, 16)]);
+        // a drum-led style allows 9 dB
+        assert!(drums_on_top(&s, &Checks::default(), &h).is_none());
+        // a genre file that allows 3
+        let c = Checks { drums_over_max_db: Some(3.0), genre: "cinematic_orchestral".into(), ..Checks::default() };
+        let f = drums_on_top(&s, &c, &h).unwrap();
+        assert_eq!((f.kind, f.tier), ("drums on top", Tier::Once));
+        assert!(f.line.starts_with("drums on top: drums, taiko measure 7.1 dB over all the pitched tracks together in the 16 bars both play (bars 1-16); the cinematic_orchestral genre file allows 3 dB. Turn the drums down, track set drums vol=-11 (it is -6 now)"), "{}", f.line);
+        // an orchestra's limit of 0, by what the tracks load
+        let f = drums_on_top_at(&s, &h, DRUMS_OVER_ORCHESTRA, None).unwrap();
+        assert!(f.line.contains("in an orchestra the percussion sits under the strings and brass") && f.line.contains("track set drums vol=-14"), "{}", f.line);
+        // drums that bury everything stop a drum-led song too
+        let loud = heard_with(16, &[("violins", 1.0, 1, 16), ("horns", 1.0, 1, 16), ("drums", 40.0, 1, 16)]);
+        assert!(drums_on_top(&s, &Checks::default(), &loud).unwrap().line.contains("more than 9 dB leaves the music as a backing for its own drums"));
+        // drums under the orchestra, drums alone, and fewer than 8 bars together
+        let under = heard_with(16, &[("violins", 1.0, 1, 16), ("horns", 1.0, 1, 16), ("drums", 1.5, 1, 16)]);
+        assert!(drums_on_top(&s, &c, &under).is_none());
+        let alone = heard_with(16, &[("violins", 1.0, 9, 16), ("drums", 10.0, 1, 8)]);
+        assert!(drums_on_top(&s, &c, &alone).is_none());
+        let short = heard_with(16, &[("violins", 1.0, 1, 6), ("drums", 10.0, 1, 16)]);
+        assert!(drums_on_top(&s, &c, &short).is_none());
+        // the genre file's key is read
+        assert_eq!(Checks::of("x", "[checks]\ndrums_over_pitched_max_db = 3\n").drums_over_max_db, Some(3.0));
+        assert_eq!(Checks::of("x", "[checks]\nloop_bars_max = 32\n").drums_over_max_db, None);
+        let shipped = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres/cinematic_orchestral.toml")).unwrap();
+        assert_eq!(Checks::of("cinematic_orchestral", &shipped).drums_over_max_db, Some(3.0));
+    }
+
+    #[test]
+    fn the_lines_about_the_written_notes_are_in_what_done_and_levels_read() {
+        // 8 tracks typed in bar by bar, the same rhythm on each
+        let bar_by_bar = "1 . . . . . . . . . . . . . . - | 4 . . . . . . . . . . . . . . - | 5 . . . . . . . . . . . . . . - | 3 . . . . . . . . . . . . . . -";
+        let names = ["violins", "violas", "cellos", "horns", "trumpets", "trombones", "organ", "choir"];
+        let tracks: Vec<(&str, &str, Vec<(i64, i64, String)>)> = names.iter().map(|n| (*n, "", looped(1, 8, bar_by_bar))).collect();
+        let s = build(32, "", &tracks);
+        let c = Checks::default();
+        // no render: done still reads the notes
+        let f = unheard_findings(&s, &c);
+        assert!(kinds(&f).contains(&"same rhythm") && kinds(&f).contains(&"no space"), "{f:#?}");
+        // a render of the whole song
+        let stems: Vec<(&str, f64, usize, usize)> = names.iter().map(|n| (*n, 1.0, 1, 32)).collect();
+        let f = song_findings(&s, &c, &heard_with(32, &stems), None);
+        assert!(kinds(&f).contains(&"same rhythm") && kinds(&f).contains(&"no space"), "{f:#?}");
+        // levels on bars 9-16 lists what those bars show, and leaves the whole-song lines out
+        let mut part = heard_with(8, &stems.iter().map(|x| (x.0, 1.0, 1, 8)).collect::<Vec<_>>());
+        part.first = 9;
+        let f = heard_findings(&s, &c, part);
+        assert!(kinds(&f).contains(&"same rhythm") && !kinds(&f).contains(&"no space"), "{f:#?}");
     }
 
     #[test]

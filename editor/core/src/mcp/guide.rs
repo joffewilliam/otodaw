@@ -9,8 +9,18 @@
 
 use crate::settings::Settings;
 
-/// The longest index the `guide` tool may give, in characters.
-pub const INDEX_LIMIT: usize = 4000;
+/// The longest index the `guide` tool may give, in characters. It is the last part of every
+/// agent's instructions, so it stays a list: one line a topic.
+pub const INDEX_LIMIT: usize = 4500;
+/// The longest `tools::INSTRUCTIONS`, in characters. It was 3500 while it held only the tool
+/// rules. It now also holds what makes music sound played and arranged (parts, register, harmony,
+/// melody, playing, rhythm, balance, form): eight short lists that every model needs before its
+/// first note, because a model that doesn't know to look for a topic never reads it. The whole
+/// text (`tools::instructions`: this, what the computer has, the index) stays under
+/// `WHOLE_LIMIT`, about 4,500 tokens, sent once a session.
+pub const INSTRUCTIONS_LIMIT: usize = 9000;
+/// The longest whole text an agent works from, in characters.
+pub const WHOLE_LIMIT: usize = 18000;
 /// The longest topic file, in characters.
 pub const TOPIC_LIMIT: usize = 9000;
 
@@ -27,6 +37,8 @@ const TOPICS: &[(&str, &str)] = topics![
     "running",
     "song",
     "plan",
+    "theory",
+    "orchestration",
     "genres",
     "riddim",
     "sounds",
@@ -41,6 +53,7 @@ const TOPICS: &[(&str, &str)] = topics![
     "audio_clips",
     "notes",
     "writing",
+    "performance",
     "roll",
     "patterns",
     "named_patterns",
@@ -134,6 +147,10 @@ pub fn topic(s: &Settings, name: &str) -> Result<String, String> {
     if name == "index" {
         return Ok(index(s));
     }
+    // not a file: the agent's whole instructions again, for a session that has lost them
+    if name == "instructions" {
+        return Ok(super::tools::instructions(s));
+    }
     is_name(&name)
         .then(|| read(s, &name, built(&name)))
         .flatten()
@@ -185,7 +202,7 @@ mod tests {
 
     #[test]
     fn every_topic_file_is_short() {
-        assert_eq!(TOPICS.len(), 33);
+        assert_eq!(TOPICS.len(), 36);
         for (name, text) in TOPICS {
             let n = without_test_marks(text).chars().count();
             assert!(n <= TOPIC_LIMIT, "{name} has {n} characters");
@@ -197,15 +214,43 @@ mod tests {
     #[test]
     fn the_instructions_are_short_and_name_topics_that_exist() {
         let ins = crate::mcp::tools::INSTRUCTIONS;
-        assert!(ins.chars().count() <= 3500, "the instructions have {} characters", ins.chars().count());
-        let mut named = 0;
-        for (i, _) in ins.match_indices("guide topic ") {
-            let name: String = ins[i + "guide topic ".len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-            assert!(TOPICS.iter().any(|(n, _)| *n == name), "the instructions name the topic '{name}', which the guide lacks");
-            named += 1;
+        assert!(ins.chars().count() <= INSTRUCTIONS_LIMIT, "the instructions have {} characters", ins.chars().count());
+        let named = crate::mcp::inventory::topics_named(ins);
+        for name in &named {
+            assert!(TOPICS.iter().any(|(n, _)| n == name), "the instructions name the topic '{name}', which the guide lacks");
         }
-        assert!(named >= 3);
+        assert!(named.len() >= 6, "{named:?}");
         assert!(!ins.contains("daw.py"));
+        // one text for every model: nothing in it is worded for one of them
+        for word in ["Claude", "Codex", "GPT", "Anthropic", "OpenAI", "Gemini", "Ollama"] {
+            assert!(!ins.contains(word), "the instructions name {word}");
+        }
+        // the music knowledge and the working rules are both there
+        for part in ["## Tools", "## How to work", "## How music works", "Parts:", "Register:", "Harmony:", "Melody:", "Playing:", "Rhythm:", "Balance:", "Form:", "one section at a time"] {
+            assert!(ins.contains(part), "the instructions lack {part}");
+        }
+    }
+
+    /// The whole text: the instructions, what the computer has, then the index. Every topic is
+    /// named in it, so no tool is one an agent has to stumble on.
+    #[test]
+    fn the_whole_text_names_every_topic_and_is_what_the_topic_instructions_gives() {
+        for on in [false, true] {
+            let (s, d) = settings(if on { "whole_on" } else { "whole_off" }, on);
+            let whole = crate::mcp::tools::instructions(&s);
+            assert!(whole.chars().count() <= WHOLE_LIMIT, "the whole text has {} characters", whole.chars().count());
+            assert!(whole.starts_with(crate::mcp::tools::INSTRUCTIONS));
+            let (have, index_at) = (whole.find("## What you have").unwrap(), whole.find("# Song agent guide").unwrap());
+            assert!(have < index_at);
+            assert!(whole.ends_with(index(&s).trim_end()));
+            assert_eq!(topic(&s, "instructions").unwrap(), whole);
+            // before the index, the text says what each topic is for
+            let named = crate::mcp::inventory::topics_named(&whole[..index_at]);
+            for name in topics(&s) {
+                assert!(named.contains(&name), "the topic '{name}' is named nowhere in the instructions before the index: give it a line in mcp/inventory.rs");
+            }
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

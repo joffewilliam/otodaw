@@ -125,6 +125,11 @@ impl Bars {
     }
 }
 
+/// Where a clip starts and how long it is, in beats from the song start, for `performance`.
+pub(crate) fn clip_span(tm: &Timing, c: &Clip) -> (f64, f64) {
+    (clip_start(tm, c), clip_len(tm, c))
+}
+
 /// What every track plays in every bar, for `quality`: the tracks; by track then bar - 1 an id
 /// of what plays (equal ids play the same; 0 is nothing); and whether the bar only holds notes
 /// that started earlier.

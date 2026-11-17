@@ -61,6 +61,24 @@ pub fn grant(kind: Kind) -> Option<Grant> {
     }
 }
 
+/// The agent's instructions, for the prompt that carries them: the text the built-in agent has
+/// as its system message (`Direct::instructions`), word for word, for Claude and Codex alike.
+/// An adapter's own channels can't be relied on for it: Claude Code cuts an MCP server's
+/// instructions at 2048 characters, and nothing says Codex shows them to its model at all.
+///
+/// `new_session`: the session was made for this prompt. `had`: the thread's agent session has
+/// had the text before. Some when this prompt has to carry it: a new session, or a thread from
+/// before the text went out this way. Either way the session's token is marked, so the server
+/// does not add the text to a tool result as it does for a client that never had it. None when
+/// there is no server.
+pub fn first_prompt(new_session: bool, had: bool, grant: Option<&Grant>) -> Option<String> {
+    let l = LINK.get()?;
+    if let Some(g) = grant {
+        g.told();
+    }
+    (new_session || !had).then(|| l.direct.instructions())
+}
+
 /// Hand a message typed during a turn to the server's inbox; its `run` tool gives it to the
 /// agent after the next command batch. False when there is no server.
 pub fn inbox_push(text: &str) -> bool {
@@ -169,6 +187,32 @@ pub(crate) mod tests {
         assert_eq!(back["_meta"]["claudeCode"]["options"]["allowedTools"][0], "mcp__music-editor");
         assert!(session_servers(false, Some(&g)).is_empty(), "an agent without HTTP servers gets none");
         assert!(session_servers(true, None).is_empty());
+    }
+
+    /// Claude and Codex get the one text the built-in agent has, once a session.
+    #[test]
+    fn the_first_prompt_carries_the_same_instructions_for_every_agent() {
+        let srv = server();
+        let whole = srv.direct("openrouter").instructions();
+        assert!(whole.contains("## How music works") && whole.contains("## What you have") && whole.contains("# Song agent guide"));
+        for kind in [Kind::Claude, Kind::Codex] {
+            // a new session: the prompt carries the text, and the token is marked
+            let g = grant(kind).unwrap();
+            assert!(!g.is_told());
+            assert_eq!(first_prompt(true, false, Some(&g)).as_deref(), Some(whole.as_str()), "{kind:?}");
+            assert!(g.is_told());
+            // a session loaded again that had it: nothing is sent twice, by prompt or by tool result
+            let g = grant(kind).unwrap();
+            assert_eq!(first_prompt(false, true, Some(&g)), None);
+            assert!(g.is_told());
+            // a thread from before this: its next prompt carries it
+            assert_eq!(first_prompt(false, false, None).as_deref(), Some(whole.as_str()));
+            // a new session on a thread that had it (the old session could not be loaded)
+            assert_eq!(first_prompt(true, true, None).as_deref(), Some(whole.as_str()));
+        }
+        // nothing in the session's set-up differs by agent beyond the tool permission
+        assert_eq!(session_meta(Kind::Codex), None);
+        assert!(!session_meta(Kind::Claude).unwrap().to_string().contains("systemPrompt"));
     }
 
     #[test]
