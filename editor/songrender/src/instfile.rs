@@ -425,7 +425,7 @@ pub fn sounds_file() -> PathBuf {
 }
 
 /// The measurement's version: raise it when what is measured changes, and kept results are redone.
-const TEST: u64 = 1;
+const TEST: u64 = 2;
 static SOUNDS_WRITE: Mutex<()> = Mutex::new(());
 
 /// Changes when the definition or one of its audio files changes.
@@ -447,7 +447,7 @@ fn sound_key(def: &Def) -> String {
 }
 
 fn facts_json(f: &SoundFacts) -> serde_json::Value {
-    serde_json::json!({ "sounds": f.sounds, "low": f.low, "high": f.high, "attack_ms": f.attack_ms, "sustains": f.sustains, "tone": f.tone, "fingerprint": f.fingerprint, "mean_hz": f.mean_hz, "decay_ms": f.decay_ms, "noise": f.noise, "pitch": f.pitch, "off_semis": f.off_semis, "off_cents": f.off_cents })
+    serde_json::json!({ "sounds": f.sounds, "low": f.low, "high": f.high, "attack_ms": f.attack_ms, "sustains": f.sustains, "hold_ms": f.hold_ms, "tone": f.tone, "fingerprint": f.fingerprint, "mean_hz": f.mean_hz, "decay_ms": f.decay_ms, "noise": f.noise, "pitch": f.pitch, "off_semis": f.off_semis, "off_cents": f.off_cents })
 }
 
 fn facts_from(v: &serde_json::Value) -> Option<SoundFacts> {
@@ -457,6 +457,7 @@ fn facts_from(v: &serde_json::Value) -> Option<SoundFacts> {
         high: v["high"].as_i64()?,
         attack_ms: v["attack_ms"].as_i64()?,
         sustains: v["sustains"].as_bool()?,
+        hold_ms: v["hold_ms"].as_i64().unwrap_or(0),
         tone: v["tone"].as_str()?.to_string(),
         load_ms: 0,
         fingerprint: v["fingerprint"].as_str().unwrap_or_default().to_string(),
@@ -567,6 +568,7 @@ pub fn measure_device<D: engine::Device + ?Sized>(mut s: Box<D>, keys: Vec<u8>, 
             high: m.high as i64,
             attack_ms: m.held.attack_ms,
             sustains: m.held.sustains && !one_shots,
+            hold_ms: 0,
             tone: m.held.tone,
             load_ms: 0,
             fingerprint: m.held.fingerprint,
@@ -601,7 +603,46 @@ pub fn measure(def: &Arc<Def>) -> Result<SoundFacts, String> {
     };
     // a hit that plays to its end whatever the note's length does not sustain, however short it is
     let one_shots = def.zones.iter().all(|z| z.one_shot);
-    measure_device(Box::new(s), keys, held_key, one_shots)
+    let mut f = measure_device(Box::new(s), keys, held_key, one_shots)?;
+    if f.sustains {
+        f.hold_ms = hold_ms(def);
+    }
+    Ok(f)
+}
+
+/// The length of an audio file in seconds: from its header, else by reading all of it.
+fn file_seconds(path: &Path) -> Option<f64> {
+    let mut head = [0u8; 4];
+    {
+        use std::io::Read;
+        std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    }
+    if &head == b"fLaC" {
+        let info = claxon::FlacReader::open(path).ok()?.streaminfo();
+        if let Some(n) = info.samples.filter(|_| info.sample_rate > 0) {
+            return Some(n as f64 / info.sample_rate as f64);
+        }
+    }
+    let (ch, rate) = decode(path).ok()?;
+    Some(ch.first()?.len() as f64 / rate)
+}
+
+/// Milliseconds a held note of `def` plays before its recording ends: the shortest of the notes
+/// whose zone has no loop, each on the highest key of its zone, where the file plays fastest.
+/// 0 when every zone loops, so a note plays for as long as it is held, and for a kit.
+pub fn hold_ms(def: &Def) -> i64 {
+    if def.kind == Kind::Kit {
+        return 0;
+    }
+    let mut seconds: HashMap<&str, Option<f64>> = HashMap::new();
+    let mut least: Option<f64> = None;
+    for z in def.zones.iter().filter(|z| z.loop_frames.is_none() && !z.one_shot) {
+        let Some(s) = *seconds.entry(z.file.as_str()).or_insert_with(|| file_seconds(&def.dir.join(&z.file))) else { continue };
+        let speed = 2f64.powf((z.keys.1 as f64 - z.root + z.tune / 100.0) / 12.0);
+        let held = s / speed;
+        least = Some(least.map_or(held, |l: f64| l.min(held)));
+    }
+    least.map_or(0, |s| ((s * 1000.0).round() as i64).max(1))
 }
 
 /// Drop the kept measurement of instrument `id`. Whether there was one.

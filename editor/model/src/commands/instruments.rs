@@ -285,7 +285,12 @@ fn level(ask: Ask, f: &SoundFacts) -> Option<f64> {
             d if d >= 700 => 0.5,
             _ => 0.0,
         },
-        Ask::Held => f.sustains as u8 as f64,
+        // a note that ends with its recording holds, but not for as long as it is held
+        Ask::Held => match (f.sustains, f.hold_ms) {
+            (true, 0) => 1.0,
+            (true, _) => 0.5,
+            _ => 0.0,
+        },
         Ask::Noisy if has_new_facts(f) => match f.noise {
             n if n >= 0.3 => 1.0,
             n if n >= 0.15 => 0.5,
@@ -505,6 +510,9 @@ fn facts_text(f: &SoundFacts) -> String {
 fn facts_text_as(f: &SoundFacts, names: bool) -> String {
     let mut bits = vec![f.tone.clone()];
     bits.push(match (f.sustains, f.decay_ms) {
+        // its recordings end: the fade when that comes first, else how long a note plays
+        (true, d) if f.hold_ms > 0 && d > 0 && d < f.hold_ms => format!("fades out in {d} ms"),
+        (true, _) if f.hold_ms > 0 => format!("holds {:.1} s", f.hold_ms as f64 / 1000.0),
         (true, _) => "sustains".into(),
         (false, d) if d > 0 => format!("fades out in {d} ms"),
         _ => "fades".into(),
@@ -1065,6 +1073,12 @@ mod tests {
     fn the_row_says_what_was_measured_about_the_pitch() {
         let f = facts("warm", 5, true);
         assert_eq!(facts_text(&f), "warm, sustains, attack 5 ms, plays notes 24-96");
+        // an instrument file whose recordings end says how long a note plays, not "sustains"
+        assert_eq!(facts_text(&SoundFacts { hold_ms: 5940, ..f.clone() }), "warm, holds 5.9 s, attack 5 ms, plays notes 24-96");
+        assert_eq!(facts_text(&SoundFacts { hold_ms: 5940, decay_ms: 9000, ..f.clone() }), "warm, holds 5.9 s, attack 5 ms, plays notes 24-96");
+        assert_eq!(facts_text(&SoundFacts { hold_ms: 5940, decay_ms: 3000, ..f.clone() }), "warm, fades out in 3000 ms, attack 5 ms, plays notes 24-96");
+        assert_eq!(level(Ask::Held, &f), Some(1.0));
+        assert_eq!(level(Ask::Held, &SoundFacts { hold_ms: 5940, ..f.clone() }), Some(0.5));
         let at = |pitch: &str, off_semis: i64, off_cents: f64| facts_text(&SoundFacts { pitch: pitch.into(), off_semis, off_cents, mean_hz: 900.0, ..f.clone() });
         assert_eq!(at("follows", 0, 4.0), "warm, sustains, attack 5 ms, plays notes 24-96");
         assert_eq!(at("follows", -12, 0.0), "warm, sustains, attack 5 ms, plays notes 24-96, sounds an octave lower than written");

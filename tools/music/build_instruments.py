@@ -36,12 +36,14 @@ import soundfile as sf
 from scipy import signal
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import sample_loop  # noqa: E402
 REPO = HERE.parent.parent
 RECIPES = REPO / "instruments_src"
 OUT = REPO / "instruments"
 REPORTS = REPO / "reports" / "instruments"
 # raise it when the processing changes, so every instrument is built again
-VERSION = 13
+VERSION = 14
 BUILT_BY = "# Built by tools/music/build_instruments.py"
 
 # The loudness every instrument is set to: the loudest 400 ms of a mezzo-forte (velocity 80)
@@ -661,8 +663,12 @@ def notes_by_pitch(entries, part, opts, cache, notes_out):
 
 
 def prepared(e, opts, cache):
-    """A source file read, at 48 kHz or less, trimmed and shortened: (audio, rate, loop)."""
-    key = str(e["path"])
+    """A source file read, at 48 kHz or less, trimmed and shortened: (audio, rate, loop).
+    With `_full` in the options (a pitched instrument, whose files `auto_loops` shortens or
+    loops later) it is not shortened: it is cut, with no fade, half a second after
+    `max_seconds` times `_full`."""
+    full = opts.get("_full", 0)
+    key = (str(e["path"]), full)
     if key not in cache:
         if e.get("mics"):
             parts = [(read_audio(m), g) for m, g in e["mics"]]
@@ -685,8 +691,10 @@ def prepared(e, opts, cache):
             x = x[skip:]
             loop = (loop[0] - skip, loop[1] - skip) if loop else None
         x, loop, _ = trim(x, sr2, loop, start_db=opts.get("start_db", -40.0), pre_ms=opts.get("pre_ms", 3.0))
-        if not loop:
+        if not loop and not full:
             x = shorten(x, sr2, opts.get("max_seconds", 0), opts.get("fade_seconds", 0.5))
+        elif not loop and opts.get("max_seconds", 0) > 0:
+            x = x[:int((opts["max_seconds"] * full + 0.5) * sr2)]
         cache[key] = (x, sr2, loop)
     return cache[key]
 
@@ -715,6 +723,95 @@ def loops_of(part, recipe, tools, entries):
             e["offset"] = int(ops["offset"])
 
 
+# A recording with no loop may give way to the recording of a note at most this far away.
+NEAR_SEMIS = 4
+
+
+def auto_loops(files, missing, notes, crossfade_ms=10):
+    """Loop or shorten the files of a pitched instrument: (name, audio, rate, loop, zone) each.
+
+    A loop from the source is played round as the player plays it (a linear crossfade of
+    `crossfade_ms`) and checked like a loop the build finds (`sample_loop.check`). One that
+    doesn't pass gives way to a loop the build finds in the same audio, when there is one that
+    passes; else it stays, with a note.
+
+    The files with no loop are taken part by part. A part is sustained when most of its
+    recordings have a steady part and the level of that part falls, in the middle recording,
+    slower than 2 dB a second (`sample_loop.DECAY_DB_S`); a piano, a harp or a plucked string
+    falls faster. `auto_loop = true` or `false` in the recipe (`[options]` or a part) says it
+    instead. Every recording of a sustained part gets a loop (`sample_loop.find_loop`), which
+    is checked by playing it round. One with no loop that passes goes into `missing` and is
+    gives way to the looped recording of the nearest note of its part and dynamic, at most
+    `NEAR_SEMIS` away (a note says so); with none, it goes into `missing` and is shortened to
+    `max_seconds`, like the recordings of a part that decays.
+    Returns {part: (sustained, the middle slope)}."""
+    by = defaultdict(list)
+    for i, f in enumerate(files):
+        by[f[4]["_part"]].append(i)
+    said = {}
+    for part, idxs in sorted(by.items()):
+        popts = files[idxs[0]][4]["_opts"]
+        mode = popts.get("auto_loop")
+        for i in idxs:
+            name, x, sr, loop, z = files[i]
+            if loop is None or mode is False:
+                continue
+            hz = 440.0 * 2 ** ((z["_pitch"] - 69) / 12)
+            ls, le = loop
+            n = min(int(crossfade_ms / 1000 * sr), ls, le - ls)
+            played = x
+            if n > 0:
+                played = x.copy()
+                t = (np.arange(n) / n)[:, None]
+                played[le - n:le] = x[le - n:le] * (1 - t) + x[ls - n:ls] * t
+            problem, _ = sample_loop.check(played, sr, ls, le, max(n, 1), hz, yin)
+            if problem is None:
+                continue
+            y, found, got = sample_loop.find_loop(x, sr, hz, None, yin)
+            if y is not None:
+                z["auto_loop"] = got
+                z["replaced"] = problem
+                files[i] = (name, y, sr, found, z)
+            else:
+                notes.append(f"{name} ({z['src']}): the source's loop stays though {problem}; no other loop passed ({got})")
+        todo = [i for i in idxs if files[i][3] is None]
+        if not todo:
+            continue
+        slopes = sorted(st["slope"] for st in (sample_loop.steady(files[i][1], files[i][2]) for i in todo) if st and st["seconds"] > 0)
+        mid = slopes[len(slopes) // 2] if slopes else -99.0
+        sustained = bool(mode) if mode is not None else (len(slopes) * 2 > len(todo) and mid >= sample_loop.DECAY_DB_S)
+        said[part] = (sustained, round(mid, 2))
+        max_s = popts.get("max_seconds", 0)
+        none = []
+        for i in todo:
+            name, x, sr, _, z = files[i]
+            if sustained:
+                hz = 440.0 * 2 ** ((z["_pitch"] - 69) / 12)
+                y, loop, got = sample_loop.find_loop(x, sr, hz, int(max_s * sr) if max_s > 0 else None, yin)
+                if y is not None:
+                    z["auto_loop"] = got
+                    files[i] = (name, y, sr, loop, z)
+                    continue
+                none.append((i, got))
+            files[i] = (name, shorten(x, sr, max_s, popts.get("fade_seconds", 0.5)), sr, None, z)
+        # a recording with no loop gives way to the looped recording of a near note of the same
+        # part and dynamic, at most NEAR_SEMIS away, which then plays this one's keys too
+        for i, got in none:
+            name, _, _, _, z = files[i]
+            near = [j for j in idxs if j != i and files[j][3] is not None and files[j][4]["vel"] == z["vel"] and abs(files[j][4]["_pitch"] - z["_pitch"]) <= NEAR_SEMIS + 0.5]
+            if not near:
+                missing.append(f"{name} ({z['src']}): {got}")
+                continue
+            # a higher note first: played lower it turns darker, and a soft layer played higher
+            # would turn brighter than the loud layer of its keys
+            j = min(near, key=lambda j: (files[j][4]["_pitch"] < z["_pitch"], abs(files[j][4]["_pitch"] - z["_pitch"]), files[j][4]["rr"] != z["rr"], j))
+            _, y, sr, loop, zj = files[j]
+            notes.append(f"{name} ({z['src']}) has no loop ({got}): its keys play the recording of {files[j][0]} ({zj['src']})")
+            z.update(root=zj["root"], tune=zj["tune"], gain=zj["gain"], src=zj["src"], _pitch=zj["_pitch"], auto_loop=zj.get("auto_loop"), borrowed=files[j][0])
+            files[i] = (name, y, sr, loop, z)
+    return said
+
+
 def vel_splits(n):
     """Velocity ranges of n layers, soft to loud, that meet."""
     return [(1 if j == 0 else 1 + (127 * j) // n, (127 * (j + 1)) // n) for j in range(n)]
@@ -741,7 +838,10 @@ def build_pitched(recipe, tools, out_dir, log):
     blend = recipe.get("blend", False)
     all_parts, sampled = [], []
     for part in parts:
-        popts = {**opts, **{k: v for k, v in part.items() if k in ("octave", "max_seconds", "fade_seconds", "start_db", "pre_ms")}}
+        popts = {**opts, **{k: v for k, v in part.items() if k in ("octave", "max_seconds", "fade_seconds", "start_db", "pre_ms", "auto_loop")}}
+        # the audio stays whole until `auto_loops`; a blend's is cut later still, since a
+        # recording played higher gets shorter
+        popts["_full"] = round(2 ** (part.get("reach", 4) / 12), 3) if recipe.get("blend", False) else 1
         entries = collect(part, recipe, tools)
         loops_of(part, recipe, tools, entries)
         if any("label" in e for e in entries):
@@ -786,7 +886,7 @@ def build_pitched(recipe, tools, out_dir, log):
 
     files = []  # (file name, audio, rate, loop, zone fields)
     if not blend:
-        for ap in all_parts:
+        for pi, ap in enumerate(all_parts):
             part, popts, entries, dyns = ap["part"], ap["opts"], ap["entries"], ap["dyns"]
             roots = thin({e["note"] for e in entries}, part.get("step", step))
             spans = key_spans(roots, *ap["keys"])
@@ -801,7 +901,7 @@ def build_pitched(recipe, tools, out_dir, log):
                         e = next(e for e in entries if e["note"] == root and e["dyn"] == d and e["rr"] == r)
                         x, sr, loop = measured(e, popts)
                         name = f"{tag}{key_name(root).replace('#', 's')}_{len(here) > 1 and 'v%d' % (here.index(d) + 1) or 'v1'}{'_rr%d' % slot if len(rrs) > 1 else ''}.flac"
-                        z = {"root": root, "keys": span, "vel": (v0, v1) if len(here) > 1 else None, "rr": slot if len(rrs) > 1 else None, "tune": round((root - e["pitch"]) * 100, 1), "gain": part.get("gain_db", 0.0), "src": e["path"].name}
+                        z = {"root": root, "keys": span, "vel": (v0, v1) if len(here) > 1 else None, "rr": slot if len(rrs) > 1 else None, "tune": round((root - e["pitch"]) * 100, 1), "gain": part.get("gain_db", 0.0), "src": e["path"].name, "_part": pi, "_opts": popts, "_pitch": e["pitch"]}
                         files.append((name, x, sr, loop, z))
     else:
         layers = max(len(ap["dyns"]) for ap in all_parts)
@@ -855,9 +955,11 @@ def build_pitched(recipe, tools, out_dir, log):
                     if opts.get("tune", True):
                         notes_out.append(f"{name}: pitch of the mix not measured")
                     pm = float(root)
-                z = {"root": root, "keys": span, "vel": (v0, v1) if layers > 1 else None, "rr": None, "tune": round((root - pm) * 100, 1), "gain": 0.0, "src": " + ".join(used)}
+                z = {"root": root, "keys": span, "vel": (v0, v1) if layers > 1 else None, "rr": None, "tune": round((root - pm) * 100, 1), "gain": 0.0, "src": " + ".join(used), "_part": 0, "_opts": opts, "_pitch": pm}
                 files.append((name, mix, rate, None, z))
 
+    missing = []
+    said = auto_loops(files, missing, notes_out, recipe.get("loop_crossfade_ms", 10))
     stereo = opts.get("mono", "auto")
     mono = all(is_mono(f[1]) for f in files) if stereo == "auto" else bool(stereo)
     bits = opts.get("bits", "auto")
@@ -871,7 +973,15 @@ def build_pitched(recipe, tools, out_dir, log):
         z["loud1"] = loud_db(x[:sr], sr) + CEILING_DB - 20 * np.log10(max(np.max(np.abs(x)), 1e-12))
         zones.append(z)
     even_layers(zones, opts, notes_out)
-    return zones, {"mono": mono, "bits": bits, "notes": notes_out, "spans": sampled, "dynamics": max(len(ap["dyns"]) for ap in all_parts) if not blend else layers}
+    made = [z["auto_loop"] for z in zones if z.get("auto_loop")]
+    loops = {"sustained": any(s for s, _ in said.values()), "slopes": [m for _, m in said.values()], "found": len(made), "missing": missing,
+             "replaced": {z["file"]: z["replaced"] for z in zones if z.get("replaced")},
+             "files": {z["file"]: z["auto_loop"] for z in zones if z.get("auto_loop")}}
+    if made:
+        loops.update(seconds=[min(g["loop_s"] for g in made), max(g["loop_s"] for g in made)], fade_ms=[min(g["fade_ms"] for g in made), max(g["fade_ms"] for g in made)],
+                     in_step=sum(1 for g in made if g["in_step"]), worst_bump_db=max(g["bump_db"] for g in made), worst_step_db=max(abs(g["step_db"]) for g in made),
+                     worst_pitch_cents=max((g["pitch_cents"] for g in made if "pitch_cents" in g), default=None))
+    return zones, {"mono": mono, "bits": bits, "notes": notes_out, "spans": sampled, "dynamics": max(len(ap["dyns"]) for ap in all_parts) if not blend else layers, "auto_loops": loops}
 
 
 def even_layers(zones, opts, notes):
@@ -1066,7 +1176,7 @@ def build_one(args):
         res = {"id": iid, "ok": True, "stamp": stamp(recipe_path), "name": recipe["name"], "family": recipe["family"], "kind": recipe["kind"], "source": sorted({recipe.get("source")} | {p.get("source") for p in recipe.get("parts", []) + recipe.get("keys", [])} - {None}),
                "licence": recipe["licence"], "credit": recipe["credit"], "bytes": folder_bytes(out_dir), "files": len({z["file"] for z in zones}), "range": [min(z["keys"][0] for z in zones), max(z["keys"][1] for z in zones)],
                "dynamics": info["dynamics"], "mono": info["mono"], "bits": info["bits"], "rate": sorted({z["rate"] for z in zones}), "gain_db": gain, "level_note": limited, "loops": sum(1 for z in zones if z.get("loop")),
-               "largest_tune_cents": max(tunes, default=0.0), "notes": info["notes"], "spans": info.get("spans", [])}
+               "largest_tune_cents": max(tunes, default=0.0), "notes": info["notes"], "spans": info.get("spans", []), "auto_loops": info.get("auto_loops")}
     except (Problem, ValueError, KeyError, OSError) as e:
         if out_dir.exists():
             shutil.rmtree(out_dir, ignore_errors=True)
@@ -1192,7 +1302,7 @@ def cargo_test(env_extra, only):
     return subprocess.run(cmd, cwd=REPO / "editor", env=env).returncode
 
 
-SOUND_KEYS = ("tone", "attack_ms", "sustains", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents")
+SOUND_KEYS = ("tone", "attack_ms", "sustains", "hold_ms", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents")
 SOUND_TABLE = re.compile(r"\n\[sound\]\n(?:[^\[\n][^\n]*\n)*")
 
 
@@ -1227,7 +1337,7 @@ def measure_sounds(out, ids):
     for iid, m in sorted(sounds.items()):
         f = out / iid / "instrument.toml"
         f.write_text(with_sound(f.read_text(encoding="utf-8"), m), encoding="utf-8", newline="\n")
-        print(f"{iid}: {m['tone']}, {'sustains' if m['sustains'] else 'fades'}, attack {m['attack_ms']} ms, plays {key_name(m['low'])}-{key_name(m['high'])}", flush=True)
+        print(f"{iid}: {m['tone']}, {('holds %.1f s' % (m['hold_ms'] / 1000) if m.get('hold_ms') else 'sustains') if m['sustains'] else 'fades'}, attack {m['attack_ms']} ms, plays {key_name(m['low'])}-{key_name(m['high'])}", flush=True)
     return code
 
 
@@ -1286,6 +1396,14 @@ def main():
                     print(f"{res['id']}: {res['bytes'] / 1e6:.1f} MB, {res['files']} files, {key_name(res['range'][0])}-{key_name(res['range'][1])}, {res['dynamics']} dynamics, {'mono' if res['mono'] else 'stereo'} {res['bits']}-bit, gain {res['gain_db']} dB{', ' + res['level_note'] if res['level_note'] else ''}", flush=True)
                     for sp in res.get("spans", []):
                         print(f"    {sp}")
+                    al = res.get("auto_loops") or {}
+                    if al.get("found"):
+                        pc = al.get("worst_pitch_cents")
+                        print(f"    loops found for {al['found']} recordings: {al['seconds'][0]:.1f}-{al['seconds'][1]:.1f} s long, crossfade {al['fade_ms'][0]}-{al['fade_ms'][1]} ms; at the join the level moves at most {al['worst_bump_db']:.1f} dB, steps at most {al['worst_step_db']:.1f} dB{'' if pc is None else f', the pitch at most {pc:.0f} cents'}")
+                    if al.get("replaced"):
+                        print(f"    {len(al['replaced'])} loops of the source didn't pass the checks and gave way to loops found here: {', '.join(Path(f).stem for f in al['replaced'])}")
+                    for miss in al.get("missing", []):
+                        print(f"    NO LOOP: {miss}")
                     for note in res["notes"][:6]:
                         print(f"    {note}")
                     if len(res["notes"]) > 6:
@@ -1306,6 +1424,12 @@ def main():
             shutil.rmtree(d)
     total = sum(folder_bytes(d) for d in a.out.iterdir() if d.is_dir())
     print(f"total: {total / 1e6:.1f} MB of {BUDGET_BYTES / 1e6:.0f} MB")
+    unlooped = [(b["id"], (b.get("auto_loops") or {}).get("missing", [])) for b in built if b.get("ok")]
+    unlooped = [(i, m) for i, m in unlooped if m]
+    if unlooped:
+        print("Recordings of a sustained instrument with no loop (a held note ends with the recording):")
+        for i, m in unlooped:
+            print(f"  {i}: {len(m)}: " + "; ".join(x.split(":")[0] for x in m))
     failed = [b["id"] for b in built if not b.get("ok")]
     code = 1 if failed or total > BUDGET_BYTES else 0
     checks = []

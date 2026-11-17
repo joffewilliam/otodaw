@@ -95,7 +95,7 @@ An unknown key anywhere is an error that names the key.
 | `range` | no | `[lowest, highest]` MIDI key it is meant to play. It is what lists show (`plays A0-C8`). | The lowest and highest key of the zones |
 | `credit` | no | Who recorded it; any text. | `""` |
 | `gain_db` | no | Level of the whole instrument, -60 to 12 dB. A new track's Volume starts here. | `0` |
-| `loop_crossfade_ms` | no | Crossfade at a loop's end, 0 to 1000 ms. | `10` |
+| `loop_crossfade_ms` | no | Crossfade at a loop's end, 0 to 1000 ms, for all zones. The player's crossfade is linear, so two sides that don't match dip in level. A loop that is seamless in the file needs none (see "Loops"). | `10` |
 | `[envelope]` | no | See "Envelope". | |
 | `[[zones]]` | yes | One or more, see "Zones". | |
 | `[key_names]` | no | Kits only, see "Kits". | |
@@ -269,6 +269,17 @@ An instrument can hold more audio than fits in memory at once, so not all of it 
 `instruments <words>` shows each instrument with a measured description (`warm, sustains, attack
 72 ms, plays A#1-F4`), and compares describing words (`dark`, `plucked`, `slow attack`) with it.
 
+The second part of the description says what a held note does:
+
+| Text | Meaning |
+| --- | --- |
+| `sustains` | A note plays for as long as it is held: every zone loops. |
+| `holds 5.9 s` | The level stays up, but a zone has no loop: a held note ends with its recording, the shortest after 5.9 s (`hold_ms`). |
+| `fades out in 390 ms` | A held note falls to a tenth of its peak in this time (`decay_ms`). Also shown for a note that fades before its recording ends. |
+| `fades` | A held note fades, and how fast isn't measured. |
+
+The word `held` in a search fits `sustains` fully and `holds 5.9 s` half.
+
 The description comes from the `[sound]` table of the definition when it has one. Nothing is
 played then, so the search is fast and every program shows the same, also one that can't play
 audio (`daw-rs` with the Python engine).
@@ -292,7 +303,8 @@ off_cents = 0.0
 | --- | --- | --- |
 | `tone` | yes | `"dark"`, `"warm"` or `"bright"`. |
 | `attack_ms` | yes | Milliseconds a note takes to reach its level, a whole number. |
-| `sustains` | yes | `true`: a held note keeps playing. `false`: it fades. |
+| `sustains` | yes | `true`: a held note keeps its level (from 1 to 1.5 s it has at least 0.4 of the level it has from 0.1 to 0.4 s). `false`: it fades. |
+| `hold_ms` | no | Milliseconds a held note plays before its recording ends: the shortest of the notes whose zone has no loop, each on the highest key of its zone. Left out or 0: every zone loops, so a note plays for as long as it is held. Only written when `sustains` is true. |
 | `low`, `high` | yes | The lowest and highest MIDI key that sounded. The row shows them as note names. |
 | `decay_ms` | no | Milliseconds a held note takes to fall to a tenth of its peak; 0 when it holds. |
 | `mean_hz` | no | The mean frequency of the test note; higher is brighter. |
@@ -301,7 +313,9 @@ off_cents = 0.0
 | `off_semis`, `off_cents` | no | For `"follows"`: how far the sound is from the key played. |
 
 The values are what the app's sound test measures: the tone, attack and fade of the middle key of
-a pitched instrument (the lowest key of a kit), and the pitch over the whole range.
+a pitched instrument (the lowest key of a kit), and the pitch over the whole range. `hold_ms` is
+not played: it is the length of the files of the zones without a loop
+(`songrender::instfile::hold_ms`).
 `build_instruments.py` writes the table (see "Building the recorded instruments"). It is not
 measured again when the audio changes: run `python tools/music/build_instruments.py
 --measure-only`.
@@ -403,8 +417,8 @@ What the converter does to each recording:
 1. Reads it (WAV, FLAC or OGG) and resamples it to 48 kHz when the source is above 48 kHz.
 2. Cuts the silence before the note, 3 ms before the level first passes -40 dB of the peak, and
    the silence after it.
-3. Shortens it to `max_seconds` with a fade of `fade_seconds`. A looped recording ends just after
-   its loop instead.
+3. Gives it a loop when it is a held note (see "Loops"); it then ends just after its loop.
+   Otherwise shortens it to `max_seconds` with a fade of `fade_seconds`.
 4. Measures its pitch and writes the difference from the note as the zone's `tune`. The pitch is
    the note's period; where no period reads within a semitone (a timpani, a tremolo, the top of a
    piano), it is the partial at the note's pitch. A blend is measured after mixing.
@@ -417,9 +431,71 @@ After a build, the tool plays the app's sound test on each new instrument and wr
 measured into the definition's `[sound]` table ("What it sounds like"). `--no-check` skips this
 too, since it needs `cargo`.
 
-A loop comes only from the source: `loop_start` and `loop_end` of its SFZ file, or the loop in the
-WAV file. The instrument's `gain_db` puts the loudest 400 ms of a middle note at velocity 80 at
--28 dBFS RMS, lowered when the loudest zone at full velocity would pass -1 dBFS.
+The instrument's `gain_db` puts the loudest 400 ms of a middle note at velocity 80 at -28 dBFS
+RMS, lowered when the loudest zone at full velocity would pass -1 dBFS.
+
+### Loops
+
+A zone with a loop plays for as long as its note is held. A zone without one ends with its
+recording.
+
+A part with `loops = true` takes the loops of its source: `loop_start` and `loop_end` of its SFZ
+file, or the loop in the WAV file. The build finds a loop for every other recording of a held
+note. Code: `tools/music/sample_loop.py`; `auto_loops` in `build_instruments.py`.
+
+**Which recordings get a loop.** The build measures the level of each recording over time. The
+steady part of a note runs from the first to the last stretch of 0.25 s whose level (a mean over
+0.4 s) stays within 3 dB of the note's middle level. A part is sustained when more than half of
+its recordings have a steady part and the level of the steady part falls, in the middle recording
+of the part, slower than 2 dB a second. A piano, a harp, a guitar, a mallet or a pizzicato falls
+faster and gets no loop. A kit gets none. `auto_loop = true` or `auto_loop = false` in the recipe
+(`[options]`, or one part) says it instead of the measurement.
+
+**Where the loop is.** Inside the steady part, and before `max_seconds`:
+
+1. The start is one of ten places in the first half of the steady part, a crossfade's length
+   after its start.
+2. The end is where the audio is most like the audio at the start: the normalised
+   cross-correlation of the 0.1 s before and after each. The two levels differ by at most 1 dB
+   (2 dB when no two places are within 1). A loop is at least half of what is left of the steady
+   part after its start and at least 0.35 s. A longer loop counts for more: the whole steady
+   part is worth 0.5 of correlation.
+3. The crossfade is written into the file. The last frames of the loop fade from the recording to
+   the frames before the loop's start, so the frame after the loop's last one is the loop's first
+   one as recorded. The two weights are scaled by how alike the two sides are, so the level
+   stays the same through the fade (a plain linear fade of two sides that aren't alike dips by
+   up to 3 dB). `loop_crossfade_ms` isn't needed for it; the default 10 ms does no harm.
+4. The crossfade's length: when the two sides stay in step (correlation 0.85 or more, a solo
+   note), the longest of 1 s, a quarter of the steady part and halves of that down to 80 ms
+   that keeps them in step. When they don't, 1 s or a quarter of the steady part (many players),
+   or at most 0.5 s when the ends matched at 0.8 or more (one voice whose pitch moves).
+
+**The check.** The build plays each loop round and measures the join. It takes the first loop
+that passes, best match first, each with its crossfade, half of it and a quarter of it (never
+under 100 ms for sides that are not in step, 30 ms for sides that are):
+
+| Measured | Passes when |
+| --- | --- |
+| Level bump | Every stretch (50 ms, or four periods of a low note) from 0.1 s before the crossfade to 0.15 s after the join has a level at most 1.5 dB outside the levels of the loop away from the join (their 2nd to 98th percentile). |
+| Level step | The 0.25 s after the join is within 2 dB of the 0.25 s before the crossfade. |
+| Click | No step from one frame to the next within 2 ms of the join, or of the crossfade's start, is more than 1.5 times the largest step in the loop. |
+| Pitch | The pitch of the 0.2 s after the join is within 15 cents of the pitch of the 0.2 s before the crossfade. Where the recording itself moves more between neighbouring stretches of 0.2 s (90th percentile plus 5 cents), that much, at most 35 cents. Not measured where no period reads (many players, a tremolo). |
+| Held note, level near the joins | In a 20 s note, every 100 ms stretch within 0.3 s of a join has a level at most 1 dB outside the levels of the note away from the joins (their 2nd to 98th percentile). The test of the built instruments measures the same and allows 2 dB. |
+| Held note, level at the end | In a 20 s note, the level from 18 to 19 s is within 4 dB of the level from 2 to 3 s. The test allows 6 dB. |
+
+A loop from the source is checked the same way, played with the player's linear crossfade of
+`loop_crossfade_ms`. One that doesn't pass gives way to a loop the build finds in the same
+recording. When no loop the build finds passes either, the source's loop stays and the build's
+output says so.
+
+A recording of a sustained part with no loop that passes gives way to the looped recording of the
+nearest higher note of the same part and dynamic, at most 4 semitones away: its zone plays a copy
+of that file. With no higher note that near, the nearest lower one. A higher note comes first
+because a soft recording played higher would turn brighter than the loud layer of its keys. The build's output names both files. With no such recording, the build's output names
+the file (`NO LOOP: <file> (<source file>): <why>`, and once more in a list at the end), and so
+does `reports/instruments/build/<id>.json` (`auto_loops.missing`). The recording is shortened to
+`max_seconds` like a recording that decays. The instrument's description then says `holds <n> s`
+and not `sustains` ("What it sounds like").
 
 ### The recipe
 
@@ -442,7 +518,8 @@ The top of a recipe is the definition's own keys (`name`, `family`, `kind`, `pro
 | `step` | Keeps one note every this many semitones. | `3` |
 | `layers` | Dynamics kept at most: the softest, the loudest and the middle. | `3` |
 | `round_robins` | Takes kept per note and dynamic. | `1`, `2` for a kit |
-| `max_seconds`, `fade_seconds` | Length kept and the fade at its end. | whole file, `0.5` |
+| `max_seconds`, `fade_seconds` | Length kept and the fade at its end. A loop the build finds ends before `max_seconds`. | whole file, `0.5` |
+| `auto_loop` | `true`: every recording gets a loop the build finds. `false`: none does. See "Loops". | measured |
 | `octave` | Octaves added to the notes in the file names. Left out: found by measuring. | measured |
 | `tune` | `false`: no pitch measurement. | `true` |
 | `mono`, `bits` | Force mono or stereo, 16 or 24. | measured |
@@ -461,9 +538,9 @@ A pitched instrument has one or more `[[parts]]`:
 | `dyn` | The dynamics to keep, soft to loud, instead of `layers`. |
 | `keys` | The keys the part plays. Default: the range, or what it has recordings for. |
 | `notes` | Only recordings between these two notes are used. |
-| `step`, `round_robins`, `octave`, `max_seconds`, `fade_seconds`, `start_db`, `pre_ms` | As in `[options]`, for this part. |
+| `step`, `round_robins`, `octave`, `max_seconds`, `fade_seconds`, `start_db`, `pre_ms`, `auto_loop` | As in `[options]`, for this part. A blend takes `max_seconds`, `fade_seconds` and `auto_loop` from `[options]` only: its loops are found in the mixed files. |
 | `gain_db`, `transpose` | Level of the part, and semitones added to its notes. |
-| `loops`, `sfz` | `loops = true` takes the source's loops; `sfz` lists the SFZ files that hold them. |
+| `loops`, `sfz` | `loops = true` takes the source's loops; `sfz` lists the SFZ files that hold them. A recording the source has no loop for gets one the build finds. |
 | `tag` | Starts the part's file names, when two parts would write the same name. |
 | `mic_folders`, `mic_suffixes`, `mic_gains_db` | One recording made with several microphones, in folders or as name endings: they are summed. With both, microphone `n` is in folder `n` and its names end in ending `n`. |
 | `fade_keys`, `fade_low`, `fade_high`, `reach` | In a blend: the part fades in and out over this many keys where another part shares the range, and a recording is used at most `reach` semitones from its note (default 4). |
@@ -493,4 +570,4 @@ the built instruments in `instruments/` and passes with a printed line when ther
 | `cargo test -p music-instruments --features rt-check --test rt_alloc` | No allocation on the audio thread. |
 | `cargo test -p music-songrender --test instrument_files` | Offline render: pitch, level, layers, loops, the same output twice, kits, a missing file, the measured description. |
 | `cargo test -p music-editor-core --test live_instrument_file` | Live play before and after the zones are read, against the offline render. |
-| `cargo test -p music-songrender --test recorded_instruments` | Every built instrument: it loads, every key in its range sounds, each key is within 10 cents, nothing clips at full velocity, a louder layer is louder and brighter, every kit key has a name, the definition has a `[sound]` table. `RECORDED_INSTRUMENTS` names another folder, `RECORDED_INSTRUMENTS_ONLY` a list of ids. `build_instruments.py` runs it and writes `reports/instruments/table.md`. |
+| `cargo test -p music-songrender --test recorded_instruments` | Every built instrument: it loads, every key in its range sounds, each key is within 10 cents, nothing clips at full velocity, a louder layer is louder and brighter, every kit key has a name, the definition has a `[sound]` table. Every instrument whose description says `sustains` holds a 20 s note on every zone: every zone loops, the level from 18 to 19 s is within 6 dB of the level from 2 to 3 s, and at each join of the loop no 100 ms stretch is more than 2 dB outside the note's own levels and no step between two frames is more than 1.5 times the largest away from the joins (`an_instrument_that_says_it_sustains_holds_a_long_note`; with `RECORDED_INSTRUMENTS_HOLDS=<file>` it plays every pitched instrument and writes how long each note sounds). `RECORDED_INSTRUMENTS` names another folder, `RECORDED_INSTRUMENTS_ONLY` a list of ids. `build_instruments.py` runs it and writes `reports/instruments/table.md`. |

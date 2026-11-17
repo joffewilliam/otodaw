@@ -34,7 +34,7 @@ The first row of a search is the first of many that fit, not the best one.
 | The row says | Matters for |
 |---|---|
 | `dark`, `warm`, `bright` | Where the sound sits. A bass is dark or warm. A lead needs to be brighter than the pad under it. Two bright sounds in one register fight. |
-| `sustains` or `fades out in 390 ms` | A held chord needs a sound that sustains. A fast figure needs one that fades. |
+| `sustains`, `holds 4.6 s` or `fades out in 390 ms` | A held chord needs a sound that sustains. One that holds for a time goes quiet after it, so keep its notes shorter. A fast figure needs one that fades. |
 | `attack 150 ms` | A slow attack blurs fast notes: under 20 ms for rhythm parts, slow for pads and swells. |
 | `plays A0-A4` | Write the notes inside it. A note outside is silent, and the render says which. |
 | `sounds an octave lower than written` | Write the part an octave higher than where it should sound. |

@@ -271,6 +271,9 @@ pub struct SoundFacts {
     pub attack_ms: i64,
     /// A held note keeps playing, rather than fading out.
     pub sustains: bool,
+    /// Milliseconds a held note plays before its recording ends: the shortest of an instrument
+    /// file's notes that don't loop. 0 = it plays for as long as it is held, or not measured.
+    pub hold_ms: i64,
     /// dark, warm or bright.
     pub tone: String,
     /// How long the plugin took to load this sound before it played.

@@ -7,6 +7,8 @@
 //! - no note at full velocity clips;
 //! - where an instrument has dynamics, the loud layer is louder on every key and, averaged over
 //!   the keys, brighter than the soft one (a kit's brightness is reported, not required);
+//! - an instrument whose description says it sustains holds a 20 s note on every zone, and the
+//!   joins of its loops have no level bump and no click;
 //! - a kit names every key it plays, and the drum kit has the General MIDI keys 35 to 81;
 //! - the definition says what the instrument sounds like (`[sound]`), so a search shows it
 //!   without playing anything.
@@ -25,6 +27,8 @@
 //! - `RECORDED_INSTRUMENTS_SOUNDS`: a JSON file. With it, `sounds_are_measured` plays the sound
 //!   test's notes on each instrument and writes what it measured (`{<id>: {tone, attack_ms, ...}}`,
 //!   the keys of `[sound]`); build_instruments.py writes them into the definitions.
+//! - `RECORDED_INSTRUMENTS_HOLDS`: a JSON file. With it, the hold test plays every pitched
+//!   instrument and writes how long a 20 s note sounds on each (`[{id, says, middle_s, least_s, ...}]`).
 
 use engine::{Device, Event, ProcessCtx, Transport};
 use music_model::instfile::{key_name, Def, Kind, Library};
@@ -447,6 +451,10 @@ fn measured(def: &Arc<Def>) -> Option<serde_json::Value> {
     }
     let round = |x: f64, to: f64| (x * to).round() / to;
     let mut v = serde_json::json!({ "tone": f.tone, "attack_ms": f.attack_ms, "sustains": f.sustains, "decay_ms": f.decay_ms, "mean_hz": round(f.mean_hz, 10.0), "noise": round(f.noise, 1000.0), "low": f.low, "high": f.high });
+    // only an instrument whose notes end with their recordings has it
+    if f.hold_ms > 0 {
+        v["hold_ms"] = f.hold_ms.into();
+    }
     if !f.pitch.is_empty() {
         v["pitch"] = f.pitch.clone().into();
         v["off_semis"] = f.off_semis.into();
@@ -570,4 +578,181 @@ fn demo_phrases_render() {
         w.finalize().unwrap();
         println!("{id}: {:.1} s, peak {:.1} dBFS{}", frames as f64 / SR, db(p as f64), if scale < 1.0 { format!(", lowered {:.1} dB", -db(scale as f64)) } else { String::new() });
     }
+}
+
+// ---------------------------------------------------------------- held notes
+
+/// A held note of the hold test: 20 s.
+const HOLD_S: f64 = 20.0;
+/// The level from 18 to 19 s is within this many dB of the level from 2 to 3 s.
+const HOLD_DB: f64 = 6.0;
+/// Every 100 ms stretch within 0.3 s of a loop's join has a level at most this many dB outside
+/// the levels of the note away from the joins (their 2nd to 98th percentile).
+const JOIN_BUMP_DB: f64 = 2.0;
+/// No step from one frame to the next within 3 ms of a join is larger than this times the
+/// largest step of the note away from the joins.
+const JOIN_CLICK: f64 = 1.5;
+
+struct HoldRow {
+    id: String,
+    name: String,
+    /// What the description says: "sustains", "holds 5.9 s" or "fades".
+    says: String,
+    /// Seconds a 20 s note sounds: on C4 (the middle key when C4 is out of range), and the
+    /// shortest of the notes of all zones. 20 = to the end.
+    middle_s: f64,
+    least_s: f64,
+    looped: usize,
+    zones: usize,
+    joins: usize,
+    problems: Vec<String>,
+}
+
+/// Seconds until the note in `m` has ended: the end of the last 50 ms that is within 40 dB of
+/// its loudest 400 ms.
+fn sounds_for(m: &[f64]) -> f64 {
+    let top = loudest(m, (0.4 * SR) as usize);
+    let w = (0.05 * SR) as usize;
+    let last = m.chunks(w).rposition(|c| (c.iter().map(|v| v * v).sum::<f64>() / c.len() as f64).sqrt() >= top * 0.01);
+    last.map_or(0.0, |i| (((i + 1) * w).min(m.len())) as f64 / SR)
+}
+
+fn rms_db(m: &[f64]) -> f64 {
+    db((m.iter().map(|v| v * v).sum::<f64>() / m.len().max(1) as f64).sqrt())
+}
+
+/// A 20 s note on every zone of `def`, each on the key its file sounds at. `strict`: the
+/// description says it sustains, so every zone must loop.
+fn hold_row(def: &Arc<Def>, strict: bool) -> HoldRow {
+    let says = match &def.sound {
+        Some(f) if f.sustains && f.hold_ms == 0 => "sustains".to_string(),
+        Some(f) if f.sustains => format!("holds {:.1} s", f.hold_ms as f64 / 1000.0),
+        Some(_) => "fades".to_string(),
+        None => "-".to_string(),
+    };
+    let (mut s, mut problems) = player(def);
+    let frames = (HOLD_S * SR) as usize;
+    let middle_key = if def.range.0 <= 60 && 60 <= def.range.1 { 60 } else { ((def.range.0 as u16 + def.range.1 as u16) / 2) as u8 };
+    let middle_s = sounds_for(&mono(&play(&mut s, &[(0, frames, middle_key, 80.0 / 127.0)], frames)));
+    // the zones by key and velocity range: the round-robin slots of one play in turn
+    type Group<'a> = ((u8, u8), (u8, u8), Vec<&'a music_model::instfile::ZoneDef>);
+    let mut groups: Vec<Group> = vec![];
+    for z in def.zones.iter().filter(|z| !z.one_shot) {
+        match groups.iter_mut().find(|g| g.0 == z.keys && g.1 == z.vel) {
+            Some(g) => g.2.push(z),
+            None => groups.push((z.keys, z.vel, vec![z])),
+        }
+    }
+    let (mut least_s, mut looped, mut zones, mut joins) = (HOLD_S, 0usize, 0usize, 0usize);
+    let mut rates: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
+    for (keys, vel, mut slots) in groups {
+        slots.sort_by_key(|z| z.rr);
+        for (turn, z) in slots.iter().enumerate() {
+            zones += 1;
+            let key = (z.root.round() as u8).clamp(keys.0, keys.1);
+            let v = ((vel.0 as f32 + vel.1 as f32) / 2.0 / 127.0).max(1.0 / 127.0);
+            // short notes take the turns before this slot's; each has 1.5 s to end
+            let gap = (1.5 * SR) as usize;
+            let mut notes: Vec<Note> = (0..turn).map(|i| (i * gap, (0.02 * SR) as usize, key, v)).collect();
+            let start = turn * gap;
+            notes.push((start, frames, key, v));
+            let all = mono(&play(&mut s, &notes, start + frames));
+            let m = &all[start..];
+            let what = format!("{} ({})", key_name(key), z.file);
+            let held = sounds_for(m);
+            least_s = least_s.min(held);
+            let Some((ls, le)) = z.loop_frames else {
+                if strict {
+                    problems.push(format!("{what} has no loop: its note ends after {held:.1} s"));
+                }
+                continue;
+            };
+            looped += 1;
+            let at = |sec: f64| (sec * SR) as usize;
+            let (early, late) = (rms_db(&m[at(2.0)..at(3.0)]), rms_db(&m[at(18.0)..at(19.0)]));
+            if (late - early).abs() > HOLD_DB {
+                problems.push(format!("{what}: the level at 18-19 s is {:+.1} dB from the level at 2-3 s (at most {HOLD_DB})", late - early));
+            }
+            // where the loop joins: its end, then every time round
+            let rate = *rates.entry(z.file.as_str()).or_insert_with(|| decode(&def.dir.join(&z.file)).map(|d| d.1).unwrap_or(SR));
+            let ratio = rate / SR * 2f64.powf(((key as f64 - z.root) * 100.0 + z.tune) / 1200.0);
+            let (first, round) = (le as f64 / ratio, (le - ls) as f64 / ratio);
+            let mut at_joins: Vec<usize> = vec![];
+            let mut t = first;
+            while t < (HOLD_S - 0.5) * SR && round >= 1.0 {
+                at_joins.push(t as usize);
+                t += round;
+            }
+            joins += at_joins.len();
+            let (w, hop, near) = (at(0.1), at(0.05), at(0.3));
+            let near_join = |i: usize| at_joins.iter().any(|j| i + w + near > *j && i < *j + near);
+            let levels: Vec<(usize, f64)> = (at(1.0)..at(HOLD_S - 0.5) - w).step_by(hop).map(|i| (i, rms_db(&m[i..i + w]))).collect();
+            let mut away: Vec<f64> = levels.iter().filter(|(i, _)| !near_join(*i)).map(|l| l.1).collect();
+            // a loop shorter than the stretches left out has nothing away from its joins: its
+            // joins are then held against the whole note
+            if away.len() < 20 {
+                away = levels.iter().map(|l| l.1).collect();
+            }
+            away.sort_by(|a, b| a.total_cmp(b));
+            let (lo, hi) = (away[away.len() * 2 / 100], away[(away.len() * 98 / 100).min(away.len() - 1)]);
+            let worst = levels.iter().filter(|(i, _)| near_join(*i)).map(|(_, l)| (l - hi).max(lo - l)).fold(0f64, f64::max);
+            if worst > JOIN_BUMP_DB {
+                problems.push(format!("{what}: the level moves {worst:.1} dB at a join of its loop (at most {JOIN_BUMP_DB})"));
+            }
+            let click = at(0.003);
+            let at_join = |i: usize| at_joins.iter().any(|j| i + click >= *j && i <= *j + click);
+            let (mut jump, mut usual) = (0f64, 0f64);
+            for i in at(1.0)..at(HOLD_S - 0.5) {
+                let step = (m[i + 1] - m[i]).abs();
+                if at_join(i) {
+                    jump = jump.max(step);
+                } else {
+                    usual = usual.max(step);
+                }
+            }
+            if jump > JOIN_CLICK * usual {
+                problems.push(format!("{what}: a click at a join of its loop ({:.1} times the largest step away from the joins, at most {JOIN_CLICK})", jump / usual.max(1e-12)));
+            }
+        }
+    }
+    HoldRow { id: def.id.clone(), name: def.name.clone(), says, middle_s, least_s, looped, zones, joins, problems }
+}
+
+/// Every instrument whose description says it sustains holds a 20 s note on every zone: the
+/// level at 18 to 19 s is within 6 dB of the level at 2 to 3 s, and no join of a loop has a
+/// level bump or a click. `RECORDED_INSTRUMENTS_HOLDS` names a JSON file: with it, every pitched
+/// instrument is played and how long its notes sound is written there.
+#[test]
+fn an_instrument_that_says_it_sustains_holds_a_long_note() {
+    let Some(lib) = built() else { return };
+    let only = only();
+    let report = std::env::var_os("RECORDED_INSTRUMENTS_HOLDS");
+    let says_sustains = |d: &Def| d.sound.as_ref().is_some_and(|f| f.sustains && f.hold_ms == 0);
+    let defs: Vec<&Arc<Def>> = lib.defs.iter().filter(|d| d.kind == Kind::Pitched && only.as_ref().is_none_or(|o| o.contains(&d.id)) && (report.is_some() || says_sustains(d))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(2).clamp(1, 8);
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(def) = defs.get(i) else { break };
+                let row = hold_row(def, says_sustains(def));
+                println!("{}: says {}, C4 sounds {:.1} s, shortest note {:.1} s, {} of {} zones loop, {} joins{}", row.id, row.says, row.middle_s, row.least_s, row.looped, row.zones, row.joins, if row.problems.is_empty() { String::new() } else { format!(" PROBLEMS: {}", row.problems.join("; ")) });
+                done.lock().unwrap().push(row);
+            });
+        }
+    });
+    let mut rows = done.into_inner().unwrap();
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
+    if let Some(file) = report {
+        let json: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|r| serde_json::json!({ "id": r.id, "name": r.name, "says": r.says, "middle_s": (r.middle_s * 10.0).round() / 10.0, "least_s": (r.least_s * 10.0).round() / 10.0, "looped": r.looped, "zones": r.zones, "joins": r.joins, "problems": r.problems }))
+            .collect();
+        std::fs::write(file, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+    }
+    let bad: Vec<String> = rows.iter().filter(|r| r.says == "sustains" && !r.problems.is_empty()).map(|r| format!("{}: {}", r.id, r.problems.join("; "))).collect();
+    println!("{} instruments say they sustain", rows.iter().filter(|r| r.says == "sustains").count());
+    assert!(bad.is_empty(), "{} instruments that say they sustain don't hold a clean {HOLD_S} s note:\n{}", bad.len(), bad.join("\n"));
 }

@@ -25,7 +25,7 @@ pub const MAX_ZONES_PER_NOTE: usize = 32;
 const TAKEN: [&str; 6] = ["synth", "drums", "sampler", "none", "samples", "plugin"];
 
 const TOP_KEYS: [&str; 15] = ["id", "name", "family", "kind", "programs", "words", "range", "licence", "credit", "gain_db", "loop_crossfade_ms", "envelope", "zones", "key_names", "sound"];
-const SOUND_KEYS: [&str; 11] = ["tone", "attack_ms", "sustains", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents"];
+const SOUND_KEYS: [&str; 12] = ["tone", "attack_ms", "sustains", "hold_ms", "decay_ms", "mean_hz", "noise", "low", "high", "pitch", "off_semis", "off_cents"];
 /// The words `[sound] tone` and `pitch` take.
 pub const TONES: [&str; 3] = ["dark", "warm", "bright"];
 const PITCHES: [&str; 4] = ["follows", "fixed", "many", "none"];
@@ -421,6 +421,7 @@ fn sound_of(v: &toml::Table) -> Result<SoundFacts, String> {
         high,
         attack_ms: whole("attack_ms", true, 0.0, 60000.0)?,
         sustains,
+        hold_ms: whole("hold_ms", false, 0.0, 3600000.0)?,
         tone: word("tone", true, &TONES)?,
         load_ms: 0,
         fingerprint: String::new(),
@@ -720,7 +721,15 @@ attack_ms = 1
 sustains = true
 low = 30
 high = 31").unwrap().sound.unwrap();
-        assert_eq!((f.tone.as_str(), f.attack_ms, f.sustains, f.low, f.high, f.pitch.as_str()), ("dark", 1, true, 30, 31, ""));
+        assert_eq!((f.tone.as_str(), f.attack_ms, f.sustains, f.hold_ms, f.low, f.high, f.pitch.as_str()), ("dark", 1, true, 0, 30, 31, ""));
+        // a held note that ends with its recording
+        let f = with("tone = \"dark\"
+attack_ms = 1
+sustains = true
+hold_ms = 5940
+low = 30
+high = 31").unwrap().sound.unwrap();
+        assert_eq!((f.sustains, f.hold_ms), (true, 5940));
         for (sound, want) in [
             ("tone = \"loud\"
 attack_ms = 1
