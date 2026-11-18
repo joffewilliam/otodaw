@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { lend, refreshChat, signIn, watchChat, type ChatState } from "../chat";
 import {
-  AGENTS, actionLabel, builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, checks, firstFailing, isBuiltin, startAgent, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, TRANSPORT_SWITCHES, transportPatch, updateOffer,
+  AGENTS, actionLabel, builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, canSignOut, checks, firstFailing, isBuiltin, startAgent, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, TRANSPORT_SWITCHES, transportPatch, updateOffer,
   type AgentFacts, type AgentId, type BuiltinFacts, type BuiltinId, type Check, type Latest,
 } from "./model";
 import { loadSettings, saveSettings, settings } from "./store";
@@ -182,6 +182,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
       } else buttons.push(`<button class="main" data-do="use">Use ${esc(nameOf(sel))}</button>`);
     }
     if (key && f.has_key) buttons.push(`<button data-do="remove-key">Remove key</button>`);
+    if (canSignOut(f) && !signing) buttons.push(`<button data-do="sign-out">Sign out</button>`);
     if (signing) buttons.push(`<button data-do="cancel">Cancel</button>`);
     buttons.push(`<button data-do="check">Check again</button>`);
     let progress = "";
@@ -270,6 +271,16 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
         }
         case "remove-key":
           await invoke("agent_key_clear", { kind: id });
+          await afterKeyChange(id);
+          break;
+        case "sign-out":
+          if (chat?.agent === id && chat.working) {
+            msg = "Stop the turn first.";
+            break;
+          }
+          busy = true;
+          draw();
+          await invoke("agent_signout", { kind: id });
           await afterKeyChange(id);
           break;
         case "use":

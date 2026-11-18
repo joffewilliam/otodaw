@@ -228,6 +228,11 @@ export function checks(f: AgentFacts): Check[] {
   return [node, cli, adapter, signin];
 }
 
+/** **Sign out** shows when the agent is signed in with a plan. A key has **Remove key**. */
+export function canSignOut(f: AgentFacts): boolean {
+  return f.auth !== "key" && f.signed_in === true;
+}
+
 /** The first check that fails, or null when the agent can run. */
 export function firstFailing(f: AgentFacts): Check | null {
   return checks(f).find((c) => !c.ok) ?? null;

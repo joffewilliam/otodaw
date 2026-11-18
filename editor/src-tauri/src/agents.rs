@@ -147,6 +147,15 @@ pub fn check(k: Kind, s: &Settings) -> Value {
     })
 }
 
+/// **Sign out**: the vendor CLI's own sign-out. The screen then starts the agent again, so the
+/// chat shows **Sign in**.
+#[tauri::command]
+pub async fn agent_signout(kind: String) -> Result<(), String> {
+    let k = kind_of(&kind)?;
+    let cli = acp::find_cli(k).ok_or_else(|| format!("{} is not installed.", k.name()))?;
+    tauri::async_runtime::spawn_blocking(move || acp::sign_out(k, &cli)).await.map_err(|e| e.to_string())?
+}
+
 /// The same status command `acp::signed_in` runs, for when no adapter is installed yet.
 fn signed_in_cli(k: Kind, cli: &Path) -> Option<bool> {
     let args: &[&str] = match k {

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
-  firstFailing, folderName, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
+  canSignOut, firstFailing, folderName, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
   rowStatus, sameFolder, scanLine, scanFailures, scanProgressLine, scanShare, updateOffer, wholeNumber, CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo, type ScanStep,
   builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
@@ -97,6 +97,13 @@ test("a ready agent passes every check and shows what is billed", () => {
   assert.ok(c.every((x) => x.ok));
   assert.deepEqual(c.map((x) => x.pass), ["Node.js 22.11.0", "Claude 2.1.3", "Adapter 0.101.0", "Signed in with your Claude plan"]);
   assert.equal(firstFailing(facts()), null);
+});
+
+test("Sign out shows only when signed in with a plan", () => {
+  assert.equal(canSignOut(facts({ signed_in: true })), true);
+  assert.equal(canSignOut(facts({ signed_in: false })), false);
+  assert.equal(canSignOut(facts({ signed_in: null })), false);
+  assert.equal(canSignOut(facts({ auth: "key", has_key: true, signed_in: true })), false);
 });
 
 test("each failing state shows the spec's line and one button", () => {

@@ -587,6 +587,10 @@ The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through
   program and nothing else: it never reads, stores or forwards codes or tokens, and never sends
   `auth/login` for terminal methods. When the login program ends, the app checks sign-in again
   and closes the terminal.
+- **Sign-out**: **Sign out** in **Settings > Agents** shows when the agent is signed in with a plan.
+  It runs the vendor's own command (`claude auth logout`, `codex logout`) and starts the agent
+  again, so the chat shows **Sign in**. The sign-in belongs to the vendor's CLI, so this signs the
+  CLI out everywhere on the computer.
 - **The first prompt** of a thread names the open song and its file. Sessions run in the code folder
   from settings (the music repo).
 - **The MCP token**: each session gets its own token in its `mcpServers` entry, sent over the

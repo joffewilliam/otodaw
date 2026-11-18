@@ -310,6 +310,25 @@ pub fn signed_in(l: &Launch) -> Result<bool, String> {
     })
 }
 
+/// The vendor's own sign-out command: `claude auth logout` or `codex logout`.
+pub fn logout_args(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Claude => &["auth", "logout"],
+        Kind::Codex => &["logout"],
+    }
+}
+
+/// Sign out with the vendor's own command. The saved sign-in is the CLI's, so this signs the
+/// CLI out everywhere on this computer, not only in the editor.
+pub fn sign_out(kind: Kind, cli: &Path) -> Result<(), String> {
+    let (code, text) = run_quiet(cli, logout_args(kind), &[], 30)?;
+    if code == 0 {
+        return Ok(());
+    }
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    Err(if line.is_empty() { format!("{} did not sign out.", kind.name()) } else { line.to_string() })
+}
+
 /// The command the sign-in terminal runs. ACP terminal auth methods run the adapter's own
 /// command with the method's arguments and environment (Claude: `--cli auth login --claudeai`,
 /// which is `claude auth login --claudeai`). Codex's adapter has no terminal method, so its own
@@ -1265,6 +1284,31 @@ mod tests {
         let (s, title, opts) = parse_permission(&r);
         assert_eq!((s.as_str(), title.as_str(), opts.len()), ("s", "Write song.toml", 2));
         assert_eq!(opts[1], PermOption { id: "no".into(), name: "Reject".into(), kind: "reject_once".into() });
+    }
+
+    #[test]
+    fn sign_out_is_the_vendors_own_command() {
+        assert_eq!(logout_args(Kind::Claude), ["auth", "logout"]);
+        assert_eq!(logout_args(Kind::Codex), ["logout"]);
+    }
+
+    /// A CLI that fails: the first line it printed is the error. Runs no real sign-out.
+    #[test]
+    fn a_failed_sign_out_gives_the_clis_line() {
+        let dir = std::env::temp_dir().join(format!("signout_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let (cli, body) = (dir.join("fake.cmd"), "@echo off\r\necho no account 1>&2\r\nexit /b 3\r\n");
+        #[cfg(not(windows))]
+        let (cli, body) = (dir.join("fake.sh"), "#!/bin/sh\necho no account 1>&2\nexit 3\n");
+        std::fs::write(&cli, body).unwrap();
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(sign_out(Kind::Codex, &cli), Err("no account".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
