@@ -174,7 +174,7 @@ def questions() -> list[dict]:
 
 
 SCHEMA = {
-    "pick": {"type": "OBJECT", "properties": {"answer": {"type": "INTEGER", "enum": [1, 2]}, "why": {"type": "STRING"}}, "required": ["answer", "why"]},
+    "pick": {"type": "OBJECT", "properties": {"answer": {"type": "INTEGER"}, "why": {"type": "STRING"}}, "required": ["answer", "why"]},
     "yesno": {"type": "OBJECT", "properties": {"answer": {"type": "BOOLEAN"}, "why": {"type": "STRING"}}, "required": ["answer", "why"]},
     "number": {"type": "OBJECT", "properties": {"answer": {"type": "NUMBER"}, "why": {"type": "STRING"}}, "required": ["answer", "why"]},
 }
