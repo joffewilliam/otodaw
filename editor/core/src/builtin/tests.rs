@@ -204,7 +204,7 @@ async fn a_streamed_text_turn() {
     assert_eq!(b["messages"][0]["role"], "system");
     let guide = crate::mcp::guide::index(&s.settings);
     assert!(guide.starts_with("# Song agent guide") && guide.chars().count() <= crate::mcp::guide::INDEX_LIMIT);
-    assert!(sys.contains("Tools for the music editor.") && sys.ends_with(guide.as_str()));
+    assert!(sys.contains("## How music works") && sys.contains("## What you have") && sys.ends_with(guide.trim_end()));
     assert_eq!(b["messages"][1]["content"], "before");
     assert_eq!(b["messages"][2], json!({"role": "user", "content": "hi"}));
     // the tools are the MCP server's own list
