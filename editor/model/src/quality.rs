@@ -48,11 +48,18 @@ pub struct Checks {
     /// drums_over_pitched_max_db`). None: `DRUMS_OVER_ORCHESTRA` for a song whose pitched tracks
     /// are mostly orchestral instruments, else `DRUMS_OVER`.
     pub drums_over_max_db: Option<f64>,
+    /// The most the drums may measure under all the pitched tracks together in the usual bar
+    /// both play, dB (`[checks] drums_under_pitched_max_db`). None: `DRUMS_UNDER`, and a song
+    /// whose pitched tracks are mostly orchestral instruments is not judged.
+    pub drums_under_max_db: Option<f64>,
+    /// More bars in a row than this in which the drums only play the same 1 or 2 bars get a
+    /// line (`[checks] drum_loop_bars_max`); 0 allows any.
+    pub drum_loop_bars_max: i64,
 }
 
 impl Default for Checks {
     fn default() -> Checks {
-        Checks { limits: Limits::default(), loop_bars_max: 16, new_bars_min: 20.0, drums: false, bass: false, kit: vec![], genre: String::new(), drums_over_max_db: None }
+        Checks { limits: Limits::default(), loop_bars_max: 16, new_bars_min: 20.0, drums: false, bass: false, kit: vec![], genre: String::new(), drums_over_max_db: None, drums_under_max_db: None, drum_loop_bars_max: DRUM_LOOP_BARS }
     }
 }
 
@@ -64,7 +71,8 @@ impl Checks {
     /// From the text of a genre file. `[measured]` gives the band and width limits (the least
     /// and most its reference tracks measured); `[drums] kit` and `[bass]` say the genre has
     /// them; `[checks]` overrides: `same_bars_max`, `loop_bars_max`, `new_bars_min_percent`,
-    /// `drums`, `bass`, `mono`, `drums_over_pitched_max_db`.
+    /// `drums`, `bass`, `mono`, `drums_over_pitched_max_db`, `drums_under_pitched_max_db`,
+    /// `drum_loop_bars_max`.
     pub fn of(genre: &str, text: &str) -> Checks {
         let mut c = Checks { genre: genre.to_string(), ..Checks::default() };
         let Ok(g) = text.parse::<toml::Table>() else { return c };
@@ -111,6 +119,10 @@ impl Checks {
                 c.limits.corr_max = 1.0;
             }
             c.drums_over_max_db = num(k.get("drums_over_pitched_max_db"));
+            c.drums_under_max_db = num(k.get("drums_under_pitched_max_db"));
+            if let Some(v) = num(k.get("drum_loop_bars_max")) {
+                c.drum_loop_bars_max = v as i64;
+            }
         }
         c
     }
@@ -646,18 +658,28 @@ pub fn drums_on_top(song: &Song, c: &Checks, heard: &Heard) -> Option<Finding> {
     drums_on_top_at(song, heard, limit, c.drums_over_max_db.is_some().then_some(c.genre.as_str()))
 }
 
-fn drums_on_top_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) -> Option<Finding> {
+/// The drum tracks and the pitched tracks of a render, bar by bar.
+struct DrumBars {
+    /// The energy of all the drum tracks and of all the pitched tracks in each bar.
+    drum: Vec<f64>,
+    pitched: Vec<f64>,
+    /// Each drum track with its energy over the render, and each pitched track with its energy
+    /// over the bars both play, the loudest first.
+    drum_tracks: Vec<(String, f64)>,
+    pitched_tracks: Vec<(String, f64)>,
+    /// The bars, counted from 0, in which drums and pitched tracks are both heard.
+    both: Vec<usize>,
+}
+
+/// None with fewer than `DRUMS_OVER_BARS` bars in which both play.
+fn drum_bars(song: &Song, heard: &Heard) -> Option<DrumBars> {
     let n = heard.bars.len();
     let (mut drum, mut pitched) = (vec![0f64; n], vec![0f64; n]);
-    let mut drum_tracks: Vec<(String, f64)> = vec![];
-    for st in heard.stems.iter().filter(|st| st.bars.len() == n && song.tracks.iter().any(|t| t.name == st.name && t.kind == "track")) {
-        let is = is_drum(song, &st.name);
-        let into = if is { &mut drum } else { &mut pitched };
+    let stems: Vec<(&song_sound::StemHeard, bool)> = heard.stems.iter().filter(|st| st.bars.len() == n && song.tracks.iter().any(|t| t.name == st.name && t.kind == "track")).map(|st| (st, is_drum(song, &st.name))).collect();
+    for (st, is) in &stems {
+        let into = if *is { &mut drum } else { &mut pitched };
         for (i, e) in st.bars.iter().enumerate() {
             into[i] += e;
-        }
-        if is {
-            drum_tracks.push((st.name.clone(), st.bars.iter().sum()));
         }
     }
     // a bar counts when both are heard in it: over a thousandth of the loudest bar of each
@@ -667,12 +689,20 @@ fn drums_on_top_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) 
     if both.len() < DRUMS_OVER_BARS {
         return None;
     }
+    let mut drum_tracks: Vec<(String, f64)> = stems.iter().filter(|x| x.1).map(|(st, _)| (st.name.clone(), st.bars.iter().sum())).collect();
+    let mut pitched_tracks: Vec<(String, f64)> = stems.iter().filter(|x| !x.1).map(|(st, _)| (st.name.clone(), both.iter().map(|i| st.bars[*i]).sum())).collect();
+    drum_tracks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    pitched_tracks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    Some(DrumBars { drum, pitched, drum_tracks, pitched_tracks, both })
+}
+
+fn drums_on_top_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) -> Option<Finding> {
+    let DrumBars { drum, pitched, drum_tracks, both, .. } = drum_bars(song, heard)?;
     let (d, p): (f64, f64) = (both.iter().map(|i| drum[*i]).sum(), both.iter().map(|i| pitched[*i]).sum());
     let over = 10.0 * (d / p).log10();
     if over <= limit + 0.5 {
         return None;
     }
-    drum_tracks.sort_by(|a, b| b.1.total_cmp(&a.1));
     let names: Vec<&str> = drum_tracks.iter().map(|x| x.0.as_str()).collect();
     let facts = track_facts(song);
     let by = -(over - limit).ceil();
@@ -699,11 +729,158 @@ fn drums_on_top_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) 
     ))
 }
 
-/// What the written notes show without a render: bars that only repeat, and the lines of
-/// `performance`.
+/// `drums too quiet`: the most the drum tracks may measure under all the pitched tracks together
+/// in the usual bar both play (the median of the bars), when the genre file sets no
+/// `drums_under_pitched_max_db`. Set from the songs a listening model reviewed twice: 7.1 and
+/// 7.2 dB under where both reviews heard the kick and snare behind the synths, 5.3 dB or less
+/// where neither did (two songs against six: a narrow base). A song of mostly orchestral instruments is not judged.
+pub const DRUMS_UNDER: f64 = 6.0;
+
+/// The drum tracks measured against all the pitched tracks together in the usual bar both play.
+pub fn drums_too_quiet(song: &Song, c: &Checks, heard: &Heard) -> Option<Finding> {
+    let limit = match c.drums_under_max_db {
+        Some(l) => l,
+        None if mostly_orchestral(song) => return None,
+        None => DRUMS_UNDER,
+    };
+    drums_too_quiet_at(song, heard, limit, c.drums_under_max_db.is_some().then_some(c.genre.as_str()))
+}
+
+fn drums_too_quiet_at(song: &Song, heard: &Heard, limit: f64, genre: Option<&str>) -> Option<Finding> {
+    let DrumBars { drum, pitched, drum_tracks, pitched_tracks, both } = drum_bars(song, heard)?;
+    let mut by_bar: Vec<f64> = both.iter().map(|i| 10.0 * (drum[*i] / pitched[*i]).log10()).collect();
+    let under_bars = by_bar.iter().filter(|x| **x < -limit).count();
+    by_bar.sort_by(|a, b| a.total_cmp(b));
+    let m = by_bar.len();
+    let under = -(by_bar[(m - 1) / 2] + by_bar[m / 2]) / 2.0;
+    if under <= limit + 0.5 {
+        return None;
+    }
+    let names: Vec<String> = drum_tracks.iter().map(|x| x.0.clone()).collect();
+    let over = &pitched_tracks.first()?.0;
+    let duck = match names.iter().find(|n| n.to_lowercase().contains("kick")) {
+        Some(k) => format!(", or duck it on every kick: sidechain {over} from {k} depth=6dB"),
+        None => String::new(),
+    };
+    let change = song_sound::vol_change(&track_facts(song), over, -(under - limit).ceil());
+    let (a, b) = (heard.first + both[0] as i64, heard.first + both[both.len() - 1] as i64);
+    let why = match genre {
+        Some(g) => format!("the {g} genre file allows {limit:.0} dB"),
+        None => format!("more than {limit:.0} dB under and the drums are heard behind the music, with no punch"),
+    };
+    Some(Finding::new(
+        "drums too quiet",
+        Tier::Once,
+        9.0,
+        format!(
+            "{} measure{} {under:.1} dB under all the pitched tracks together in the usual bar both play ({under_bars} of {m} bars more than {limit:.0} dB under, {}); {why}. {over} is the loudest track over them: turn it down, {change}{duck}. Don't make up for it with eq or a limiter on the drums",
+            list_and(&names),
+            if names.len() == 1 { "s" } else { "" },
+            bars_text(a, b),
+        ),
+    ))
+}
+
+/// `repeating drums`: the most bars in a row in which the drum tracks together may play the same
+/// 1 or 2 bars over again, when the genre file sets no `drum_loop_bars_max`. A fill or a change
+/// every 8 bars keeps the longest stretch at 8.
+pub const DRUM_LOOP_BARS: i64 = 8;
+/// A drum track is read when it strikes in at least this many bars: a crash, a riser or an impact
+/// that plays a few times is not the groove.
+const DRUM_TRACK_BARS: usize = 8;
+/// Loop lengths the drums are checked for, in bars. A pattern of 4 bars or more has a last bar
+/// of its own.
+const DRUM_LOOPS: [i64; 2] = [1, 2];
+
+/// The longest stretch of bars in which the drum tracks together play the same 1 or 2 bars over
+/// again, when it is longer than `Checks::drum_loop_bars_max`: the tracks, the first and last
+/// bar and the loop's length. A track that comes in or leaves, and a hit moved, added or left
+/// out, all end a stretch; a velocity alone does not.
+pub fn drum_loop(song: &Song, c: &Checks) -> Option<(Vec<String>, i64, i64, i64)> {
+    if c.drum_loop_bars_max <= 0 {
+        return None;
+    }
+    let (tracks, what, held) = crate::commands::repeats::bar_ids(song)?;
+    let total = song.info.bars.max(0);
+    let struck = |t: usize, b: i64| what[t][b as usize - 1] != 0 && !held[t][b as usize - 1];
+    let drums: Vec<usize> = (0..tracks.len()).filter(|t| is_drum(song, &tracks[*t]) && (1..=total).filter(|b| struck(*t, *b)).count() >= DRUM_TRACK_BARS).collect();
+    let mut best: Option<(i64, i64, i64)> = None;
+    for p in DRUM_LOOPS {
+        let same = |b: i64| b > p && drums.iter().any(|t| struck(*t, b)) && drums.iter().all(|t| what[*t][b as usize - 1] == what[*t][(b - p) as usize - 1]);
+        let mut b = 1;
+        while b <= total {
+            if !same(b) {
+                b += 1;
+                continue;
+            }
+            let a = b;
+            while b <= total && same(b) {
+                b += 1;
+            }
+            let (first, last) = (a - p, b - 1);
+            if best.is_none_or(|x| last - first > x.1 - x.0) {
+                best = Some((first, last, p));
+            }
+        }
+    }
+    let (a, b, p) = best.filter(|x| x.1 - x.0 + 1 > c.drum_loop_bars_max)?;
+    let on: Vec<String> = drums.iter().filter(|t| (a..=b).any(|x| struck(**t, x))).map(|t| tracks[*t].clone()).collect();
+    Some((on, a, b, p))
+}
+
+/// The line for `drum_loop`. `range`: only when the stretch reaches into these bars.
+pub fn repeating_drums(song: &Song, c: &Checks, range: Option<(i64, i64)>) -> Option<Finding> {
+    let (on, a, b, p) = drum_loop(song, c)?;
+    if range.is_some_and(|(x, y)| a > y || b < x) {
+        return None;
+    }
+    let len = b - a + 1;
+    // the last bar of each 8 bars, as the song counts them
+    let ends: Vec<i64> = (a + 1..=b).filter(|x| x % 8 == 0).collect();
+    let fills = match ends.len() {
+        0 => format!("bar {b}"),
+        1 => format!("bar {}", ends[0]),
+        n if n <= 4 => format!("bars {} and {}", ends[..n - 1].iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "), ends[n - 1]),
+        _ => format!("bars {}, {}, {} and every 8th bar to {}", ends[0], ends[1], ends[2], ends[ends.len() - 1]),
+    };
+    let fill = ends.first().copied().unwrap_or(b);
+    // the fill goes on the snare or the clap when there is one
+    let t = on.iter().find(|n| ["snare", "clap", "tom"].iter().any(|w| n.to_lowercase().contains(w))).or(on.first())?;
+    Some(Finding::new(
+        "repeating drums",
+        Tier::Once,
+        8.0 + (len - c.drum_loop_bars_max) as f64 / 8.0,
+        format!(
+            "{} play{} the same {} for {len} bars ({}) with no fill and no change; a drummer marks the end of every 4 or 8 bars. Write a fill in {fills}: a snare run, toms going down, or the kick left out (clip split {t} {fill}, then clip set {t} {fill} notes=\"...\"; for a named pattern: pattern clone <groove> fill, pattern row fill ..., pattern place fill {fill}). Change the groove between sections too: an open hat, ghost notes, the hat at half or twice the rate (topic writing, \"Drums\")",
+            list_and(&on),
+            if on.len() == 1 { "s" } else { "" },
+            if p == 1 { "bar".to_string() } else { format!("{p} bars") },
+            bars_text(a, b),
+        ),
+    ))
+}
+
+/// `kick, clap and hat`; at most four names, then `and N more`.
+fn list_and(names: &[String]) -> String {
+    let mut shown: Vec<String> = names.iter().take(4).cloned().collect();
+    if names.len() > 4 {
+        return format!("{} and {} more", shown.join(", "), names.len() - 4);
+    }
+    match shown.len() {
+        0 | 1 => shown.join(""),
+        _ => {
+            let last = shown.pop().unwrap();
+            format!("{} and {last}", shown.join(", "))
+        }
+    }
+}
+
+/// What the written notes show without a render: bars that only repeat, the lines of
+/// `performance`, and drums that only loop.
 pub fn unheard_findings(song: &Song, c: &Checks) -> Vec<Finding> {
     let mut out = repetition(song, c, None);
     out.extend(crate::performance::findings(song, None));
+    out.extend(repeating_drums(song, c, None));
     out
 }
 
@@ -759,10 +936,12 @@ pub fn heard_findings(song: &Song, c: &Checks, mut heard: Heard) -> Vec<Finding>
     heard.whole = heard.first == 1 && heard.bars.len() as i64 == song.info.bars;
     let mut out = song_sound::findings(&heard, &parts(song), &track_facts(song), &c.limits);
     out.extend(drums_on_top(song, c, &heard));
+    out.extend(drums_too_quiet(song, c, &heard));
     // the written notes of the bars this render plays
     let range = (!heard.whole && heard.first > 0 && !heard.bars.is_empty()).then(|| (heard.first, heard.first + heard.bars.len() as i64 - 1));
     if heard.whole || range.is_some() {
         out.extend(crate::performance::findings(song, range));
+        out.extend(repeating_drums(song, c, range));
     }
     song_sound::sort(&mut out);
     out
@@ -783,7 +962,9 @@ pub fn song_findings(song: &Song, c: &Checks, heard: &Heard, brief: Option<&Brie
     let mut out = song_sound::findings(heard, &parts(song), &track_facts(song), &c.limits);
     out.extend(repetition(song, c, Some(heard)));
     out.extend(crate::performance::findings(song, None));
+    out.extend(repeating_drums(song, c, None));
     out.extend(drums_on_top(song, c, heard));
+    out.extend(drums_too_quiet(song, c, heard));
     out.extend(roles(song, c, Some(heard), brief));
     out.extend(notes(song));
     song_sound::sort(&mut out);
@@ -1053,6 +1234,107 @@ mod tests {
         assert_eq!(Checks::of("x", "[checks]\nloop_bars_max = 32\n").drums_over_max_db, None);
         let shipped = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/music_research/genres/cinematic_orchestral.toml")).unwrap();
         assert_eq!(Checks::of("cinematic_orchestral", &shipped).drums_over_max_db, Some(3.0));
+    }
+
+    #[test]
+    fn drums_far_under_the_pitched_tracks_in_the_usual_bar_get_a_line() {
+        let hold = "1 . . . . . . . . . . . . . . . | . . . . . . . . 5 . . . . . . . | 4 . . . . . . . . . . . . . . . | . . . . . . . . 3 . . . . . . .";
+        let s = build(16, "", &[("bass", "volume_db = -3.0", looped(1, 4, hold)), ("lead", "", looped(1, 4, hold)), ("kick", "", looped(1, 4, B)), ("snare", "", looped(1, 4, B))]);
+        // bass at 8 and lead at 2; kick and snare at 1 each: 2 against 10 is 7.0 dB under
+        let h = heard_with(16, &[("bass", 8.0, 1, 16), ("lead", 2.0, 1, 16), ("kick", 1.0, 1, 16), ("snare", 1.0, 1, 16)]);
+        let f = drums_too_quiet(&s, &Checks::default(), &h).unwrap();
+        assert_eq!((f.kind, f.tier), ("drums too quiet", Tier::Once));
+        assert!(f.line.starts_with("drums too quiet: kick and snare measure 7.0 dB under all the pitched tracks together in the usual bar both play (16 of 16 bars more than 6 dB under, bars 1-16); more than 6 dB under and the drums are heard behind the music, with no punch. bass is the loudest track over them: turn it down, track set bass vol=-4 (it is -3 now), or duck it on every kick: sidechain bass from kick depth=6dB."), "{}", f.line);
+        // 5 dB under passes, and stops a song whose genre file allows 3
+        let near = heard_with(16, &[("bass", 8.0, 1, 16), ("lead", 2.0, 1, 16), ("kick", 1.6, 1, 16), ("snare", 1.6, 1, 16)]);
+        assert!(drums_too_quiet(&s, &Checks::default(), &near).is_none());
+        let c = Checks { drums_under_max_db: Some(3.0), genre: "dubstep".into(), ..Checks::default() };
+        assert!(drums_too_quiet(&s, &c, &near).unwrap().line.contains("4.9 dB under") && drums_too_quiet(&s, &c, &near).unwrap().line.contains("the dubstep genre file allows 3 dB"));
+        // a breakdown where only a hat ticks does not count against a groove that is loud enough:
+        // the usual bar is judged
+        let s2 = build(16, "", &[("bass", "", looped(1, 4, hold)), ("kick", "", looped(1, 4, B)), ("hat", "", looped(1, 4, B))]);
+        let breakdown = heard_with(16, &[("bass", 10.0, 1, 16), ("hat", 0.1, 1, 16), ("kick", 5.0, 7, 16)]);
+        assert!(drums_too_quiet(&s2, &Checks::default(), &breakdown).is_none());
+        // no kick to duck under
+        let s3 = build(16, "", &[("bass", "", looped(1, 4, hold)), ("timpani", "", looped(1, 4, B))]);
+        let f = drums_too_quiet(&s3, &Checks::default(), &heard_with(16, &[("bass", 8.0, 1, 16), ("timpani", 1.0, 1, 16)])).unwrap();
+        assert!(f.line.starts_with("drums too quiet: timpani measures 9.0 dB under") && !f.line.contains("sidechain"), "{}", f.line);
+        // drums alone, and fewer than 8 bars together
+        let alone = heard_with(16, &[("bass", 8.0, 9, 16), ("kick", 1.0, 1, 8)]);
+        assert!(drums_too_quiet(&s, &Checks::default(), &alone).is_none());
+        let short = heard_with(16, &[("bass", 8.0, 1, 6), ("kick", 1.0, 1, 16)]);
+        assert!(drums_too_quiet(&s, &Checks::default(), &short).is_none());
+        // the genre file's key is read
+        assert_eq!(Checks::of("x", "[checks]\ndrums_under_pitched_max_db = 3\n").drums_under_max_db, Some(3.0));
+        assert_eq!(Checks::of("x", "[checks]\nloop_bars_max = 32\n").drums_under_max_db, None);
+    }
+
+    const KICK: &str = "1 . . . 1 . . . 1 . . . 1 . . .";
+    const SNARE: &str = "- - - - 1 . . . - - - - 1 . . .";
+    const HAT: &str = "1 . 1 . 1 . 1 . 1 . 1 . 1 . 1 .";
+    const SNARE_FILL: &str = "- - - - 1 . . . 1 . 1 . 1 1 1 1";
+
+    /// One clip from bar `from`: `bar` written `n` times, with `last` as the last bar of each
+    /// `every` bars.
+    fn groove(from: i64, n: i64, bar: &str, every: i64, last: &str) -> Vec<(i64, i64, String)> {
+        let bars: Vec<&str> = (1..=n).map(|i| if every > 0 && i % every == 0 { last } else { bar }).collect();
+        vec![(from, from + n - 1, bars.join(" | "))]
+    }
+
+    #[test]
+    fn drums_that_play_one_bar_for_more_than_8_bars_get_a_line() {
+        let s = build(16, "", &[("kick", "", groove(1, 16, KICK, 0, "")), ("snare", "", groove(1, 16, SNARE, 0, "")), ("hat", "", groove(1, 16, HAT, 0, ""))]);
+        let c = Checks::default();
+        let f = repeating_drums(&s, &c, None).unwrap();
+        assert_eq!((f.kind, f.tier), ("repeating drums", Tier::Once));
+        assert!(f.line.starts_with("repeating drums: kick, snare and hat play the same bar for 16 bars (bars 1-16) with no fill and no change"), "{}", f.line);
+        assert!(f.line.contains("Write a fill in bars 8 and 16") && f.line.contains("clip split snare 8, then clip set snare 8 notes=") && f.line.contains("pattern place fill 8"), "{}", f.line);
+        // a groove of 2 bars that never changes, in 4-bar clips
+        let two = format!("{SNARE} | {SNARE_FILL}");
+        let s = build(24, "", &[("kick", "", groove(1, 24, KICK, 0, "")), ("snare", "", (0..6).map(|k| (1 + 4 * k, 4 + 4 * k, format!("{two} | {two}"))).collect())]);
+        let f = repeating_drums(&s, &c, None).unwrap();
+        assert!(f.line.starts_with("repeating drums: kick and snare play the same 2 bars for 24 bars (bars 1-24)"), "{}", f.line);
+        assert!(f.line.contains("Write a fill in bars 8, 16 and 24"), "{}", f.line);
+        // only the bars asked about
+        assert!(repeating_drums(&s, &c, Some((25, 32))).is_none() && repeating_drums(&s, &c, Some((9, 12))).is_some());
+        // done and levels read it, with and without a render
+        assert!(kinds(&unheard_findings(&s, &c)).contains(&"repeating drums"));
+        let stems = [("kick", 1.0, 1, 24), ("snare", 1.0, 1, 24)];
+        assert!(kinds(&song_findings(&s, &c, &heard_with(24, &stems), None)).contains(&"repeating drums"));
+        assert!(kinds(&heard_findings(&s, &c, heard_with(24, &stems))).contains(&"repeating drums"));
+    }
+
+    #[test]
+    fn a_fill_every_8_bars_a_part_that_comes_in_and_a_4_bar_pattern_are_not_a_drum_loop() {
+        let c = Checks::default();
+        let none = |tracks: &[(&str, &str, Vec<(i64, i64, String)>)]| assert!(repeating_drums(&build(32, "", tracks), &c, None).is_none(), "{:?}", drum_loop(&build(32, "", tracks), &c));
+        // four on the floor with a snare fill in bars 8, 16, 24 and 32
+        none(&[("kick", "", groove(1, 32, KICK, 0, "")), ("snare", "", groove(1, 32, SNARE, 8, SNARE_FILL)), ("hat", "", groove(1, 32, HAT, 0, ""))]);
+        // the hat comes in at bar 9 and the snare at bar 17: the groove changes every 8 bars
+        none(&[("kick", "", groove(1, 24, KICK, 0, "")), ("hat", "", groove(9, 16, HAT, 0, "")), ("snare", "", groove(17, 8, SNARE, 0, ""))]);
+        // a pattern of 4 bars has a last bar of its own
+        none(&[("kick", "", groove(1, 32, KICK, 0, "")), ("snare", "", groove(1, 32, SNARE, 4, SNARE_FILL))]);
+        // exactly 8 bars of one bar
+        none(&[("kick", "", groove(1, 8, KICK, 0, "")), ("snare", "", groove(1, 8, SNARE, 0, ""))]);
+        // a piano that loops is not drums (`part never changes` reads it)
+        none(&[("piano", "", groove(1, 32, KICK, 0, ""))]);
+        // a genre file sets the limit, and 0 allows any loop
+        let s = build(32, "", &[("kick", "", groove(1, 32, KICK, 0, "")), ("snare", "", groove(1, 32, SNARE, 16, SNARE_FILL))]);
+        assert_eq!(drum_loop(&s, &c), Some((vec!["kick".to_string(), "snare".to_string()], 1, 15, 1)));
+        assert!(repeating_drums(&s, &Checks::of("x", "[checks]\ndrum_loop_bars_max = 16\n"), None).is_none());
+        let s = build(32, "", &[("kick", "", groove(1, 32, KICK, 0, ""))]);
+        assert!(repeating_drums(&s, &c, None).is_some() && repeating_drums(&s, &Checks::of("x", "[checks]\ndrum_loop_bars_max = 0\n"), None).is_none());
+    }
+
+    #[test]
+    fn a_crash_that_plays_a_few_times_does_not_end_a_drum_loop() {
+        // a crash on bars 1 and 9 is not a fill: the groove under it is still one bar 16 times
+        let crash = vec![(1, 1, "1 . . . . . . . . . . . . . . .".to_string()), (9, 9, "1 . . . . . . . . . . . . . . .".to_string())];
+        let s = build(16, "", &[("kick", "", groove(1, 16, KICK, 0, "")), ("hat", "", groove(1, 16, HAT, 0, "")), ("crash", "", crash)]);
+        let f = repeating_drums(&s, &Checks::default(), None).unwrap();
+        assert!(f.line.starts_with("repeating drums: kick and hat play the same bar for 16 bars (bars 1-16)"), "{}", f.line);
+        // with no snare or clap the fill is proposed on the first drum track
+        assert!(f.line.contains("clip split kick 8"), "{}", f.line);
     }
 
     #[test]

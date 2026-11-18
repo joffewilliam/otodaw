@@ -3,7 +3,7 @@
 | Command | Example | Does |
 |---|---|---|
 | `done "<summary>"` | `done "drop: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first. |
-| `repeats [<bars>\|<section>\|all]` | `repeats all`, `repeats drop` | Lists which bars play what an earlier section already played, without rendering. |
+| `repeats [<bars>\|<section>\|all]` | `repeats all`, `repeats drop` | Lists the bars that play what an earlier section played, without rendering. |
 
 ## What a passing `done` means
 
@@ -26,8 +26,7 @@ So work to the request and the plan, and use the checks as your ears:
   none, write the arpeggio. The summary is not the place to say why it is missing.
 - **Keep the genre the user asked for.** If it has no file, write the file (topic `genres`).
 - **Fix until the lines are gone.** Each batch that changes the sound ends with the problems in
-  the bars it changed. Fix them, then run `levels all` again: most songs need three or more rounds
-  on the whole song.
+  the bars it changed. Fix them, then run `levels all` again: most songs need three rounds or more.
 
 The summary answers a line only when the line is wrong about this song: `no drums` or `no bass`
 for a song the user asked to have without them, and `asked for` an instrument the editor can't
@@ -37,12 +36,12 @@ through with them. Every other line needs a change to the song.
 ## Getting through `done`
 
 1. `levels all` (a render of the whole song with stems, newer than your last change) and
-   `repeats all`. Fix what they list. Read your plan against the song (topic `plan`).
+   `repeats all`. Fix what they list. Check the song against your plan (topic `plan`).
 2. `done "<summary>"`. If it refuses, fix each numbered line: they stop it until they are gone.
    Change the song for each `-` line.
 3. `levels all` again: a turn that built the song needs a render newer than its last change.
-4. `done "<summary>"`. A `-` line it stopped for before and that is still there doesn't stop it
-   again; it is listed as still unresolved.
+4. `done "<summary>"`. A `-` line it stopped for before that is still there doesn't stop it
+   again; it is listed as unresolved.
 
 ## What `done` checks
 
@@ -68,19 +67,21 @@ automated on it), the band lines when 1 to 3 dB outside, and `asked for` when a 
 plays in under a third of the bars. Fixes are in topics `arranging`, `writing`, `automation` and
 `mixing`.
 
-These `-` lines read the written notes, so they need no render. Each names its tracks and bars:
+These `-` lines name tracks and bars. The two drum level lines read the stems; the rest need
+no render:
 
 | Line | It means | Topic |
 |---|---|---|
 | `same rhythm` | 6 or more pitched tracks start their notes at the same places for 16 bars in a row, or for half the song: one block of chords. | `orchestration` |
-| `drums on top` | The drums measure more than 9 dB over all the pitched tracks together where both play. 0 dB for a song of mostly orchestral instruments; a genre file can set its own. | `orchestration` |
+| `drums on top`, `drums too quiet` | Where both play, the drums measure more than 9 dB over all the pitched tracks together (mostly orchestral: 0 dB), or more than 6 dB under in the usual bar (orchestral: not judged). A genre file sets its own. | `mixing` |
+| `repeating drums` | The drums play the same 1 or 2 bars for more than 8 bars: no fill, no change. | `writing`, "Drums" |
 | `restarts every bar` | A sound that holds plays one long note a bar that stops at each bar line, for 8 bars or more, with no lane on its level. | `performance` |
-| `flat velocity` | 16 notes or more over 8 bars at one velocity, or at one velocity a bar. | `performance` |
+| `flat velocity` | 16 notes or more over 8 bars at one velocity, or one velocity a bar; or every pitched track at one velocity, synths too. | `performance` |
 | `slow attack` | 8 notes in a row or more are shorter than 1.25 times the sound's attack. | `performance` |
 | `no space` | 3 or more pitched tracks play 16 bars or more and none reaches a reverb or delay. Whole song only; not judged when a track plays a plugin. | `mixing`, "Space" |
 
-A `done` that goes through still lists what is left and notes such as a song where nothing moves
-or sounds that are as loaded. Read them: they are the first things to fix when the user comes back.
+A `done` that goes through still lists what is left, and notes: fix them first when the
+user comes back.
 
 ## The summary
 
@@ -101,8 +102,8 @@ done "Synthwave, 100 BPM, A minor, 64 bars. Parts: arpeggio = arp (9-56), gated 
 
 ## Finding repeats
 
-`repeats` compares what each track plays, bar by bar, with every earlier part of the song. It
-reads the song only. Run it on any song that has `clip copy` in it.
+`repeats` compares what each track plays, bar by bar, with every earlier part of the song.
+Run it on any song that has `clip copy` in it.
 
 ```text
 chase (33-48): 16 of 16 bars repeat trail + ruins (9-24) on 8 of 8 tracks: marimba, kalimba, bass, pizz, flute, chops, shaker, kick
@@ -116,9 +117,8 @@ ruins (17-24): nothing repeats an earlier section
 - Notes count as the pitch, place and length they play; a velocity change alone doesn't make a
   part different. Audio clips and step hits count as the sample and where in it they start.
 - A song or stretch with no section is cut in 8-bar blocks.
-- A section where every track loops every 1, 2, 4 or 8 bars gets a line like
-  `verse (9-16): every track loops every 2 bars`.
+- A section where every track loops gets `verse (9-16): every track loops every 2 bars`.
 
 A hook, an ostinato or a groove that comes back on purpose is fine. A whole section that comes
 back unchanged is a copy: change something the listener hears (topics `arranging`, `writing`).
-Zero repeats isn't a goal, and passing this check doesn't make a melody good.
+Zero repeats isn't a goal, and passing doesn't make a melody good.

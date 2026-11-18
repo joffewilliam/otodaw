@@ -56,6 +56,8 @@ A genre file can change what `done` and `levels` expect, when the style really d
 | `drums = false`, `bass = false` | The style has no drums, or no bass. |
 | `mono = true` | The style is meant to be mono. |
 | `drums_over_pitched_max_db = 3` | The most the drum tracks may measure over all the pitched tracks together (9 by default; 0 for a song of mostly orchestral instruments). |
+| `drums_under_pitched_max_db = 3` | The most the drum tracks may measure under all the pitched tracks together in the usual bar both play (6 by default; a song of mostly orchestral instruments is not judged). |
+| `drum_loop_bars_max = 16` | How many bars in a row the drums may play the same 1 or 2 bars with no fill and no change (8 by default; 0 turns the check off). |
 
 Set them for what the style is (ambient has no drums; minimal techno loops longer), never to get
 one song past a check. Of the shipped genres, `deep_house` allows 32-bar loops (its DJ intros and

@@ -4,7 +4,7 @@
 //! - `restarts every bar`: a sound that holds plays one long note a bar, each one starting on the
 //!   bar line, with nothing held over a bar line and nothing shaping the level.
 //! - `flat velocity`: a recorded instrument plays every note at one velocity, or at one velocity
-//!   a bar.
+//!   a bar; or every pitched track of the song, whatever it loads, plays at one velocity.
 //! - `slow attack`: a run of notes shorter than the time the loaded sound takes to speak.
 //! - `same rhythm`: many pitched tracks play one rhythm for a long stretch.
 //! - `no space`: no pitched track has a reverb or a delay, of its own or through a send.
@@ -32,6 +32,9 @@ const LONG_NOTE: f64 = 0.75;
 const FLAT_STARTS: usize = 16;
 const FLAT_SPREAD: u8 = 3;
 const FLAT_BARS: usize = 6;
+/// `flat velocity` for the whole song: every pitched track with enough notes to judge plays at
+/// one velocity, and there are at least this many of them.
+const FLAT_ALL_TRACKS: usize = 2;
 /// `slow attack`: a sound that takes at least this long to speak is checked; a note counts as too
 /// short when it sounds for less than this many times the attack; and a run has this many notes.
 const ATTACK_MIN_MS: i64 = 30;
@@ -352,6 +355,33 @@ fn flat(song: &Song, parts: &[Part], sounds: &dyn Fn(&str) -> Option<Sound>) -> 
     out
 }
 
+/// For the whole song. Every pitched track that plays `FLAT_STARTS` note starts or more, two a bar or more over the
+/// bars it plays, when all of them, and at least `FLAT_ALL_TRACKS`, play every note within
+/// `FLAT_SPREAD` of one velocity with no accents: the track, its first and last bar, how many
+/// note starts and the velocity. Whatever the sound: a synth answers velocity too
+/// (`"Velocity to level"` is 0.7 as it loads), and a song where no part has a louder or a softer
+/// note sounds programmed on any instrument. None when one track has velocities or accents.
+fn all_flat(parts: &[Part]) -> Option<Vec<(String, i64, i64, usize, u8)>> {
+    let mut out = vec![];
+    for p in parts {
+        let on: Vec<usize> = (1..=p.bars.len()).filter(|i| !p.bars[*i - 1].starts.is_empty()).collect();
+        let (Some(a), Some(b)) = (on.first().copied(), on.last().copied()) else { continue };
+        let all: Vec<u8> = start_velocities(p, a, b).into_iter().flatten().collect();
+        // long notes, one or so a bar, are shaped by a lane; an arpeggiator makes many notes of
+        // each one it is given
+        if all.len() < FLAT_STARTS || (all.len() < 2 * on.len() && !p.arp) {
+            continue;
+        }
+        let (lo, hi) = (*all.iter().min().unwrap(), *all.iter().max().unwrap());
+        if p.accented || hi - lo > FLAT_SPREAD {
+            return None;
+        }
+        out.push((p.name.clone(), a as i64, b as i64, all.len(), hi));
+    }
+    out.sort_by_key(|x| std::cmp::Reverse(x.3));
+    (out.len() >= FLAT_ALL_TRACKS).then_some(out)
+}
+
 /// The tracks that play runs of notes shorter than their sound takes to speak: the track, its
 /// bars, how many such notes, their usual length in ms, and the sound.
 fn slow(parts: &[Part], tm: &Timing, sounds: &dyn Fn(&str) -> Option<Sound>) -> Vec<(String, i64, i64, usize, f64, Sound)> {
@@ -524,6 +554,24 @@ pub fn findings_with(song: &Song, range: Option<(i64, i64)>, sounds: &dyn Fn(&st
                 "{} play{} {how}; a player gets louder towards the highest note of a phrase and softer after it, and leans on the strong beats. Write the velocities along each phrase (5v72 6v84 1'v104 7v88 5v70), or set the beats with accent=\"1 .7 .85 .7\" on the clip and then vary them: roll {t} {clip_bar} humanize all vel=8 time=0.02",
                 listed(&named),
                 if named.len() == 1 { "s" } else { "" },
+            ),
+        ));
+    } else if let Some(all) = all_flat(&parts).filter(|_| range.is_none()) {
+        let named: Vec<(String, i64, i64)> = all.iter().map(|x| (x.0.clone(), x.1, x.2)).collect();
+        let notes: usize = all.iter().map(|x| x.3).sum();
+        let (t, v) = (&all[0].0, all[0].4);
+        let synth = all.iter().map(|x| &x.0).find(|n| song.instrument(n).is_some_and(|p| p.id == "builtin:synth"));
+        let answer = match synth {
+            Some(s) => format!(". A synth answers velocity with its level; make the tone answer too: fx {s} set instrument \"Velocity to cutoff\"=12"),
+            None => String::new(),
+        };
+        out.push(Finding::new(
+            "flat velocity",
+            Tier::Once,
+            7.0,
+            format!(
+                "every pitched track plays all its notes at one velocity ({}; {notes} notes, {t} all at {v}), so no note in the song is played harder or softer than another and every part sounds programmed. Write the velocities along each phrase, the strong beats and the top note louder (5v72 6v84 1'v104 7v88 5v70), or set the beats with accent=\"1 .7 .85 .7\" on a clip or a track{answer}",
+                listed(&named),
             ),
         ));
     }
@@ -749,6 +797,51 @@ arp = { mode = \"up\", rate = \"1/16\" }", one(1, 16, BAR_BY_BAR))]);
         assert_eq!(kinds(&findings_with(&s, None, &|t| Some(Sound { attack_ms: 5, ..held(t) }))), ["flat velocity"]);
     }
 
+    const SYNTH: &str = "[plugins.a]\nname = \"Synth\"\nid = \"builtin:synth\"\nformat = \"builtin\"\npreset = \"Pad\"\n";
+
+    #[test]
+    fn a_song_whose_pitched_tracks_all_play_at_one_velocity_gets_a_line_whatever_they_load() {
+        let plain = format!("({TUNE})*4");
+        let bass = rep("1v90 . 1v90 . 5,v90 . 1v90 .", 16);
+        // sounds nobody measured: a synth and a plugin
+        let s = build(16, 120.0, SYNTH, &[("lead", "instrument = \"a\"", one(1, 16, &plain)), ("bass", "", one(1, 16, &bass))]);
+        let f = findings_with(&s, None, &|_| None);
+        assert_eq!(kinds(&f), ["flat velocity"]);
+        let l = line(&f, "flat velocity");
+        assert!(l.starts_with("flat velocity: every pitched track plays all its notes at one velocity (lead (bars 1-16) and bass (bars 1-16); 160 notes, lead all at 127)"), "{l}");
+        assert!(l.contains("accent=\"1 .7 .85 .7\"") && l.ends_with("fx lead set instrument \"Velocity to cutoff\"=12"), "{l}");
+        assert_eq!(f[0].tier, Tier::Once);
+        // a part of the song is rendered: the whole song is not judged
+        assert!(findings_with(&s, Some((5, 8)), &|_| None).is_empty());
+        // no synth among them: no line about the synth's controls
+        let s = build(16, 120.0, "", &[("lead", "", one(1, 16, &plain)), ("bass", "", one(1, 16, &bass))]);
+        assert!(line(&findings_with(&s, None, &|_| None), "flat velocity").ends_with("on a clip or a track"));
+        // an arpeggiator makes the notes of a held chord, all at the chord's velocity
+        let chords = format!("{} ; {} ; {}", rep("1 . . .", 16), rep("3 . . .", 16), rep("5 . . .", 16));
+        let s = build(16, 120.0, SYNTH, &[("arp", "instrument = \"a\"\narp = { mode = \"up\", rate = \"1/16\" }", one(1, 16, &chords)), ("bass", "", one(1, 16, &bass))]);
+        assert_eq!(kinds(&findings_with(&s, None, &|_| None)), ["flat velocity"]);
+    }
+
+    #[test]
+    fn one_track_with_velocities_or_accents_and_a_song_of_one_busy_track_are_not_flat_all_over() {
+        let plain = format!("({TUNE})*4");
+        let bass = rep("1v90 . 1v90 . 5,v90 . 1v90 .", 16);
+        // the bass leans on the first beat
+        let leaning = rep("1v104 . 1v84 . 5,v92 . 1v80 .", 16);
+        let s = build(16, 120.0, SYNTH, &[("lead", "instrument = \"a\"", one(1, 16, &plain)), ("bass", "", one(1, 16, &leaning))]);
+        assert!(findings_with(&s, None, &|_| None).is_empty());
+        // an accent list on one track
+        let s = build(16, 120.0, SYNTH, &[("lead", "instrument = \"a\"\naccent = [1.0, 0.7, 0.85, 0.7]", one(1, 16, &plain)), ("bass", "", one(1, 16, &bass))]);
+        assert!(findings_with(&s, None, &|_| None).is_empty());
+        // one busy track over a pad of one chord a bar: too little to call the song flat
+        let pad = format!("{} ; {}", rep("1 . . .", 16), rep("5 . . .", 16));
+        let s = build(16, 120.0, SYNTH, &[("pad", "instrument = \"a\"", one(1, 16, &pad)), ("bass", "", one(1, 16, &bass))]);
+        assert!(findings_with(&s, None, &|_| None).is_empty());
+        // drums are not read
+        let s = build(16, 120.0, "", &[("drums", "", one(1, 16, &bass)), ("bass", "", one(1, 16, &bass))]);
+        assert!(findings_with(&s, None, &|_| None).is_empty());
+    }
+
     /// Sixteenths with velocities that move, so only the attack is at fault.
     const SIXTEENTH_BAR: &str = "1v100 1v60 1v80 1v60 3v100 3v60 3v80 3v60 5v104 5v60 5v84 5v60 3v100 3v60 3v80 3v60";
 
@@ -838,7 +931,7 @@ arp = { mode = \"up\", rate = \"1/16\" }", one(1, 16, BAR_BY_BAR))]);
             vec![
                 ("flute", extra[0], one(1, 16, &lead)),
                 ("strings", extra[1], one(1, 16, PHRASED)),
-                ("harp", extra[2], one(1, 16, &rep("1 3 5 3 1' 5 3 5", 16))),
+                ("harp", extra[2], one(1, 16, &rep("1v96 3v70 5v80 3v70 1'v104 5v72 3v82 5v70", 16))),
                 ("bass", extra[3], one(1, 16, &rep("1 - - 1 - - 5, -", 16))),
             ]
         };

@@ -138,7 +138,7 @@ Two short notes and a long one: the long note is the accent, and the rest after 
 | Line | It means | Fix |
 |---|---|---|
 | `restarts every bar` | A sound that holds plays one long note a bar, each stopping at the bar line, for 8 bars or more, with no lane on its level. | Write phrases: hold over bar lines, add moving notes, `roll <t> <bar> legato all`, and a `volume` lane for each phrase. |
-| `flat velocity` | 16 notes or more over 8 bars at one velocity, or at one velocity a bar. | Velocities by beat and phrase, `accent=`, `humanize`. |
+| `flat velocity` | A recorded instrument plays 16 notes or more over 8 bars at one velocity, or at one velocity a bar. Or every pitched track of the song, synths too, plays at one velocity. | Velocities by beat and phrase, `accent=`, `humanize`; on a synth also `"Velocity to cutoff"`. |
 | `slow attack` | 8 notes in a row, or more, shorter than 1.25 times the sound's attack. | Another sound for the figure, or longer notes. |
 
 Drums, plucked and struck sounds and arpeggiator tracks are not judged for `restarts every bar`.

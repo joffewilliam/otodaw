@@ -75,6 +75,7 @@ clip bass 9-12 notes "1 - - 1 - - 1 - - 1 - - 1 - 3 5 | 6, - - 6, - - 6, - - 6, 
   parts of a section.
 - **Fills**: change the last bar, or the last two beats, before a new section: a snare run, toms
   going down, or the kick left out. Write the fill as its own clip or pattern over those beats.
+  Drums that play the same 1 or 2 bars for more than 8 bars get the line `repeating drums`.
 - **Change between sections**: add the open hat, move from closed hat to ride, halve or double the
   hat rate, drop the kick for a break.
 
