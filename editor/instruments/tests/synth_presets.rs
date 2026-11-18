@@ -95,6 +95,7 @@ const WANT: [Want; presets::COUNT] = [
     w("Sub", Some(0), (0.0, 20.0), Holds, (40.0, 200.0), (0.95, 1.0), TONE, Brighter, Mono),
     w("Reese", Some(0), (0.0, 30.0), Holds, (100.0, 800.0), BASS, TONE, Brighter, Mono),
     w("Growl", Some(0), (0.0, 30.0), Holds, (150.0, 2500.0), ANY, (0.0, 0.25), Brighter, Mono),
+    w("Comb growl", Some(0), (60.0, 220.0), Holds, (2500.0, 7000.0), ANY, (0.0, 0.25), Timbre, Mono),
     w("Synth bass 1", Some(0), (0.0, 20.0), Holds, (80.0, 500.0), (0.7, 1.0), TONE, Brighter, Mono),
     w("Synth bass 2", Some(0), (0.0, 20.0), Holds, (150.0, 1200.0), BASS, TONE, Brighter, Mono),
     w("Acid bass", Some(0), (0.0, 20.0), Holds, (100.0, 1200.0), BASS, TONE, Brighter, Mono),
@@ -183,6 +184,7 @@ fn settle(name: &str) -> f64 {
         "808 bass" => 0.12,
         "Synth tom" => 0.12,
         "Hoover" => 0.4,
+        "Comb growl" => 0.4,
         _ => 0.05,
     }
 }

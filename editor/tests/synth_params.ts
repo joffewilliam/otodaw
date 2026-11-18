@@ -36,14 +36,14 @@ export function synthParams(): Param[] {
   add("Sub shape", "sine, square", 0, 1, 0, "Sub", 2);
   add("Noise level", "", 0, 1, 0, "Noise");
   add("Noise color", "", -1, 1, 0, "Noise");
-  const modes = "off, low 12, band 12, high 12, notch, low 24, high 24";
-  add("Filter 1 type", modes, 0, 6, 5, "Filter 1", 7);
+  const modes = "off, low 12, band 12, high 12, notch, low 24, high 24, comb";
+  add("Filter 1 type", modes, 0, 7, 5, "Filter 1", 8);
   add("Filter 1 cutoff", "Hz", 20, 20000, 20000, "Filter 1");
   add("Filter 1 resonance", "", 0, 1, 0, "Filter 1");
   add("Filter 1 drive", "dB", 0, 36, 0, "Filter 1");
   add("Filter 1 key tracking", "", 0, 1, 0, "Filter 1");
   add("Filter 1 envelope", "st", -96, 96, 0, "Filter 1");
-  add("Filter 2 type", modes, 0, 6, 0, "Filter 2", 7);
+  add("Filter 2 type", modes, 0, 7, 0, "Filter 2", 8);
   add("Filter 2 cutoff", "Hz", 20, 20000, 20000, "Filter 2");
   add("Filter 2 resonance", "", 0, 1, 0, "Filter 2");
   add("Filter 2 key tracking", "", 0, 1, 0, "Filter 2");

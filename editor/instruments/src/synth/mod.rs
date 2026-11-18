@@ -26,7 +26,7 @@ use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::blep::{Ring, DELAY, RING};
 use crate::env::{Adsr, AdsrTimes, MIN_EDGE_MS};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
-use crate::filter::{g_of, Coef, CoefRun, Drive, Mode, StereoFilter, Svf};
+use crate::filter::{g_of, Coef, CoefRun, Comb, CombBank, CombCoef, Drive, Mode, StereoFilter, Svf};
 use crate::halfband::{Plan, Resampler, MAX_FACTOR};
 #[cfg(target_arch = "x86_64")]
 use crate::filter::{lanes2, SvfPair};
@@ -207,13 +207,13 @@ fn build_params() -> Params {
     ps.add_steps("Sub shape", "sine, square", 0.0, 1.0, 0.0, 2);
     ps.add("Noise level", "", 0.0, 1.0, 0.0);
     ps.add("Noise color", "", -1.0, 1.0, 0.0);
-    ps.add_steps("Filter 1 type", Mode::NAMES, 0.0, 6.0, 5.0, 7);
+    ps.add_steps("Filter 1 type", Mode::NAMES, 0.0, (Mode::ALL.len() - 1) as f64, 5.0, Mode::ALL.len() as u32);
     ps.add("Filter 1 cutoff", "Hz", 20.0, 20000.0, 20000.0);
     ps.add("Filter 1 resonance", "", 0.0, 1.0, 0.0);
     ps.add("Filter 1 drive", "dB", 0.0, 36.0, 0.0);
     ps.add("Filter 1 key tracking", "", 0.0, 1.0, 0.0);
     ps.add("Filter 1 envelope", "st", -96.0, 96.0, 0.0);
-    ps.add_steps("Filter 2 type", Mode::NAMES, 0.0, 6.0, 0.0, 7);
+    ps.add_steps("Filter 2 type", Mode::NAMES, 0.0, (Mode::ALL.len() - 1) as f64, 0.0, Mode::ALL.len() as u32);
     ps.add("Filter 2 cutoff", "Hz", 20.0, 20000.0, 20000.0);
     ps.add("Filter 2 resonance", "", 0.0, 1.0, 0.0);
     ps.add("Filter 2 key tracking", "", 0.0, 1.0, 0.0);
@@ -711,6 +711,8 @@ pub struct Synth {
     simd: bool,
     /// Oscillator values and steps of the stretch being rendered.
     blk: Stretch,
+    /// The comb filters' delay lines, by voice.
+    combs: CombBank,
 }
 
 /// One voice's oscillators over a stretch of at most `CONTROL` frames (see `Synth::render_with`).
@@ -751,7 +753,13 @@ impl Synth {
             ex_k: expr::coef(CONTROL, sr),
             simd: simd_ok(),
             blk: Stretch::default(),
+            combs: CombBank::new(MAX_VOICES + alloc::SPARE, Self::top_rate(sr)),
         }
+    }
+
+    /// The highest rate the filters run at when the sample rate is `sr`.
+    fn top_rate(sr: f64) -> f64 {
+        sr * Plan::for_rate(sr, true).factor as f64
     }
 
     /// Turns the AVX2 unison code on (the default where the CPU has AVX2) or off. Both give the
@@ -900,6 +908,7 @@ impl Synth {
             v.env[e].gate_on(&self.env_t[e]);
         }
         self.voices[pick.slot] = v;
+        self.combs.clear(pick.slot);
         self.voice_control(pick.slot, true);
     }
 
@@ -1302,6 +1311,7 @@ impl Synth {
         let sr = self.sr;
         let fm_plan = Self::fm_plan(self.sr);
         let v = &mut self.voices[i];
+        let mut cb = self.combs.pair(i);
         // Without FM between oscillators, each wavetable or saw oscillator runs over the whole
         // stretch first (its values and steps kept in `blk`), which is quicker; the frame loop
         // then puts them into the ring in the same order as running them frame by frame.
@@ -1430,20 +1440,20 @@ impl Synth {
             // the default patch and the ladder presets get their own copy of the loop, with the
             // mode choices worked out once
             match (m1, m2, parallel, shaper) {
-                (Mode::Low24, Mode::Off, false, 0) => late_os(v, ol, or, &lt, Mode::Low24, Mode::Off, false, 0),
-                (Mode::Low24, Mode::Low12, false, 2) => late_os(v, ol, or, &lt, Mode::Low24, Mode::Low12, false, 2),
-                _ => late_os(v, ol, or, &lt, m1, m2, parallel, shaper),
+                (Mode::Low24, Mode::Off, false, 0) => late_os(v, &mut cb, ol, or, &lt, Mode::Low24, Mode::Off, false, 0),
+                (Mode::Low24, Mode::Low12, false, 2) => late_os(v, &mut cb, ol, or, &lt, Mode::Low24, Mode::Low12, false, 2),
+                _ => late_os(v, &mut cb, ol, or, &lt, m1, m2, parallel, shaper),
             }
             return;
         }
         // the filter set-ups of the factory presets get their own copies of the loop, with the
         // mode choices worked out once
         match (m1, m2, parallel) {
-            (Mode::Low12, Mode::Off, false) => late::<SIMD>(v, ol, or, &lt, Mode::Low12, Mode::Off, false),
-            (Mode::Band12, Mode::Band12, true) => late::<SIMD>(v, ol, or, &lt, Mode::Band12, Mode::Band12, true),
-            (Mode::Band12, Mode::Off, false) => late::<SIMD>(v, ol, or, &lt, Mode::Band12, Mode::Off, false),
-            (Mode::Off, Mode::Off, false) => late::<SIMD>(v, ol, or, &lt, Mode::Off, Mode::Off, false),
-            _ => late::<SIMD>(v, ol, or, &lt, m1, m2, parallel),
+            (Mode::Low12, Mode::Off, false) => late::<SIMD>(v, &mut cb, ol, or, &lt, Mode::Low12, Mode::Off, false),
+            (Mode::Band12, Mode::Band12, true) => late::<SIMD>(v, &mut cb, ol, or, &lt, Mode::Band12, Mode::Band12, true),
+            (Mode::Band12, Mode::Off, false) => late::<SIMD>(v, &mut cb, ol, or, &lt, Mode::Band12, Mode::Off, false),
+            (Mode::Off, Mode::Off, false) => late::<SIMD>(v, &mut cb, ol, or, &lt, Mode::Off, Mode::Off, false),
+            _ => late::<SIMD>(v, &mut cb, ol, or, &lt, m1, m2, parallel),
         }
     }
 }
@@ -1551,7 +1561,15 @@ fn late_out(v: &mut Voice, ol: &mut [f32], or: &mut [f32], k: usize, y: [f32; 2]
 /// rate, added into the output. The ring must hold the stretch's writes (`render_with`).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn late<const SIMD: bool>(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool) {
+fn late<const SIMD: bool>(v: &mut Voice, cb: &mut [Comb; 2], ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool) {
+    // a comb gets its values once when they hold still over the stretch, like the others
+    let [cb1, cb2] = cb;
+    comb_ready(cb1, m1, lt.sr);
+    comb_ready(cb2, m2, lt.sr);
+    let (comb1, comb2) = (m1 == Mode::Comb, m2 == Mode::Comb);
+    let (cstill1, cstill2) = (v.g1s == 0.0 && v.res1_s == 0.0, v.g2s == 0.0 && v.res2_s == 0.0);
+    let mut cc1 = if comb1 { CombCoef::new(v.g1, v.res1) } else { CombCoef::default() };
+    let mut cc2 = if comb2 { CombCoef::new(v.g2, v.res2) } else { CombCoef::default() };
     // a state variable filter whose g and resonance hold still over the stretch gets its
     // coefficients once, the same values `StereoFilter::tick` works out at each frame
     let svf1 = StereoFilter::is_svf(m1) && v.g1s == 0.0 && v.res1_s == 0.0;
@@ -1584,6 +1602,11 @@ fn late<const SIMD: bool>(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &La
                 lane_tick(&mut p1, m1, x, &c1, fi)
             } else if svf1 {
                 f.tick_svf(m1, x, k1, a1, 1.0)
+            } else if comb1 {
+                if !cstill1 {
+                    cc1 = CombCoef::new(g, res);
+                }
+                cb1.tick(x, &cc1)
             } else {
                 f.tick(m1, x, g, res, 1.0)
             }
@@ -1594,14 +1617,41 @@ fn late<const SIMD: bool>(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &La
                 lane_tick(&mut p2, m2, x, &c2, fi)
             } else if svf2 {
                 f.tick_svf(m2, x, k2, a2, 1.0)
+            } else if comb2 {
+                if !cstill2 {
+                    cc2 = CombCoef::new(g, res);
+                }
+                cb2.tick(x, &cc2)
             } else {
                 f.tick(m2, x, g, res, 1.0)
             }
         };
         #[cfg(not(target_arch = "x86_64"))]
-        let f1 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| if svf1 { f.tick_svf(m1, x, k1, a1, 1.0) } else { f.tick(m1, x, g, res, 1.0) };
+        let mut f1 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| {
+            if svf1 {
+                f.tick_svf(m1, x, k1, a1, 1.0)
+            } else if comb1 {
+                if !cstill1 {
+                    cc1 = CombCoef::new(g, res);
+                }
+                cb1.tick(x, &cc1)
+            } else {
+                f.tick(m1, x, g, res, 1.0)
+            }
+        };
         #[cfg(not(target_arch = "x86_64"))]
-        let f2 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| if svf2 { f.tick_svf(m2, x, k2, a2, 1.0) } else { f.tick(m2, x, g, res, 1.0) };
+        let mut f2 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| {
+            if svf2 {
+                f.tick_svf(m2, x, k2, a2, 1.0)
+            } else if comb2 {
+                if !cstill2 {
+                    cc2 = CombCoef::new(g, res);
+                }
+                cb2.tick(x, &cc2)
+            } else {
+                f.tick(m2, x, g, res, 1.0)
+            }
+        };
         let mut y = f1(&mut v.f1, x, v.g1, v.res1);
         let y1 = y;
         if m2 != Mode::Off {
@@ -1644,6 +1694,46 @@ fn late<const SIMD: bool>(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &La
     }
 }
 
+/// Before a stretch: a comb gets its line ready for the rate it runs at, and the line of a
+/// filter of another mode is emptied, so a change back to the comb does not start on old sound.
+#[inline(always)]
+fn comb_ready(cb: &mut Comb, mode: Mode, rate: f64) {
+    if mode == Mode::Comb {
+        cb.at_rate(rate);
+    } else {
+        cb.clear();
+    }
+}
+
+/// `StereoFilter::tick_coef`, or the comb for `Mode::Comb` (the drive first, as in the others).
+#[inline(always)]
+fn flt(f: &mut StereoFilter, cb: &mut Comb, mode: Mode, x: [f32; 2], c: &Coef, d: &Drive) -> [f32; 2] {
+    flt_at(f, cb, mode, x, c, &c.comb, d)
+}
+
+/// `flt` with the comb's values given apart (`comb_above`).
+#[inline(always)]
+fn flt_at(f: &mut StereoFilter, cb: &mut Comb, mode: Mode, x: [f32; 2], c: &Coef, cc: &CombCoef, d: &Drive) -> [f32; 2] {
+    if mode == Mode::Comb {
+        cb.tick(StereoFilter::drive_only(mode, x, d), cc)
+    } else {
+        f.tick_coef(mode, x, c, d)
+    }
+}
+
+/// A comb's values for frame `s` of the `factor` frames above the sample rate that make one
+/// frame of it. The filters' values move once per frame of the sample rate and hold over the
+/// frames above it, which the other filters do not show; a comb's delay held like that would
+/// move in steps, so it moves on at each frame.
+#[inline(always)]
+fn comb_above(mode: Mode, c: &Coef, g: f32, gs: f32, res: f32, s: usize, factor: usize) -> CombCoef {
+    if mode == Mode::Comb && gs != 0.0 && s > 0 {
+        CombCoef::new(g + gs * (s as f32 / factor as f32), res)
+    } else {
+        c.comb
+    }
+}
+
 /// One frame of `SvfPair` with the coefficients of frame `fi` of the stretch.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
@@ -1663,8 +1753,11 @@ fn lane_tick(p: &mut SvfPair, mode: Mode, x: [f32; 2], c: &CoefRun, fi: usize) -
 /// the frames above it. The same code with and without AVX2.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn late_os(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool, shaper: i32) {
+fn late_os(v: &mut Voice, cb: &mut [Comb; 2], ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool, shaper: i32) {
     let plan = v.plan.plan;
+    let hi = lt.sr * plan.factor as f64;
+    comb_ready(&mut cb[0], m1, if v.plan.f1 == F1At::Above { hi } else { lt.sr });
+    comb_ready(&mut cb[1], m2, if v.plan.f2 { hi } else { lt.sr });
     // plain delay that brings the way up and down to `LAT_OS` frames
     let pad = (LAT_OS as f64 - plan.delay_both()).round().max(0.0) as usize;
     // values that hold still over the stretch are worked out once
@@ -1673,7 +1766,7 @@ fn late_os(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m
     let still_d = v.drive1_s == 0.0;
     let mut c = OsCoef { m1, m2, parallel, shaper, c1: Coef::new(m1, v.g1, v.res1), c2: Coef::new(m2, v.g2, v.res2), d1: Drive::new(v.drive1) };
     if v.prime {
-        prime(v, lt, &c, pad);
+        prime(v, cb, lt, &c, pad);
     }
     for (j, k) in (lt.from..lt.to).enumerate() {
         let (xl, xr) = v.ring.take_at((lt.w0 + j) % RING);
@@ -1693,8 +1786,8 @@ fn late_os(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m
         if !still_d {
             c.d1 = Drive::new(v.drive1);
         }
-        let y = os_frame(v, [xl, xr], &c);
-        let y = os_after(v, y, &c);
+        let y = os_frame(v, cb, [xl, xr], &c);
+        let y = os_after(v, cb, y, &c);
         let mut y = pad_push(v, pad, y);
         // a fed frame before the first: nothing out, the values hold
         let Some(a) = a else { continue };
@@ -1736,13 +1829,14 @@ struct OsCoef {
 /// it runs at the rate before the way up (serial), the way up, the stages above the rate, and
 /// the way down. Returns the frame `delay_both` frames back; `os_after` finishes it.
 #[inline(always)]
-fn os_frame(v: &mut Voice, x: [f32; 2], c: &OsCoef) -> [f32; 2] {
+fn os_frame(v: &mut Voice, cb: &mut [Comb; 2], x: [f32; 2], c: &OsCoef) -> [f32; 2] {
+    let [cb1, cb2] = cb;
     let Path { plan, f1, f2: os2 } = v.plan;
     let (m1, m2, parallel, shaper) = (c.m1, c.m2, c.parallel, c.shaper);
     let on2 = m2 != Mode::Off;
     let mut x = x;
     if !parallel && f1 == F1At::Rate {
-        x = v.f1.tick_coef(m1, x, &c.c1, &c.d1);
+        x = flt(&mut v.f1, cb1, m1, x, &c.c1, &c.d1);
     }
     let up = v.up.up(plan, x);
     let mut buf = [[0f32; 2]; MAX_FACTOR];
@@ -1752,9 +1846,9 @@ fn os_frame(v: &mut Voice, x: [f32; 2], c: &OsCoef) -> [f32; 2] {
         if parallel {
             y = if shaper > 0 { shape2(v, shaper, x) } else { x };
             if f1 == F1At::Above {
-                let z = v.f1.tick_coef(m1, y, &c.c1, &c.d1);
+                let z = flt_at(&mut v.f1, cb1, m1, y, &c.c1, &comb_above(m1, &c.c1, v.g1, v.g1s, v.res1, s, plan.factor), &c.d1);
                 if on2 {
-                    let w = v.f2.tick_coef(m2, y, &c.c2, &Drive::ONE);
+                    let w = flt_at(&mut v.f2, cb2, m2, y, &c.c2, &comb_above(m2, &c.c2, v.g2, v.g2s, v.res2, s, plan.factor), &Drive::ONE);
                     y = [z[0] + w[0], z[1] + w[1]];
                 } else {
                     y = z;
@@ -1762,7 +1856,7 @@ fn os_frame(v: &mut Voice, x: [f32; 2], c: &OsCoef) -> [f32; 2] {
             }
         } else {
             y = match f1 {
-                F1At::Above => v.f1.tick_coef(m1, x, &c.c1, &c.d1),
+                F1At::Above => flt_at(&mut v.f1, cb1, m1, x, &c.c1, &comb_above(m1, &c.c1, v.g1, v.g1s, v.res1, s, plan.factor), &c.d1),
                 F1At::DriveAbove => StereoFilter::drive_only(m1, x, &c.d1),
                 F1At::Rate => x,
             };
@@ -1770,7 +1864,7 @@ fn os_frame(v: &mut Voice, x: [f32; 2], c: &OsCoef) -> [f32; 2] {
                 y = shape2(v, shaper, y);
             }
             if os2 && on2 {
-                y = v.f2.tick_coef(m2, y, &c.c2, &Drive::ONE);
+                y = flt_at(&mut v.f2, cb2, m2, y, &c.c2, &comb_above(m2, &c.c2, v.g2, v.g2s, v.res2, s, plan.factor), &Drive::ONE);
             }
         }
         buf[s] = y;
@@ -1780,16 +1874,17 @@ fn os_frame(v: &mut Voice, x: [f32; 2], c: &OsCoef) -> [f32; 2] {
 
 /// The filters of the path above the sample rate that run after the way down.
 #[inline(always)]
-fn os_after(v: &mut Voice, y: [f32; 2], c: &OsCoef) -> [f32; 2] {
+fn os_after(v: &mut Voice, cb: &mut [Comb; 2], y: [f32; 2], c: &OsCoef) -> [f32; 2] {
+    let [cb1, cb2] = cb;
     let Path { f1, f2: os2, .. } = v.plan;
     let (m1, m2) = (c.m1, c.m2);
     let on2 = m2 != Mode::Off;
     let mut y = y;
     if c.parallel {
         if f1 != F1At::Above {
-            let z = v.f1.tick_coef(m1, y, &c.c1, &c.d1);
+            let z = flt(&mut v.f1, cb1, m1, y, &c.c1, &c.d1);
             if on2 {
-                let w = v.f2.tick_coef(m2, y, &c.c2, &Drive::ONE);
+                let w = flt(&mut v.f2, cb2, m2, y, &c.c2, &Drive::ONE);
                 y = [z[0] + w[0], z[1] + w[1]];
             } else {
                 y = z;
@@ -1798,10 +1893,10 @@ fn os_after(v: &mut Voice, y: [f32; 2], c: &OsCoef) -> [f32; 2] {
         return y;
     }
     if f1 == F1At::DriveAbove {
-        y = v.f1.tick_coef(m1, y, &c.c1, &Drive::ONE);
+        y = flt(&mut v.f1, cb1, m1, y, &c.c1, &Drive::ONE);
     }
     if !os2 && on2 {
-        y = v.f2.tick_coef(m2, y, &c.c2, &Drive::ONE);
+        y = flt(&mut v.f2, cb2, m2, y, &c.c2, &Drive::ONE);
     }
     y
 }
@@ -1827,7 +1922,7 @@ fn pad_push(v: &mut Voice, pad: usize, y: [f32; 2]) -> [f32; 2] {
 /// (which ran on the frames that came out) take them only once they come out, which with a
 /// delay `pad` frames long is during the last `pad` of them. So the next frame out is the one
 /// after the other path's last, and every filter has run on every frame once.
-fn prime(v: &mut Voice, lt: &Late, c: &OsCoef, pad: usize) {
+fn prime(v: &mut Voice, cb: &mut [Comb; 2], lt: &Late, c: &OsCoef, pad: usize) {
     let Path { plan, f1, f2: os2 } = v.plan;
     let on2 = c.m2 != Mode::Off;
     // the way down is filled with what the stages above the rate would have given (the other
@@ -1858,9 +1953,9 @@ fn prime(v: &mut Voice, lt: &Late, c: &OsCoef, pad: usize) {
     }
     for e in (1..=LAT_OS).rev() {
         let (l, r) = v.ring.take_late(lt.w0, e);
-        let mut y = os_frame(v, [l, r], c);
+        let mut y = os_frame(v, cb, [l, r], c);
         if e <= pad {
-            y = os_after(v, y, c);
+            y = os_after(v, cb, y, c);
         }
         pad_push(v, pad, y);
     }
@@ -2075,6 +2170,9 @@ impl Device for Synth {
         self.params.prepare(sample_rate);
         self.ex_k = expr::coef(CONTROL, sample_rate);
         self.times();
+        if !self.combs.fits(Self::top_rate(sample_rate)) {
+            self.combs = CombBank::new(self.voices.len(), Self::top_rate(sample_rate));
+        }
     }
     fn latency(&self) -> u32 {
         LATENCY as u32
@@ -2132,6 +2230,7 @@ impl Device for Synth {
         for v in self.voices.iter_mut() {
             *v = Voice::default();
         }
+        self.combs.clear_all();
         self.stack.clear();
         self.last_key = None;
         self.params.settle();

@@ -28,6 +28,9 @@ From the EDMProd riddim project (`docs/music_research/projects/edmprod_riddim.md
 - Levels per section against the loudest: intro about -26 dB, build -18 to -10 dB, false drop
   -5 dB, drop -3 to 0 dB, outro -20 dB.
 - Work one section at a time: build it, `render`, `measure`, fix, then the next.
+- A growl from the synth instead of a sample: `track set <t> instrument="Comb growl"`. Every note
+  starts its sweep and its slide up again. Leave a gap between notes: a note that overlaps the one
+  before glides to it and does not start again.
 
 ## Worked example: an 8-bar riddim drop
 

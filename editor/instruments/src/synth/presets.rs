@@ -28,13 +28,14 @@ const fn i(name: &'static str, group: &'static str, words: &'static str, program
     Info { name, group, words, programs, key }
 }
 
-pub const COUNT: usize = 59;
+pub const COUNT: usize = 60;
 
 /// Every preset, group by group.
 pub const LIST: [Info; COUNT] = [
     i("Sub", "Bass", "sine low", &[], 36),
     i("Reese", "Bass", "detuned saw", &[], 36),
     i("Growl", "Bass", "fm dubstep", &[], 36),
+    i("Comb growl", "Bass", "dubstep riddim flanger sweep", &[], 40),
     i("Synth bass 1", "Bass", "analog round", &[38], 36),
     i("Synth bass 2", "Bass", "bright resonant", &[39], 36),
     i("Acid bass", "Bass", "303 resonant squelch", &[], 36),
@@ -190,8 +191,10 @@ const OFF: f64 = 0.0;
 const LP12: f64 = 1.0;
 const BP12: f64 = 2.0;
 const HP12: f64 = 3.0;
+const NOTCH: f64 = 4.0;
 const LP24: f64 = 5.0;
 const HP24: f64 = 6.0;
+const COMB: f64 = 7.0;
 // shapers
 const SOFT: f64 = 1.0;
 const HARD: f64 = 2.0;
@@ -252,6 +255,26 @@ pub fn apply(s: &mut Synth, name: &str) -> bool {
                 .env(0, 2.0, 0.0, 1.0, 60.0)
                 .v(p::MONO, 1.0).v(p::GLIDE, 30.0).v(p::GLIDE_LEGATO, 1.0).v(p::GAIN, -12.0)
                 .wheel(dst::F2_CUT, 0.3);
+        }
+        "Comb growl" => {
+            // Two saws, left and right, through a comb filter that an LFO sweeps from 0.6 ms to
+            // 2.8 ms and back, starting again with every note. A wide notch that follows the key
+            // and drops after the hit shapes the middle. Every note slides up 12.8 semitones into
+            // its pitch in 0.21 s: the patch is tuned down by that and envelope 3 lifts it back,
+            // and brings the level and the saws in as it does. The values are fitted to a real
+            // growl hit on E2.
+            x.on(0, SAW, 0.503).osc(0, p::UNISON, 2.0).osc(0, p::DETUNE, 0.13).osc(0, p::SPREAD, 0.0).osc(0, p::PAN, -0.3)
+                .osc(0, p::PHASE, 0.128).fixed_phase(0)
+                .on(1, SAW, 0.21).osc(1, p::PAN, 0.3).osc(1, p::PHASE, 0.724).fixed_phase(1)
+                .f1(COMB, 790.5, 0.41)
+                .f2(NOTCH, 1911.0, 0.0).v(p::F2_KEY, 0.861)
+                .lfo(0, L_SINE, 1.9429, "off").v(p::lfo(0, 3), 1.0).v(p::lfo(0, 4), 0.287).m(src::LFO1, dst::F1_CUT, 0.2267)
+                .env(1, 0.0, 212.0, 0.0, 200.0).m(src::ENV2, dst::F2_CUT, 0.429)
+                .v(p::TUNE, -12.8).env(2, 210.0, 0.0, 1.0, 20000.0).m(src::ENV3, dst::PITCH, 12.8 / 24.0)
+                .m(src::ENV3, dst::AMP, 0.562).m(src::ENV3, dst::OSC_LEVEL, 1.0).m(src::ENV3, dst::OSC_LEVEL + 1, 0.548)
+                .env(0, 217.0, 1500.0, 0.354, 60.0)
+                .mono(30.0).v(p::GAIN, -15.7)
+                .wheel(dst::F1_RES, 0.5);
         }
         "Synth bass 1" => {
             // round analog: a saw over a square an octave down, a ladder closed by a short envelope

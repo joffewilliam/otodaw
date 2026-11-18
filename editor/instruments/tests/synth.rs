@@ -438,6 +438,141 @@ fn simd_filters_match_the_plain_code_bit_for_bit() {
     }
 }
 
+/// Noise through the comb filter: the spectrum has peaks at the cutoff and its multiples and dips
+/// between them, on either filter, and key tracking moves them with the key.
+#[test]
+fn comb_filter_peaks_follow_the_cutoff_and_the_key() {
+    let make = |filter: u32, track: f64| {
+        let mut s = plain(0.0);
+        s.set_param(p::osc(0, p::LEVEL), 0.0);
+        s.set_param(p::NOISE, 1.0);
+        let (ty, cut, res, key) = if filter == 0 { (p::F1_TYPE, p::F1_CUT, p::F1_RES, p::F1_KEY) } else { (p::F2_TYPE, p::F2_CUT, p::F2_RES, p::F2_KEY) };
+        s.set_param(ty, 7.0);
+        s.set_param(cut, 750.0);
+        s.set_param(res, 0.8);
+        s.set_param(key, track);
+        s
+    };
+    // power around `hz`, from 16 spectra of 2^13 frames added up
+    let n = 8192;
+    let around = |pw: &[f64], hz: f64| {
+        let b = (hz / SR * n as f64).round() as usize;
+        pw[b - 2..=b + 2].iter().sum::<f64>()
+    };
+    for filter in 0..2 {
+        for (track, key, fc) in [(0.0, 60u8, 750.0), (0.0, 72, 750.0), (1.0, 72, 1500.0), (1.0, 48, 375.0)] {
+            let out = render(&mut make(filter, track), SR, 256, 8000 + 16 * n, &Script::new().on(0, key, 1.0, 1));
+            let mut pw = vec![0f64; n / 2 + 1];
+            for seg in 0..16 {
+                for (sum, v) in pw.iter_mut().zip(spectrum(&out[0][8000 + seg * n..8000 + (seg + 1) * n], n)) {
+                    *sum += v;
+                }
+            }
+            for k in 1..=4 {
+                let (peak, dip) = (around(&pw, fc * k as f64), around(&pw, fc * (k as f64 - 0.5)));
+                let db = 10.0 * (peak / dip).log10();
+                // feedback 0.776: 18 dB from the top of a peak to the bottom of a dip
+                assert!((12.0..21.0).contains(&db), "filter {} comb at {fc} Hz, key {key}: peak {k} is {db:.1} dB over the dip", filter + 1);
+            }
+        }
+    }
+}
+
+/// An LFO that starts with the note sweeps the comb: every note gets the same sweep (the comb
+/// starts empty with each note), in any block size, at the sample rate and above it (shaper and
+/// drive), and the sweep leaves no steps in the sound.
+#[test]
+fn comb_sweep_restarts_with_each_note_and_does_not_click() {
+    let make_type = |above: bool, moving: bool, ty: f64| {
+        let mut s = plain(0.0);
+        s.set_param(p::osc(0, p::LEVEL), 0.8);
+        s.set_param(p::F1_TYPE, ty);
+        s.set_param(p::F1_CUT, 700.0);
+        s.set_param(p::F1_RES, 0.7);
+        s.set_param(p::env(0, 3), 20.0);
+        // LFO 1: a sine from the top, 12 times a second, 2 octaves each way
+        s.set_param(p::lfo(0, 1), 12.0);
+        s.set_param(p::lfo(0, 4), 0.25);
+        s.set_param(p::mm(0, 0), src::LFO1 as f64);
+        s.set_param(p::mm(0, 1), dst::F1_CUT as f64);
+        s.set_param(p::mm(0, 2), if moving { 0.4 } else { 0.0 });
+        if above {
+            s.set_param(p::SHAPER, 1.0);
+            s.set_param(p::SHAPER_DRIVE, 6.0);
+            s.set_param(p::F1_DRIVE, 6.0);
+            s.set_param(p::F2_TYPE, 7.0);
+            s.set_param(p::F2_CUT, 300.0);
+            s.set_param(p::F2_RES, 0.5);
+        }
+        s
+    };
+    let make = |above: bool, moving: bool| make_type(above, moving, 7.0);
+    // a sine at key 45 (110 Hz); the second note starts long after the first has ended
+    let script = Script::new().on(0, 45, 1.0, 1).off(14400, 45, 1).on(48000, 45, 1.0, 2).off(62400, 45, 2);
+    for above in [false, true] {
+        let a = render(&mut make(above, true), SR, 256, 72000, &script);
+        assert!(peak(&a[0][..20000]) > 0.05, "silent");
+        // the same sweep on the second note
+        let d = (0..20000).map(|i| (a[0][i] - a[0][48000 + i]).abs()).fold(0.0, f32::max);
+        assert!(d == 0.0, "above {above}: the second note differs from the first by {d}");
+        // nothing left of the first note when the second starts, and silence at the end
+        assert!(peak(&a[0][40000..48000]) < 1e-6 && peak(&a[0][70000..]) < 1e-6);
+        for block in [1usize, 17, 1000] {
+            let b = render(&mut make(above, true), SR, block, 72000, &script);
+            let d = a[0].iter().zip(&b[0]).chain(a[1].iter().zip(&b[1])).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max);
+            assert!(d == 0.0, "above {above}: block {block} differs by {d}");
+        }
+        // no steps: a step is a click, sound at every frequency. Next to nothing of this low sine
+        // is above 12 kHz with the sweep (the same sweep of a band pass is printed beside it).
+        let high = |x: &[f32]| {
+            let pw = spectrum(&x[2400..2400 + 8192], 8192);
+            let cut = (12000.0 / SR * 8192.0) as usize;
+            10.0 * (pw[cut..].iter().sum::<f64>() / pw.iter().sum::<f64>()).log10()
+        };
+        let band = render(&mut make_type(above, true, 2.0), SR, 256, 72000, &script);
+        let (comb, band) = (high(&a[0]), high(&band[0]));
+        println!("comb sweep (above the rate: {above}): {comb:.1} dB of the sound is above 12 kHz, band pass {band:.1} dB");
+        assert!(comb < -95.0, "above {above}: steps in the sweep: {comb:.1} dB above 12 kHz (band pass {band:.1} dB)");
+    }
+}
+
+/// Both filters as combs at full resonance, swept fast by an LFO, with saws, noise and velocity
+/// at full: the output stays finite and bounded, and ends after the release.
+#[test]
+fn combs_at_full_resonance_stay_bounded_and_end() {
+    for (shaper, routing) in [(0.0, 0.0), (0.0, 1.0), (3.0, 0.0), (2.0, 1.0)] {
+        let mut s = Synth::new();
+        s.set_param(p::osc(0, p::UNISON), 4.0);
+        s.set_param(p::NOISE, 0.5);
+        s.set_param(p::F1_TYPE, 7.0);
+        s.set_param(p::F1_CUT, 220.0);
+        s.set_param(p::F1_RES, 1.0);
+        s.set_param(p::F1_KEY, 1.0);
+        s.set_param(p::F2_TYPE, 7.0);
+        s.set_param(p::F2_CUT, 3000.0);
+        s.set_param(p::F2_RES, 1.0);
+        s.set_param(p::ROUTING, routing);
+        s.set_param(p::SHAPER, shaper);
+        s.set_param(p::SHAPER_DRIVE, 12.0);
+        s.set_param(p::lfo(0, 1), 40.0);
+        s.set_param(p::mm(0, 0), src::LFO1 as f64);
+        s.set_param(p::mm(0, 1), dst::F1_CUT as f64);
+        s.set_param(p::mm(0, 2), 1.0);
+        s.set_param(p::mm(1, 0), src::LFO1 as f64);
+        s.set_param(p::mm(1, 1), dst::F2_CUT as f64);
+        s.set_param(p::mm(1, 2), -1.0);
+        let script = Script::new().on(0, 33, 1.0, 1).on(3000, 45, 1.0, 2).on(6000, 81, 1.0, 3).off(30000, 33, 1).off(30000, 45, 2).off(30000, 81, 3);
+        let out = render(&mut s, SR, 256, 48000 + 200000, &script);
+        let pk = peak(&out[0]).max(peak(&out[1]));
+        let bad = out.iter().flatten().filter(|v| !v.is_finite() || v.is_subnormal()).count();
+        let tail = peak(&out[0][out[0].len() - 4800..]);
+        println!("combs at full resonance, shaper {shaper}, routing {routing}: peak {:.1} dB, tail {tail:e}", 20.0 * pk.log10());
+        assert_eq!(bad, 0, "NaN or denormal output");
+        assert!(pk > 0.02 && pk < 16.0, "peak {pk}");
+        assert!(tail < 1e-6, "still sounding long after the release ({tail})");
+    }
+}
+
 /// The AVX2 unison code gives the same samples as the plain code, bit for bit: every preset,
 /// unison counts changed while notes sound (voices turned off keep their phases), and strong
 /// FM (the frame-by-frame path). On a CPU without AVX2 both renders use the plain code.

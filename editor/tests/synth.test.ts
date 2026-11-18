@@ -171,6 +171,11 @@ test("filter curves", () => {
   near(filterGain(6, 1000, 0, 0, sr), 0);
   near(filterGain(6, 100, 0, 20000, sr), 1, 1e-3);
   near(db(filterGain(6, 2000, 0, 125, sr)) - db(filterGain(6, 2000, 0, 62.5, sr)), 24, 0.4);
+  // comb: flat with no resonance; peaks at the cutoff and its multiples, dips halfway between
+  near(filterGain(7, 1000, 0, 777, sr), 1);
+  const fb = 0.97 * 0.5;
+  near(filterGain(7, 1000, 0.5, 2000, sr), Math.sqrt(1 - fb * fb) / (1 - fb), 1e-9);
+  near(filterGain(7, 1000, 0.5, 1500, sr), Math.sqrt(1 - fb * fb) / (1 + fb), 1e-9);
   // the screen's scales
   near(xOfFreq(20), 0);
   near(xOfFreq(20000), 1);

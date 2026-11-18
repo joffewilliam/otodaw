@@ -259,12 +259,18 @@ export function path(pts: [number, number][]): string {
 }
 
 /** Filter magnitude (linear) at `f` Hz for a filter type (`Mode` in editor/instruments/src/filter.rs:
- * 0 off, 1 low 12, 2 band 12, 3 high 12, 4 notch, 5 low 24, 6 high 24) with cutoff `fc` and
+ * 0 off, 1 low 12, 2 band 12, 3 high 12, 4 notch, 5 low 24, 6 high 24, 7 comb) with cutoff `fc` and
  * resonance `res`, at rate `sr`. The filters are the analog shapes through the bilinear transform,
- * which is what the engine's zero-delay filters are; drive bends loud signals only and isn't drawn. */
+ * which is what the engine's zero-delay filters are; drive bends loud signals only and isn't drawn.
+ * The comb is a delay of one period of `fc` fed back: peaks at `fc` and its multiples. */
 export function filterGain(type: number, fc: number, res: number, f: number, sr: number): number {
   const t = Math.round(type);
   if (t <= 0) return 1;
+  if (t === 7) {
+    const fb = 0.97 * Math.min(1, Math.max(0, res));
+    const period = Math.max(2, sr / Math.min(Math.max(fc, 20), 0.49 * sr)) / sr;
+    return Math.sqrt(1 - fb * fb) / Math.sqrt(1 - 2 * fb * Math.cos(2 * Math.PI * f * period) + fb * fb);
+  }
   const g = Math.tan((Math.PI * Math.min(Math.max(fc, 5), 0.49 * sr)) / sr);
   const w = Math.tan((Math.PI * Math.min(Math.max(f, 0), 0.4999 * sr)) / sr) / g;
   const r = Math.min(1, Math.max(0, res));
@@ -304,6 +310,8 @@ export const yOfDb = (db: number) => ((18 - db) / 60) * 100;
 
 /** The filter screen: the curve's path and the cutoff's x (0..300). */
 export function filterCurve(type: number, fc: number, res: number, sr: number, n = 150): { d: string; cut: number } {
+  // the comb's peaks are narrow and many: more points
+  if (Math.round(type) === 7) n *= 4;
   const pts: [number, number][] = [];
   for (let i = 0; i <= n; i++) {
     const x = i / n;

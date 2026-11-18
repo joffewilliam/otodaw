@@ -1,6 +1,7 @@
 //! Zero-delay-feedback filters (topology-preserving transform, after Zavalishin, "The Art of VA
 //! Filter Design"): a state variable filter (12 dB/oct low, band, high pass and notch) and a
-//! 4-pole ladder low pass (24 dB/oct) with drive.
+//! 4-pole ladder low pass (24 dB/oct) with drive. And a feedback comb filter on an interpolated
+//! delay line (`Comb`).
 //!
 //! Coefficients come from `g = tan(pi * fc / sr)`. Callers compute g at control points and move
 //! it linearly between them, so cutoff sweeps are smooth.
@@ -16,14 +17,21 @@ pub enum Mode {
     Notch,
     Low24,
     High24,
+    /// Feedback comb: peaks at the cutoff frequency and its multiples. Its delay lines are too
+    /// long to sit in every voice, so `StereoFilter` passes this mode through and the caller
+    /// runs a `Comb` instead.
+    Comb,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 7] = [Mode::Off, Mode::Low12, Mode::Band12, Mode::High12, Mode::Notch, Mode::Low24, Mode::High24];
+    pub const ALL: [Mode; 8] = [Mode::Off, Mode::Low12, Mode::Band12, Mode::High12, Mode::Notch, Mode::Low24, Mode::High24, Mode::Comb];
     pub fn from_index(i: i32) -> Mode {
         Mode::ALL[(i.max(0) as usize).min(Mode::ALL.len() - 1)]
     }
-    pub const NAMES: &'static str = "off, low 12, band 12, high 12, notch, low 24, high 24";
+    pub const NAMES: &'static str = "off, low 12, band 12, high 12, notch, low 24, high 24, comb";
+    /// The names of the modes `StereoFilter` runs itself (all but the comb), for an instrument
+    /// that has no comb: the sampler.
+    pub const NAMES_WITHOUT_COMB: &'static str = "off, low 12, band 12, high 12, notch, low 24, high 24";
 }
 
 /// tan(pi * fc / sr), cutoff kept under 0.49 of the rate.
@@ -169,6 +177,7 @@ pub struct Coef {
     k2: f32,
     a2: (f32, f32, f32),
     lad: LadderCoef,
+    pub comb: CombCoef,
 }
 
 impl Coef {
@@ -177,6 +186,7 @@ impl Coef {
         let mut c = Coef::default();
         match mode {
             Mode::Off => {}
+            Mode::Comb => c.comb = CombCoef::new(g, res),
             Mode::Low24 => c.lad = LadderCoef::new(g, Ladder::k_of(res)),
             Mode::High24 => {
                 let (k1, k2) = StereoFilter::high24_k(res);
@@ -211,7 +221,7 @@ impl StereoFilter {
     pub fn tick(&mut self, mode: Mode, x: [f32; 2], g: f32, res: f32, drive: f32) -> [f32; 2] {
         let mut y = x;
         match mode {
-            Mode::Off => {}
+            Mode::Off | Mode::Comb => {}
             Mode::Low24 => {
                 let k = Ladder::k_of(res);
                 for c in 0..2 {
@@ -249,7 +259,7 @@ impl StereoFilter {
     pub fn tick_coef(&mut self, mode: Mode, x: [f32; 2], c: &Coef, d: &Drive) -> [f32; 2] {
         let mut y = x;
         match mode {
-            Mode::Off => {}
+            Mode::Off | Mode::Comb => {}
             Mode::Low24 => {
                 for ch in 0..2 {
                     y[ch] = self.lad[ch].tick_with(x[ch], &c.lad, d);
@@ -389,6 +399,168 @@ impl SvfPair {
     }
 }
 
+/// What a comb works out from g and the resonance: the delay as whole frames and the weights
+/// of the four frames around it, the feedback, and the input gain.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CombCoef {
+    whole: usize,
+    w: [f32; 4],
+    fb: f32,
+    gain: f32,
+}
+
+impl CombCoef {
+    /// res 0..1 maps to feedback 0..0.97.
+    #[inline]
+    pub fn fb_of(res: f32) -> f32 {
+        0.97 * res.clamp(0.0, 1.0)
+    }
+
+    /// g is `g_of` of the comb frequency at the rate the comb runs at: the delay is one period
+    /// of it, rate / frequency = pi / atan(g) frames.
+    #[inline(always)]
+    pub fn new(g: f32, res: f32) -> CombCoef {
+        let d = (std::f32::consts::PI / g.max(1e-5).atan()).max(Comb::MIN_DELAY);
+        let whole = d as usize;
+        let t = d - whole as f32;
+        // third-order Lagrange through the frames `whole - 1 ..= whole + 2` back, read between
+        // the middle two: its gain is at most 1 at every frequency, so the loop stays stable
+        let (a, b, c) = (t + 1.0, t - 1.0, t - 2.0);
+        let w = [-t * b * c / 6.0, a * b * c / 2.0, -a * t * c / 2.0, a * t * b / 6.0];
+        let fb = CombCoef::fb_of(res);
+        // the peaks rise with the feedback; this keeps the level of a broad sound the same
+        CombCoef { whole, w, fb, gain: (1.0 - fb * fb).sqrt() }
+    }
+}
+
+/// Where one comb is in its delay line.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CombState {
+    /// the frame written next
+    at: usize,
+    /// frames the line wraps at: the longest delay at the rate the comb runs at, and 3 more
+    span: usize,
+    /// whether the line holds anything
+    used: bool,
+}
+
+/// The delay lines of the comb filters of a synth: one stereo line for each filter of each voice,
+/// in one block of memory made off the audio thread. Lines nobody plays through are never
+/// touched.
+pub struct CombBank {
+    buf: Vec<f32>,
+    /// frames in one line
+    cap: usize,
+    st: Vec<[CombState; 2]>,
+}
+
+impl CombBank {
+    /// Lines for `voices` voices at a rate of up to `top_rate` (the highest the filters run at).
+    pub fn new(voices: usize, top_rate: f64) -> CombBank {
+        let cap = Comb::span_for(top_rate);
+        CombBank { buf: vec![0.0; voices * 4 * cap], cap, st: vec![[CombState::default(); 2]; voices] }
+    }
+
+    /// Whether the lines are long enough for filters that run at `top_rate`.
+    pub fn fits(&self, top_rate: f64) -> bool {
+        Comb::span_for(top_rate) <= self.cap
+    }
+
+    /// The combs of the two filters of voice `i`.
+    #[inline(always)]
+    pub fn pair(&mut self, i: usize) -> [Comb<'_>; 2] {
+        let n = 2 * self.cap;
+        let (a, b) = self.buf[i * 2 * n..(i + 1) * 2 * n].split_at_mut(n);
+        let [sa, sb] = &mut self.st[i];
+        [Comb { line: a, st: sa }, Comb { line: b, st: sb }]
+    }
+
+    /// Empties the lines of voice `i` (a new note starts there).
+    pub fn clear(&mut self, i: usize) {
+        for mut c in self.pair(i) {
+            c.clear();
+        }
+    }
+
+    pub fn clear_all(&mut self) {
+        for i in 0..self.st.len() {
+            self.clear(i);
+        }
+    }
+}
+
+/// A stereo feedback comb filter: y = gain * x + feedback * y delayed by one period of the comb
+/// frequency. The delay is read between frames (third-order Lagrange), so it can move at any
+/// speed without steps. Both channels share the delay.
+pub struct Comb<'a> {
+    line: &'a mut [f32],
+    st: &'a mut CombState,
+}
+
+impl Comb<'_> {
+    /// The lowest comb frequency; a lower one is held here.
+    pub const MIN_HZ: f64 = 20.0;
+    /// The shortest delay in frames: the read needs one frame before the newest of its four.
+    pub const MIN_DELAY: f32 = 2.0;
+    /// Past this the loop is cut back, so nothing can run away.
+    const LIMIT: f32 = 64.0;
+
+    /// Frames a line needs at `rate`.
+    pub fn span_for(rate: f64) -> usize {
+        (rate / Comb::MIN_HZ).ceil() as usize + 3
+    }
+
+    /// Before a stretch of `tick`s at `rate`: a comb that ran at another rate starts empty (its
+    /// line holds frames of that rate).
+    #[inline(always)]
+    pub fn at_rate(&mut self, rate: f64) {
+        let span = Comb::span_for(rate).min(self.line.len() / 2);
+        if self.st.span != span {
+            self.clear();
+            self.st.span = span;
+        }
+    }
+
+    /// Empties the line, if it holds anything.
+    #[inline(always)]
+    pub fn clear(&mut self) {
+        if self.st.used {
+            let n = (2 * self.st.span).min(self.line.len());
+            self.line[..n].fill(0.0);
+            self.st.used = false;
+        }
+        self.st.at = 0;
+    }
+
+    /// One frame. `at_rate` must have been called for the rate `c` was made for.
+    #[inline(always)]
+    pub fn tick(&mut self, x: [f32; 2], c: &CombCoef) -> [f32; 2] {
+        let span = self.st.span;
+        let at = self.st.at;
+        let whole = c.whole.min(span - 3);
+        // the frame `whole + 2` back, then towards the newest
+        let mut i = at + span - whole - 2;
+        if i >= span {
+            i -= span;
+        }
+        let mut d = [0f32; 2];
+        for w in c.w.iter().rev() {
+            d[0] += w * self.line[2 * i];
+            d[1] += w * self.line[2 * i + 1];
+            i += 1;
+            if i == span {
+                i = 0;
+            }
+        }
+        let y = [flush((c.gain * x[0] + c.fb * d[0]).clamp(-Comb::LIMIT, Comb::LIMIT)), flush((c.gain * x[1] + c.fb * d[1]).clamp(-Comb::LIMIT, Comb::LIMIT))];
+        self.line[2 * at] = y[0];
+        self.line[2 * at + 1] = y[1];
+        self.st.at = if at + 1 == span { 0 } else { at + 1 };
+        self.st.used = true;
+        y
+    }
+}
+
 /// `Svf::k_of` and `Svf::coefs` for `CONTROL` frames of a g that starts at `g` and moves by `gs`
 /// each frame and a resonance that starts at `res` and moves by `rs` (each added one frame after
 /// another, as the voice does), in arrays the compiler can vectorize.
@@ -462,6 +634,128 @@ mod tests {
         assert!(n < 0.05, "notch: {n}");
         let h24 = gain_at(Mode::High24, 1000.0, 10000.0, 0.0);
         assert!((h24 - 1.0).abs() < 0.1, "high 24 pass band: {h24}");
+    }
+
+    /// Saved songs hold the type as its number: the types from before the comb keep theirs.
+    #[test]
+    fn type_numbers_keep_their_meaning() {
+        let want = [Mode::Off, Mode::Low12, Mode::Band12, Mode::High12, Mode::Notch, Mode::Low24, Mode::High24, Mode::Comb];
+        for (i, m) in want.iter().enumerate() {
+            assert_eq!(Mode::from_index(i as i32), *m);
+        }
+        assert_eq!(Mode::NAMES.split(", ").collect::<Vec<_>>(), ["off", "low 12", "band 12", "high 12", "notch", "low 24", "high 24", "comb"]);
+        assert_eq!(Mode::from_index(99), Mode::Comb);
+        assert_eq!(format!("{}, comb", Mode::NAMES_WITHOUT_COMB), Mode::NAMES);
+    }
+
+    /// Steady gain of a comb at `fc` for a sine at `f`, at `sr`.
+    fn comb_gain(fc: f32, f: f32, res: f32, sr: f32) -> f32 {
+        let mut bank = CombBank::new(1, sr as f64);
+        let [mut comb, _] = bank.pair(0);
+        comb.at_rate(sr as f64);
+        let c = CombCoef::new(g_of(fc, sr), res);
+        let mut peak = 0f32;
+        for n in 0..96000 {
+            let x = (2.0 * std::f64::consts::PI * f as f64 * n as f64 / sr as f64).sin() as f32 * 0.1;
+            let y = comb.tick([x, -x], &c);
+            assert_eq!(y[0], -y[1]);
+            if n > 48000 {
+                peak = peak.max(y[0].abs());
+            }
+        }
+        peak / 0.1
+    }
+
+    #[test]
+    fn comb_peaks_at_multiples_of_its_frequency() {
+        let res = 0.6;
+        let fb = CombCoef::fb_of(res);
+        let (top, bottom) = ((1.0 - fb * fb).sqrt() / (1.0 - fb), (1.0 - fb * fb).sqrt() / (1.0 + fb));
+        // a delay of a whole number of frames (48), one between frames (38.88...), and the
+        // same above the sample rate
+        for (fc, sr) in [(1000.0, 48000.0), (1234.5, 48000.0), (1234.5, 192000.0), (97.3, 48000.0)] {
+            for k in 1..=3 {
+                let at = comb_gain(fc, fc * k as f32, res, sr);
+                assert!((at / top - 1.0).abs() < 0.04, "comb {fc} Hz at {sr}: peak {k} is {at}, want {top}");
+                let between = comb_gain(fc, fc * (k as f32 - 0.5), res, sr);
+                assert!((between / bottom - 1.0).abs() < 0.04, "comb {fc} Hz at {sr}: dip {k} is {between}, want {bottom}");
+            }
+        }
+        // no resonance: nothing changes
+        let flat = comb_gain(500.0, 777.0, 0.0, 48000.0);
+        assert!((flat - 1.0).abs() < 1e-4, "comb without resonance: {flat}");
+        // the peaks of a comb tuned to a note are in tune: within 3 cents at 2 kHz
+        let (lo, mid, hi) = (comb_gain(2000.0, 1996.5, 0.95, 48000.0), comb_gain(2000.0, 2000.0, 0.95, 48000.0), comb_gain(2000.0, 2003.5, 0.95, 48000.0));
+        assert!(mid > lo && mid > hi, "comb 2 kHz peak is off: {lo} {mid} {hi}");
+    }
+
+    /// The comb frequency moves over 4 octaves and back 50 times a second at full resonance, with
+    /// noise at full level going in: the output stays bounded, and after the input stops it
+    /// falls to exact silence with no denormal on the way.
+    #[test]
+    fn comb_is_stable_at_full_resonance_while_it_moves() {
+        for sr in [48000.0f32, 384000.0] {
+            let mut bank = CombBank::new(1, sr as f64);
+            let [mut comb, _] = bank.pair(0);
+            comb.at_rate(sr as f64);
+            let mut rng = crate::util::Rng::new(7);
+            let mut peak = 0f32;
+            let n = (2.0 * sr) as usize;
+            for i in 0..3 * n {
+                let t = i as f32 / sr;
+                let fc = 20.0 * 2f32.powf(5.0 + 4.9 * (2.0 * std::f32::consts::PI * 50.0 * t).sin());
+                let x = if i < n { rng.bipolar() } else { 0.0 };
+                let y = comb.tick([x, x * 0.5], &CombCoef::new(g_of(fc, sr), 1.0));
+                assert!(y[0].is_finite() && y[1].is_finite() && !y[0].is_subnormal() && !y[1].is_subnormal(), "frame {i}: {y:?}");
+                peak = peak.max(y[0].abs());
+                if i == 3 * n - 1 {
+                    assert_eq!(y, [0.0, 0.0], "still sounding {} s after the input stopped", 2 * n / sr as usize);
+                }
+            }
+            assert!(peak < 8.0, "rate {sr}: peak {peak}");
+        }
+        // held still at full resonance on a peak: the gain the feedback gives, no more
+        let fb = CombCoef::fb_of(1.0);
+        let g = comb_gain(440.0, 440.0, 1.0, 48000.0);
+        assert!(g < 1.02 * (1.0 - fb * fb).sqrt() / (1.0 - fb), "peak gain {g}");
+        // the lowest frequency is held at 20 Hz (the line is no longer than that)
+        let low = comb_gain(3.0, 20.0, 0.6, 48000.0);
+        let want = comb_gain(20.0, 20.0, 0.6, 48000.0);
+        assert!((low / want - 1.0).abs() < 0.02, "below 20 Hz: {low}, at 20 Hz: {want}");
+    }
+
+    /// A sine through a comb whose frequency moves fast: the output has no steps (the delay is
+    /// read between frames). The same sweep with the delay rounded to whole frames has them.
+    #[test]
+    fn comb_frequency_moves_without_steps() {
+        let sr = 48000.0f32;
+        let run = |whole_frames: bool| {
+            let mut bank = CombBank::new(1, sr as f64);
+            let [mut comb, _] = bank.pair(0);
+            comb.at_rate(sr as f64);
+            // roughness: the largest fourth difference, which hardly sees the low sine and its
+            // slow changes and sees every step
+            let mut h = [0f32; 5];
+            let mut rough = 0f32;
+            for i in 0..48000 {
+                let t = i as f64 / sr as f64;
+                let fc = (300.0 * 2f64.powf(1.5 + 1.5 * (2.0 * std::f64::consts::PI * 8.0 * t).sin())) as f32;
+                let fc = if whole_frames { sr / (sr / fc).round() } else { fc };
+                // faded in, so the start of the sine is not a corner that goes round the comb
+                let fade = 0.5 - 0.5 * (std::f64::consts::PI * (t / 0.1).min(1.0)).cos();
+                let x = ((2.0 * std::f64::consts::PI * 110.0 * t).sin() * 0.5 * fade) as f32;
+                h.rotate_right(1);
+                h[0] = comb.tick([x, x], &CombCoef::new(g_of(fc, sr), 0.7))[0];
+                if i > 4 {
+                    rough = rough.max((h[0] - 4.0 * h[1] + 6.0 * h[2] - 4.0 * h[3] + h[4]).abs());
+                }
+            }
+            rough
+        };
+        let (smooth, stepped) = (run(false), run(true));
+        println!("comb sweep: largest fourth difference {smooth:.6}, with whole-frame delays {stepped:.6}");
+        assert!(smooth < 2e-5, "steps in the comb sweep: {smooth}");
+        assert!(stepped > 100.0 * smooth, "the check does not see steps: {stepped} against {smooth}");
     }
 
     /// The filter gives the same response when it runs at 4 times the rate with g for that

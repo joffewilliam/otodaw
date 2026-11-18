@@ -357,7 +357,7 @@ fn build_params() -> Params {
     ps.add("Sustain", "", 0.0, 1.0, 1.0);
     ps.add("Release", "ms", 0.0, 20000.0, 30.0);
     ps.add("Velocity to level", "", 0.0, 1.0, 1.0);
-    ps.add_steps("Filter", Mode::NAMES, 0.0, 6.0, 0.0, 7);
+    ps.add_steps("Filter", Mode::NAMES_WITHOUT_COMB, 0.0, 6.0, 0.0, 7);
     ps.add("Cutoff", "Hz", 20.0, 20000.0, 20000.0);
     ps.add("Resonance", "", 0.0, 1.0, 0.0);
     ps.add("Filter drive", "dB", 0.0, 24.0, 0.0);

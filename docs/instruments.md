@@ -171,6 +171,15 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
 - Sub oscillator (sine or square, one or two octaves down) and noise with a color control.
 - Two filters (any mode, filter 1 with drive), serial or parallel, with a shaper (soft, hard,
   fold, asymmetric) between them.
+- **Comb filter.** Filter type `comb` (`filter.rs`, `Comb`) is a feedback comb: the output
+  delayed by one period of the cutoff frequency is fed back, so peaks stand at the cutoff and its
+  multiples. Resonance 0 to 1 is feedback 0 to 0.97 (0 leaves the sound as it is); the input is
+  scaled by sqrt(1 - feedback^2), so a broad sound keeps its level. The delay is read between
+  frames (third-order Lagrange) and moves every frame, so envelopes, LFOs and mod slots sweep it
+  without steps. Each voice has its own delay lines, emptied when a note starts. The cutoff is
+  held at 20 Hz or above and the delay at 2 frames or more. All lines of a synth are one block
+  of memory (about 12 MB at 48 kHz) made in `prepare`; lines no note plays through are never
+  touched.
 - **Oversampling.** Stages that bend the signal run above the sample rate, through half-band
   all-pass filter pairs (`halfband.rs`). When the patch has filter drive, a ladder filter or the
   shaper, each voice's filters and shaper run at 4 times the rate (8 times for the hard and fold
@@ -198,6 +207,7 @@ search words, General MIDI programs and the key it is made for. "GM n" below is 
 | Bass | Sub | Clean sine with a little soft drive, mono glide. | More drive |
 | Bass | Reese | Detuned saws an octave apart, slow ladder movement, sine sub. | Opens the filter |
 | Bass | Growl | Sine carrier with FM at about 5x, synced LFOs on FM depth and cutoff, hard clip. | Opens the filter |
+| Bass | Comb growl | Two saws and a sine through the comb filter; an LFO that starts with each note sweeps it. Every note slides up into its pitch. | Stronger comb |
 | Bass | Synth bass 1 | Round: a saw over a square an octave down, a ladder closed by a short envelope. GM 38. | Opens the filter |
 | Bass | Synth bass 2 | Bright and resonant: a saw and a narrow pulse, the ladder ringing as it closes. GM 39. | Opens the filter |
 | Bass | Acid bass | One saw into a ladder close to ringing; a hard hit opens it, overlapping notes slide. | Opens the filter |
