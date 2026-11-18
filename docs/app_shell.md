@@ -355,7 +355,7 @@ Documents\Music editor\
     riddim_01.options.toml
     samples\                  audio files you imported (copied in)
     renders\                  exports, stems, measure reports
-    .history\                 undo steps
+    .history\                 undo steps, gzip-packed (see "Working files")
     chats\                    chat threads (part 5)
     commands.log
     changes.jsonl
@@ -385,7 +385,9 @@ Documents\Music editor\
   in `%LOCALAPPDATA%\music-editor\cache\<project>-<8 hex digits>`, not in the project. So a project
   folder stays small enough to copy, mail or back up. The digits are a hash of the project folder's
   path, so two projects of the same name in different folders, and the cache's own `peaks` folder,
-  never share a folder. A moved project builds its cache again; **Rename** moves it.
+  never share a folder. A moved project builds its cache again; **Rename** moves it. The app keeps
+  the cache folder under a size limit (see "Working files").
+- **Save as...** starts the copy with an empty cache folder.
 - Library samples stay where they are, by library id, as today. Only imported files are copied in.
   The command layer resolves `samples\...` paths against the project folder.
 - Windows links a file type to an app by its last extension only. `riddim_01.song.toml` ends in
@@ -404,6 +406,58 @@ Documents\Music editor\
   onboarding step follows your flow (part 7): set up by the app when GitHub is connected, or by the
   agent or a copied command when it isn't. If you'd rather the app always make it, that branch
   becomes one click.
+
+### Working files
+
+A song leaves two kinds of working files. The app keeps both small without asking.
+
+**The cache folder.** `%LOCALAPPDATA%\music-editor\cache` holds one folder per project with the
+last render the checks read (`measured`) and the last key check. All of it can be made again from
+the song. Code: `editor/model/src/song_cache.rs`, `editor/core/src/storage.rs`.
+
+- A render with stems replaces the one before it, so a folder holds one render.
+- A render made for the checks keeps the mix and one small file of figures in place of the stem
+  WAV files (`docs/songrender.md`, "Files a render leaves").
+- Each folder has a `song.toml` that names its song file and when it was last used. A render and
+  opening the project write it.
+- 20 seconds after the app starts, on a thread of its own, it removes:
+  1. Every folder whose song file is gone (the project was deleted or moved in Explorer). A song
+     on a drive that is not connected does not count as gone.
+  2. Every song folder with no `song.toml` that nothing changed for 30 days. Folders that older
+     versions of the app made have no `song.toml` until their project is opened or rendered.
+  3. The least recently used folders, until all song folders together are under
+     `[storage] cache_gb` (default 5; 0 means no limit).
+- It never removes the folder of a song that is open in a running editor
+  (`%APPDATA%\music-editor\running\<pid>.toml`) or that a render is writing into, and it never
+  touches `peaks`, `plugin-params`, `dictation` or any folder that is not a song's.
+- **Rename** moves the folder and rewrites its `song.toml`.
+- The app has no command that deletes a project. A project deleted in Explorer loses its cache
+  folder at the next start.
+
+**Undo history on disk.** `.history` holds one file per undo step: the whole song text as it was
+before the change. Code: `editor/model/src/commands/steps.rs`.
+
+- A step is a gzip file, `000123.toml.gz` (`000123.none` when there was no song file). It is
+  written to `000123.toml.gz.tmp` and renamed, so a write that is cut off loses that one step and
+  no other step.
+- Steps that older versions wrote as plain `000123.toml` read as before. The app packs them when
+  the project opens, 40 at a time under the song lock, on a thread of its own. A history of 482
+  steps went from 42.6 MB to 2.7 MB.
+- While a project is open it keeps up to 500 steps, as before.
+- When a project closes, and when it opens, the app keeps the newest `[storage] undo_steps` steps
+  (default 200, 1 to 500) and removes the older ones with their names. The 200 steps then took
+  0.8 MB.
+- What you lose: after a project was closed, you can undo at most `undo_steps` changes, not 500.
+  Undo, redo, the step names and going to a step work the same for the steps that are kept.
+  Versions and backups are not part of the undo history and are not trimmed.
+
+Both limits are in `settings.toml` only; the settings window does not show them:
+
+```toml
+[storage]
+cache_gb = 5       # most the songs' cache folders take together, in GB; 0: no limit
+undo_steps = 200   # undo steps a project keeps when it closes, 1 to 500
+```
 
 ## 3. Start screen
 
@@ -849,6 +903,7 @@ measure each in the background, or the first time a song uses it.
 | Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2); backups kept (10, 0 turns them off) | `[versions]` (`idle_minutes`, `backups`) |
 | Render | Worker memory limit (4 GB); export defaults | `[worker]`, `[export]` |
 | Keyboard | Every shortcut. Read-only at first | |
+| (file only) | Size limit of the songs' cache folders (5 GB); undo steps a project keeps when it closes (200). See "Working files" in part 2 | `[storage]` (`cache_gb`, `undo_steps`) |
 
 The recent projects list goes in `%APPDATA%\music-editor\recent.toml`, and the panel layout in
 `%APPDATA%\music-editor\layout.toml`, not in the settings file.

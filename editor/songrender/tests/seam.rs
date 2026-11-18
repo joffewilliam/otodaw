@@ -159,6 +159,45 @@ fn render_writes_the_wav_mp3_and_stems() {
 }
 
 #[test]
+fn a_render_for_the_checks_keeps_the_stems_figures_and_no_stem_wavs() {
+    let d = scratch("checks");
+    let s = song();
+    // the same bars rendered with stem WAVs, and for the checks
+    let (wavs, figs) = (d.join("w").join("t_all.wav"), d.join("f").join("t_all.wav"));
+    std::fs::create_dir_all(wavs.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(figs.parent().unwrap()).unwrap();
+    renderer().render(&s, 1, 4, &wavs, false, true).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut r = renderer();
+    r.render_for_checks(&s, 1, 4, &figs, false).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(r.key_check().is_some(), "the key of the stems is checked as in a render with stems");
+    // the mix is the same file; the stems folder holds the figures only
+    assert_eq!(std::fs::read(&wavs).unwrap(), std::fs::read(&figs).unwrap());
+    let names = |p: &Path| {
+        let mut v: Vec<String> = std::fs::read_dir(p).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(&stems_dir(&figs)), [engine::stem_figures::FILE]);
+    assert_eq!(names(&stems_dir(&wavs)), ["drums.wav", "late.wav", "lead.wav", "quiet.wav"]);
+    // the figures are the ones the stem WAVs give, to the last bit
+    let bars = engine::mix_check::Bars { first: 1, starts: (0..=4).map(|b| b as f64 * 2.0).collect() };
+    let line = |name: &str, l: &[f32], r: &[f32], sr: u32| songrender::levels::line(&songrender::levels::analyse(name, l, r, sr));
+    let from_wavs = engine::stem_figures::of_folder(&wavs, &stems_dir(&wavs), Some(&bars), &line).unwrap();
+    let kept = engine::stem_figures::StemFigures::load(&stems_dir(&figs)).unwrap();
+    assert_eq!(kept.stems.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["drums", "late", "lead", "quiet"]);
+    assert!(kept.stems[2].line.starts_with("lead: peak "), "{}", kept.stems[2].line);
+    assert_eq!(kept.stems[3].line, "quiet: silent");
+    assert!(kept == from_wavs, "the figures differ from the stem WAVs' figures");
+    // a render with stem WAVs over a render for the checks: the WAVs are read, not old figures
+    renderer().render(&s, 1, 4, &figs, false, true).unwrap();
+    assert_eq!(names(&stems_dir(&figs)), ["drums.wav", "late.wav", "lead.wav", "quiet.wav"]);
+    // and the other way round: the figures replace the WAVs
+    renderer().render_for_checks(&s, 1, 4, &figs, false).unwrap();
+    assert_eq!(names(&stems_dir(&figs)), [engine::stem_figures::FILE]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn render_without_mp3_or_stems_writes_only_the_wav() {
     let d = scratch("plain");
     let out = d.join("p.wav");

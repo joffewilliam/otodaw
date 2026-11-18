@@ -4145,11 +4145,21 @@ fn level_rows(bars: &[(i64, f64)], label: &str, per: usize) -> Vec<String> {
 
 fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need()?;
-    let x = split_args(a, &["nomp3", "stems"], None)?;
+    // `check` (with `stems`): a render for the checks (`levels`, the check after a batch). The
+    // stems folder gets the stems' figures in place of their WAVs (`Renderer::render_for_checks`).
+    let x = split_args(a, &["nomp3", "stems", "check"], None)?;
     let (first, last) = parse_range(&x.pos, song)?;
     let mut f = out_file(s, first, last)?;
     let mp3 = !x.fl.contains("nomp3");
     let stems = x.fl.contains("stems");
+    let check = stems && x.fl.contains("check");
+    // a project's render with stems goes to its folder in the cache: say whose folder it is, and
+    // hold it while the render writes there, so cleaning the cache leaves it alone
+    let _busy = (stems && s.layout().project).then(|| {
+        let folder = s.layout().outputs;
+        crate::song_cache::mark(&folder, &s.path);
+        crate::song_cache::busy(&folder)
+    });
     if stems {
         let dir = s.layout().outputs.join(crate::layout::MEASURED_RENDERS);
         let _ = std::fs::remove_dir_all(&dir);
@@ -4159,7 +4169,7 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         s.renderer()?;
         let be = s.backends.clone();
         let mut be = be.borrow_mut();
-        let r = be.render.render(song, first, last, &f, mp3, stems)?;
+        let r = if check { be.render.render_for_checks(song, first, last, &f, mp3)? } else { be.render.render(song, first, last, &f, mp3, stems)? };
         if stems {
             keep_key_check(s, be.render.key_check(), first, last, &f.file_name().unwrap().to_string_lossy());
         }
@@ -4222,7 +4232,11 @@ fn keep_key_check(s: &Session, check: Option<crate::render_check::KeyCheck>, fir
     k.time = crate::changes::now();
     k.mix = mix.to_string();
     (k.first, k.last) = (first, last);
-    let _ = k.save(&s.layout().outputs.join(crate::render_check::KEY_CHECK_FILE));
+    let lay = s.layout();
+    let _ = k.save(&lay.outputs.join(crate::render_check::KEY_CHECK_FILE));
+    if lay.project {
+        crate::song_cache::mark(&lay.outputs, &s.path);
+    }
 }
 
 fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -4420,7 +4434,7 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             swap_options(s, &side, &s.redo_dir())?;
         }
         s.restore(io(version_text(f))?)?;
-        io(std::fs::remove_file(f))?;
+        io(steps::remove_step(f))?;
     }
     Ok(vec![format!(
         "undid {n} change{}: {} ({} more can be undone, {} can be redone)",
@@ -4469,7 +4483,7 @@ fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             swap_options(s, &side, &s.history_dir())?;
         }
         s.restore(io(version_text(f))?)?;
-        io(std::fs::remove_file(f))?;
+        io(steps::remove_step(f))?;
     }
     Ok(vec![format!("redid {n} change{}: {} ({} more can be redone)", pl(n), state_line(s), s.redo_list().len())])
 }

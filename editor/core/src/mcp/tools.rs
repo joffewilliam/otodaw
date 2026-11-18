@@ -520,7 +520,7 @@ impl Inner {
                 Ok(r) => r,
                 Err(line) => return fail(line),
             };
-            let toks: Vec<String> = ["render", range, "nomp3", "stems"].iter().map(|s| s.to_string()).collect();
+            let toks: Vec<String> = ["render", range, "nomp3", "stems", "check"].iter().map(|s| s.to_string()).collect();
             let (lines, ok) = tokio::select! {
                 r = self.sessions.one(&song, who, &toks) => r,
                 _ = ct.cancelled() => return fail("Stopped."),

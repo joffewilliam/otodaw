@@ -539,18 +539,10 @@ pub fn chain(before: &str, history: &[Option<String>], now: &str, k: usize) -> O
 /// The history snapshots of a song, oldest first (`<folder>/.history/<song>/000123.toml`; a
 /// `.none` file stands for no song file). Reads only the last `last` files.
 pub fn read_history(dir: &Path, last: usize) -> Vec<Option<String>> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-    let mut files: Vec<PathBuf> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && matches!(p.extension().and_then(|x| x.to_str()), Some("toml") | Some("none")))
-        .collect();
-    files.sort();
+    // packed (`.toml.gz`) and plain (`.toml`) steps, each step once
+    let files: Vec<PathBuf> = music_model::commands::step_files(dir).into_iter().filter(|p| matches!(p.extension().and_then(|x| x.to_str()), Some("toml") | Some("gz") | Some("none"))).collect();
     let skip = files.len().saturating_sub(last);
-    files[skip..]
-        .iter()
-        .map(|p| if p.extension().and_then(|x| x.to_str()) == Some("none") { None } else { std::fs::read_to_string(p).ok() })
-        .collect()
+    files[skip..].iter().map(|p| music_model::commands::step_text(p).ok().flatten()).collect()
 }
 
 // ------------------------------------------------------------------ the song lock

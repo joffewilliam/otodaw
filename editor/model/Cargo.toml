@@ -16,6 +16,8 @@ regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "7"
+# undo steps are gzip-packed (commands/steps.rs)
+flate2 = "1"
 # the built-in instruments' parameters and presets (docs/instruments.md, "In songs")
 music-instruments = { path = "../instruments" }
 music-engine = { path = "../engine" }

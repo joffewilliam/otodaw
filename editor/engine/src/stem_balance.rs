@@ -223,7 +223,7 @@ fn frames_of(mut stem: Stem, spec: &mut Spectrum, sr: u32) -> StemFrames {
 }
 
 /// The frames of a stem that is in memory.
-fn frames_from(name: String, l: &[f32], r: &[f32], spec: &mut Spectrum, sr: u32) -> StemFrames {
+pub(crate) fn frames_from(name: String, l: &[f32], r: &[f32], spec: &mut Spectrum, sr: u32) -> StemFrames {
     let total = l.len().min(r.len());
     let bins = FFT / 2 + 1;
     let mut p = vec![0f64; bins];
@@ -342,6 +342,17 @@ fn longest(hit: &[bool]) -> Option<(usize, usize)> {
 /// Reads the stems of the tracks in `plain` (every stem when it's empty): group and return stems
 /// are other tracks added up and would count twice.
 pub(crate) fn read_tracks(stems: &Path, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Option<(Vec<StemFrames>, Vec<Win>)> {
+    // a render made for the checks keeps the stems' figures, not their audio
+    if let Some(f) = crate::stem_figures::StemFigures::load(stems) {
+        let mut tracks: Vec<StemFrames> = f.stems.iter().filter(|s| plain.is_empty() || plain.contains(&s.name)).filter(|s| !not_music(&s.name)).map(|s| s.frames()).collect();
+        if tracks.is_empty() {
+            return None;
+        }
+        let frames = tracks.iter().map(|t| t.k.len()).max()?;
+        let ws = wins_of(frames, f.sr, bars);
+        assign_jobs(&mut tracks, &ws, stated);
+        return Some((tracks, ws));
+    }
     let files: Vec<Stem> = crate::mix_check::stem_files(stems).iter().filter_map(|p| Stem::open(p)).filter(|s| plain.is_empty() || plain.contains(&s.name)).filter(|s| !not_music(&s.name)).collect();
     let sr = files.first()?.sr;
     let mut spec = Spectrum::new(sr);

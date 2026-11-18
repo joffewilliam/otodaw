@@ -394,7 +394,10 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
     if old_cache.exists() {
         let new_cache = Layout::of(&new_song, settings).outputs;
         let _ = std::fs::remove_dir_all(&new_cache);
-        let _ = std::fs::rename(&old_cache, &new_cache);
+        // the folder's mark names the song file, which just moved
+        if std::fs::rename(&old_cache, &new_cache).is_ok() {
+            music_model::song_cache::mark(&new_cache, &new_song);
+        }
     }
     if let Some(repo) = repo_for(&new_folder) {
         let mut files = lay.song_files();
@@ -443,6 +446,8 @@ fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str)
     let lay = Layout::of(song, settings);
     let folder = parent.join(new_name);
     let new_song = folder.join(format!("{new_name}{SONG_EXT}"));
+    // working files a removed project of this name and place left are not the copy's
+    let _ = std::fs::remove_dir_all(Layout::of(&new_song, settings).outputs);
     let result = (|| {
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         for (old, new) in lay.song_files().iter().zip(Layout::of(&new_song, settings).song_files()) {

@@ -17,7 +17,7 @@ pub mod ogg;
 use crate::measure::{genre, key_check_of, measure_report, MeasureCfg, SongSamples};
 use crate::cache::RenderCache;
 use crate::render::{render_song, render_song_cached, RenderConfig, RenderRequest, Rendered};
-use crate::samples::{write_wav, SR};
+use crate::samples::{quantize, write_wav, SR};
 use indexmap::IndexMap;
 use music_model::py;
 use music_model::seams::{RenderReport, Renderer, SeamError, SR as SeamResult};
@@ -104,19 +104,56 @@ pub fn sounding_of(song: &Song, res: &Rendered, first: i64, last: i64, floor_db:
     out
 }
 
-impl Renderer for RustRenderer {
-    fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SeamResult<RenderReport> {
-        let r = self.run(song, first, last, stems, true)?;
+/// What a render does with its stems.
+#[derive(Clone, Copy, PartialEq)]
+enum Stems {
+    No,
+    /// Each stem as a WAV in the stems folder.
+    Files,
+    /// The stems' figures in the stems folder, and no WAVs.
+    Figures,
+}
+
+/// A signal as its 24-bit WAV file reads back: each sample rounded as `write_wav` rounds it.
+fn as_written(x: &[f32]) -> Vec<f32> {
+    x.iter().map(|v| quantize(*v, 24) as f32 * (1.0 / 8388608.0)).collect()
+}
+
+/// The figures the checks read from the stems of a render (`engine::stem_figures`), worked out
+/// from memory: the same figures the stem WAVs would give.
+pub fn stem_figures(song: &Song, r: &Rendered) -> engine::stem_figures::StemFigures {
+    let start = song.bar_time(r.first as f64);
+    let bars = engine::mix_check::Bars { first: r.first, starts: (r.first..=r.last + 1).map(|b| song.bar_time(b as f64) - start).collect() };
+    let mut b = engine::stem_figures::Builder::new(&as_written(&r.audio[0]), &as_written(&r.audio[1]), SR as u32, Some(&bars));
+    let mut names: Vec<String> = r.stems.keys().cloned().collect();
+    engine::stem_figures::file_order(&mut names);
+    for name in &names {
+        let (l, rt) = (as_written(&r.stems[name][0]), as_written(&r.stems[name][1]));
+        let line = crate::levels::line(&crate::levels::analyse(name, &l, &rt, SR as u32));
+        b.add(name, &l, &rt, line);
+    }
+    b.finish()
+}
+
+impl RustRenderer {
+    fn render_to(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: Stems) -> SeamResult<RenderReport> {
+        let r = self.run(song, first, last, stems != Stems::No, true)?;
         write_wav(out, [&r.audio[0], &r.audio[1]], 24).map_err(|e| io(out, e))?;
         if mp3 {
             let f = out.with_extension("mp3");
             mp3::write(&f, &r.audio[0], &r.audio[1], SR).map_err(|e| io(&f, e))?;
         }
-        if stems {
+        if stems != Stems::No {
             let d = stems_dir(out);
-            for (name, x) in &r.stems {
-                let f = d.join(format!("{name}.wav"));
-                write_wav(&f, [&x[0], &x[1]], 24).map_err(|e| io(&f, e))?;
+            if stems == Stems::Figures {
+                stem_figures(song, &r).save(&d).map_err(|e| io(&d, e))?;
+            } else {
+                // figures an older render of this name left would be read in place of these files
+                let _ = std::fs::remove_file(d.join(engine::stem_figures::FILE));
+                for (name, x) in &r.stems {
+                    let f = d.join(format!("{name}.wav"));
+                    write_wav(&f, [&x[0], &x[1]], 24).map_err(|e| io(&f, e))?;
+                }
             }
             self.key = Some(key_check_of(song, first, last, &r, self.samples.as_mut()).map_err(user)?);
         }
@@ -135,6 +172,16 @@ impl Renderer for RustRenderer {
             true_peak: r.true_peak,
             bars: r.bars.iter().map(|b| (b.bar, b.rms_db)).collect(),
         })
+    }
+}
+
+impl Renderer for RustRenderer {
+    fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SeamResult<RenderReport> {
+        self.render_to(song, first, last, out, mp3, if stems { Stems::Files } else { Stems::No })
+    }
+
+    fn render_for_checks(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool) -> SeamResult<RenderReport> {
+        self.render_to(song, first, last, out, mp3, Stems::Figures)
     }
 
     fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SeamResult<IndexMap<String, Vec<bool>>> {

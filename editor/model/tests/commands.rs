@@ -164,6 +164,8 @@ impl SampleBuilder for Fake {
 thread_local! {
     /// The key check of this test's last fake `measure` or stems render.
     static KEY: RefCell<Option<music_model::render_check::KeyCheck>> = const { RefCell::new(None) };
+    /// How many of this test's fake renders were renders for the checks.
+    static CHECK_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The fake key check: every plain track whose name starts with `sour` is out of key.
@@ -191,6 +193,10 @@ impl Renderer for Fake {
             fake_key_check(song);
         }
         Ok(RenderReport { bars: (first..=last).map(|b| (b, -12.0)).collect(), target_lufs: -7.0, ..Default::default() })
+    }
+    fn render_for_checks(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool) -> SR<RenderReport> {
+        CHECK_RENDERS.with(|c| c.set(c.get() + 1));
+        self.render(song, first, last, out, mp3, true)
     }
     /// A plain track sounds in a bar when one of its clips plays there.
     fn sounding(&mut self, song: &Song, first: i64, last: i64, _: f64) -> SR<IndexMap<String, Vec<bool>>> {
@@ -2056,6 +2062,19 @@ fn project_layout() {
     assert!(!proj.join("renders").join("lofi_rain_b3-4.wav").exists(), "stems stay out of the project");
     u(&mut s, "render 5-6 nomp3 stems");
     assert!(measured.join("lofi_rain_b5-6.wav").exists() && !measured.join("lofi_rain_b3-4.wav").exists(), "only the newest is kept");
+    // the cache folder says whose it is, and nothing holds it once the render is done
+    let (marked_song, used) = music_model::song_cache::marked(&lay.outputs).expect("the cache folder is marked");
+    assert!(marked_song == song_file(&proj) && used > 0, "{marked_song:?} {used}");
+    assert!(!music_model::song_cache::is_busy(&lay.outputs));
+    assert!(std::fs::read_dir(&lay.outputs).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("busy-")));
+    // `check` asks the renderer for a render for the checks; without it the stems are files
+    assert_eq!(CHECK_RENDERS.with(|c| c.get()), 0);
+    u(&mut s, "render 7-8 nomp3 stems check");
+    assert_eq!(CHECK_RENDERS.with(|c| c.get()), 1);
+    assert!(measured.join("lofi_rain_b7-8.wav").exists() && !measured.join("lofi_rain_b5-6.wav").exists(), "only the newest is kept");
+    // cleaning the cache with this song's file in place leaves the folder; with the song gone it goes
+    let cache = lay.outputs.parent().unwrap().to_path_buf();
+    assert!(music_model::song_cache::clean(&cache, &[], None, std::time::SystemTime::now()).removed.is_empty());
     u(&mut s, "undo");
     assert!(Song::load(&song_file(&proj)).unwrap().clips.is_empty());
     // a command for the old place fails and doesn't make the folder again

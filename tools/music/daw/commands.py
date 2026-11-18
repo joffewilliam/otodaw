@@ -401,7 +401,7 @@ class Session:
     def _numbered(self, d: Path, text: str | None, keep: int):
         d.mkdir(parents=True, exist_ok=True)
         have = sorted(d.glob("*.*"))
-        n = int(have[-1].stem) + 1 if have else 1
+        n = int(have[-1].name.split(".")[0]) + 1 if have else 1   # 000123.toml, or 000123.toml.gz from the editor
         f = d / (f"{n:06d}.toml" if text is not None else f"{n:06d}.none")
         f.write_text(text or "", encoding="utf-8", newline="\n")
         for old in sorted(d.glob("*.*"))[:-keep]:
@@ -2186,7 +2186,12 @@ def sounding(s: Session, first, last, floor_db=-60.0):
 
 # ---------------------------------------------------------------- undo and help
 def _version_text(f: Path) -> str | None:
-    return None if f.suffix == ".none" else f.read_text(encoding="utf-8")
+    if f.suffix == ".none":
+        return None
+    if f.suffix == ".gz":   # a step the editor wrote: the song text, gzip-packed
+        import gzip
+        return gzip.decompress(f.read_bytes()).decode("utf-8")
+    return f.read_text(encoding="utf-8")
 
 
 def _state_line(s: Session) -> str:

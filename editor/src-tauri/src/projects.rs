@@ -86,6 +86,13 @@ pub fn open_path(handle: &AppHandle, path: &Path) -> Result<PathBuf, String> {
     let s = settings(&app)?;
     let e = app.engine.as_ref().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let song = plain(&song_file_of(path)?);
+    // the working files of the song that closes and the one that opens (editor_core::storage)
+    let before = app.open.lock().unwrap().clone();
+    if let Some(old) = before.filter(|old| *old != song) {
+        editor_core::storage::song_closed(&s, &old);
+    }
+    editor_core::storage::song_opening(&s, &song);
+    editor_core::storage::song_opened(&s, &song);
     e.open(&song);
     if let Some(ss) = &app.sessions {
         ss.warm(&song); // the first hand edit or agent run is then quick
@@ -114,7 +121,10 @@ fn close_open(handle: &AppHandle) {
     if let Some(e) = &app.engine {
         e.close();
     }
-    *app.open.lock().unwrap() = None;
+    let was = app.open.lock().unwrap().take();
+    if let (Some(old), Ok(s)) = (was, settings(&app)) {
+        editor_core::storage::song_closed(&s, &old);
+    }
     if let Some(r) = handle.try_state::<crate::recovery::Recovery>() {
         r.set_song(None);
     }

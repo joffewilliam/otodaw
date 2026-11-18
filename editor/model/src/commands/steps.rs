@@ -7,8 +7,118 @@
 //!
 //! A name belongs to the change, not the file: undo moves it to the redo list and redo moves it
 //! back (`move_label`).
+//!
+//! The step files. A step is the whole song text as it was before a change, gzip-packed:
+//! `000123.toml.gz` (`000123.none`: there was no song file). Each step is its own file, written
+//! whole through a temp file (`durable`), so a kill mid-write loses that one step and no other.
+//! Steps written before packing existed are plain `000123.toml`; they read as before, and
+//! `pack_steps` packs them a few at a time. `trim_steps` keeps the newest steps when a project
+//! opens or closes (docs/app_shell.md, "Working files").
 
 use super::*;
+use std::io::{Read, Write};
+
+/// The ending of a packed step file.
+pub(crate) const PACKED: &str = "toml.gz";
+
+/// A step file's number as text: its name up to the first dot (`000123` of `000123.toml.gz`).
+pub(crate) fn step_stem(f: &Path) -> String {
+    let n = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    n.split('.').next().unwrap_or("").to_string()
+}
+
+pub(crate) fn is_packed(f: &Path) -> bool {
+    f.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".toml.gz"))
+}
+
+/// Where the packed file of a step is (the file itself when it is packed).
+pub(crate) fn packed_name(f: &Path) -> PathBuf {
+    f.with_file_name(format!("{}.{PACKED}", step_stem(f)))
+}
+
+/// Remove a step's file. A step whose packing was cut off has a plain file too: it goes as well,
+/// or the step would come back.
+pub(crate) fn remove_step(f: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(f)?;
+    let plain = f.with_file_name(format!("{}.toml", step_stem(f)));
+    if is_packed(f) && plain.exists() {
+        std::fs::remove_file(plain)?;
+    }
+    Ok(())
+}
+
+/// Song text as a step file holds it.
+pub(crate) fn pack(text: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(text.len() / 8 + 64), flate2::Compression::new(6));
+    // writing to a Vec does not fail
+    let _ = e.write_all(text);
+    e.finish().unwrap_or_default()
+}
+
+/// The song text a step file holds, packed or plain; None for a `.none` step (no song file).
+pub fn step_text(f: &Path) -> std::io::Result<Option<String>> {
+    if f.extension().is_some_and(|e| e == "none") {
+        return Ok(None);
+    }
+    if !is_packed(f) {
+        return py::read_text(f).map(Some);
+    }
+    let mut t = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(f)?).read_to_string(&mut t)?;
+    Ok(Some(if t.contains('\r') { t.replace("\r\n", "\n").replace('\r', "\n") } else { t }))
+}
+
+/// The step files of a history folder (or its `redo` folder), oldest first, each step once.
+pub fn step_files(dir: &Path) -> Vec<PathBuf> {
+    dotted(dir).into_iter().filter(|p| p.is_file()).collect()
+}
+
+/// Pack plain steps of `dir` (a history folder or its `redo` folder), at most `most` of them:
+/// the packed file is written whole, then the plain one goes. -> how many plain files it dealt
+/// with (0: none are left, or none could be packed). A step that can't be read or written stays
+/// as it is.
+pub fn pack_steps(dir: &Path, most: usize) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut plain: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "toml") && !step_stem(p).is_empty()).collect();
+    plain.sort();
+    let mut done = 0;
+    for f in plain.into_iter().take(most) {
+        let to = packed_name(&f);
+        if !to.exists() {
+            let Ok(bytes) = std::fs::read(&f) else { continue };
+            if crate::durable::write_beside(&to, &pack(&bytes)).is_err() {
+                continue;
+            }
+        }
+        if std::fs::remove_file(&f).is_ok() {
+            done += 1;
+        }
+    }
+    done
+}
+
+/// Keep the newest `keep` steps of `history` (a song's `.history` folder) and remove the older
+/// ones, with their names and kept options files. The redo list stays. -> how many steps went.
+pub fn trim_steps(history: &Path, keep: usize) -> usize {
+    let all = dotted(history);
+    if all.len() <= keep {
+        return 0;
+    }
+    let mut gone = 0;
+    for old in &all[..all.len() - keep] {
+        if remove_step(old).is_ok() {
+            gone += 1;
+        }
+    }
+    prune_labels(history);
+    let left: BTreeSet<String> = dotted(history).iter().map(|f| step_stem(f)).collect();
+    for f in dotted(&picks_dir(history)) {
+        if !left.contains(&step_stem(&f)) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    gone
+}
 
 /// Who made a change, when, and its command line.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,7 +133,7 @@ pub(crate) fn labels_dir(d: &Path) -> PathBuf {
 }
 
 fn label_file(step: &Path) -> PathBuf {
-    let stem = step.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let stem = step_stem(step);
     labels_dir(step.parent().unwrap_or(Path::new("."))).join(format!("{stem}.txt"))
 }
 
@@ -63,7 +173,7 @@ pub(crate) fn prune_labels(dir: &Path) {
     if !ld.is_dir() {
         return;
     }
-    let steps: BTreeSet<String> = dotted(dir).iter().filter_map(|f| f.file_stem().map(|s| s.to_string_lossy().to_string())).collect();
+    let steps: BTreeSet<String> = dotted(dir).iter().map(|f| step_stem(f)).collect();
     for f in std::fs::read_dir(&ld).into_iter().flatten().flatten() {
         let p = f.path();
         let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();

@@ -64,7 +64,7 @@ pub(super) fn check_bars(settings: &Settings, s: &mut Session, bars: &BTreeSet<i
         return vec![];
     }
     let (range, what) = measured(bars, most);
-    let render: Vec<String> = ["render", range.as_str(), "nomp3", "stems"].iter().map(|w| w.to_string()).collect();
+    let render: Vec<String> = ["render", range.as_str(), "nomp3", "stems", "check"].iter().map(|w| w.to_string()).collect();
     if let Err(e) = s.run_inner(&render) {
         return vec![format!("{what}: the render failed: {}", e.lines().next().unwrap_or(""))];
     }
@@ -113,7 +113,7 @@ fn rendered_since_change(settings: &Settings, s: &Session, lo: i64, hi: i64) -> 
 fn levels_lines(settings: &Settings, s: &mut Session, range: Option<String>) -> Result<Vec<String>, String> {
     let first_render = range.is_none() && !levels::has_render(&s.path, settings);
     if let Some(r) = range.or(first_render.then(|| "all".to_string())) {
-        let render: Vec<String> = ["render", r.as_str(), "nomp3", "stems"].iter().map(|w| w.to_string()).collect();
+        let render: Vec<String> = ["render", r.as_str(), "nomp3", "stems", "check"].iter().map(|w| w.to_string()).collect();
         s.run_inner(&render)?;
     }
     let text = levels::last_render_text(&s.path, settings)?;

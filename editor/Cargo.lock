@@ -2786,6 +2786,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "cpal",
+ "flate2",
  "hound",
  "rtrb",
  "windows-sys 0.61.2",
@@ -2827,6 +2828,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dirs",
+ "flate2",
  "indexmap 2.14.2",
  "music-engine",
  "music-instruments",

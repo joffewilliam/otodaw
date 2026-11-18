@@ -466,6 +466,10 @@ fn main() {
                 }));
             }
             // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
+            // working files no song needs any more go, on a thread of their own (editor_core::storage)
+            if let Some(s) = st.settings.clone() {
+                editor_core::storage::clean_cache_soon(s);
+            }
             // inbox from the managed McpServer.
             if let (Some(s), Some(ss)) = (st.settings.clone(), sessions.clone()) {
                 let host = std::sync::Arc::new(McpHost(app.handle().clone()));

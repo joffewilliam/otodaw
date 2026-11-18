@@ -208,6 +208,7 @@ crate the model can use (for example `editor/library`), and gain `table` and the
 | Method | What it does |
 |---|---|
 | `render` | Renders bars `first..=last` and writes the 24-bit WAV at `out`, the MP3 at `out` with the extension `mp3`, and with stems one WAV per track, group and return in `<out stem>_stems/<track>.wav`. It returns the figures `render.py` prints: seconds, before-master loudness and peak, master gain, limiter, clipper, target, final LUFS and true peak, and the level of each bar. |
+| `render_for_checks` | `render` with stems, for the checks that read them (`levels`, the check after a batch, `done`). It writes the mix WAV and, in place of the stem WAVs, one file with the stems' figures: `<out stem>_stems/figures.bin`. See [Files a render leaves](#files-a-render-leaves). A renderer that does not implement it writes the stem WAVs. |
 | `sounding` | Per plain track, per bar: is the track's stem above the floor (mean square, in dB, against `floor_db`)? Groups and returns are left out. Same rule as `rs_bridge.op_sounding`. |
 | `measure` | `measure::measure_lines` on a render of the range. |
 
@@ -222,6 +223,46 @@ the bytes.
 
 `seam::report_lines` gives the lines `python -m daw.render` prints for a render, genre check
 included.
+
+### Files a render leaves
+
+| Command | Where | Files |
+|---|---|---|
+| `render <bars>` | The project's `renders` folder | The mix as WAV and MP3 (`nomp3`: WAV only). A render of the same bars replaces them. |
+| `render <bars> stems` | `<cache>\<project>-<8 hex digits>\measured` | The mix WAV and `<mix>_stems\<track>.wav` for every track, group and return. The `measured` folder is emptied first, so it holds one render. |
+| `render <bars> stems check` | The same folder | The mix WAV and `<mix>_stems\figures.bin`. No stem WAVs. |
+| Export audio | The folder you pick | Unchanged: the mix, the stems when asked for, the report. |
+
+`levels`, the check after a batch, and the `levels` tool send `render <bars> nomp3 stems check`.
+The stems of a whole-song render are about 35 MB per track as 24-bit WAV files; a 31-track song
+left 838 MB. The checks need much less of them, so a check render keeps only that.
+
+**The figures file.** `engine::stem_figures` holds, for each stem: its energy per frame, K-weighted
+energy per frame, energy per band per frame and width (what `stem_balance` and `song_sound` read),
+and the line `levels` prints for it. For the whole render it holds what `mix_check::add_stems`
+reads: the level of each stem and of their sum in the stretches it samples, and the track most to
+blame for each problem of the mix. `seam::stem_figures` works them out in memory from each stem
+rounded to 24 bits as the WAV writer rounds it, in the order of the stem file names, so every check
+gives the same answer from the figures as from the WAV files. `tests/seam.rs` checks the figures
+against the WAV files to the last bit; `core/tests/check_render.rs` checks that `levels` prints
+the same text. The file is `STEMFIG1` followed by a gzip stream, written to a temp file and
+renamed. The readers (`stem_balance::read_tracks`, `mix_check::add_stems`,
+`core/src/mcp/levels.rs`) use the figures when the stems folder has them and the WAV files when
+it does not. A 64-bar render with 6 stems takes 245.8 MB with stem WAVs and 35.7 MB as a check
+render (35.2 MB of it the mix, 0.5 MB the figures).
+
+The figures name the track to blame for the problems `mix_check::check` finds with the bars of
+the render and with no bars. After the song's tempo or length changes, an older check render no
+longer names tracks for its problems; the render is stale then, and `done` asks for a new one.
+
+Only `RustRenderer` writes figures. The Python bridge's renderer writes stem WAVs for a check
+render too.
+
+**The cache folder.** `music_model::song_cache` keeps the songs' folders in the cache folder
+small. A render into a project's folder writes `song.toml` there (the song file and the time), and
+holds the folder with `busy-<pid>-<n>.lock` while it writes. The app cleans the cache 20 seconds
+after it starts, on a thread of its own (`editor_core::storage`; `docs/app_shell.md`, "Working
+files").
 
 ## Measure
 

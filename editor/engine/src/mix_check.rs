@@ -586,6 +586,147 @@ impl Stem {
     }
 }
 
+/// A stem the checks read short stretches of: a WAV file, or audio in memory.
+pub(crate) trait StemAudio {
+    fn name(&self) -> &str;
+    /// `count` frames from `at`, as left and right. False when there are none.
+    fn read(&mut self, at: usize, count: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> bool;
+}
+
+impl StemAudio for Stem {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn read(&mut self, at: usize, count: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> bool {
+        Stem::read(self, at, count, l, r)
+    }
+}
+
+/// A stem in memory.
+pub(crate) struct MemStem<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) l: &'a [f32],
+    pub(crate) r: &'a [f32],
+}
+
+impl StemAudio for MemStem<'_> {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn read(&mut self, at: usize, count: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> bool {
+        l.clear();
+        r.clear();
+        let n = self.l.len().min(self.r.len());
+        if at >= n {
+            return false;
+        }
+        let b = at + count.min(n - at);
+        l.extend_from_slice(&self.l[at..b]);
+        r.extend_from_slice(&self.r[at..b]);
+        !l.is_empty()
+    }
+}
+
+/// What `add_stems` takes from the stems of a render. `stem_figures` keeps it in place of the
+/// stem audio.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct StemsHeard {
+    /// Frames of the mix the stems were read against.
+    pub(crate) mix_frames: usize,
+    /// The energy of the stems added together, over the stretches `spots_of` names.
+    pub(crate) sum_e: f64,
+    /// Each stem that has audio in those stretches: its name and its mean energy there.
+    pub(crate) levels: Vec<(String, f64)>,
+    /// The worst track of each problem of the mix: the problem's kind, span and frequency, and
+    /// the track (None when no stem has sound there).
+    pub(crate) blame: Vec<(String, (usize, usize), f64, Option<String>)>,
+}
+
+/// Reads what `add_stems` needs from the stems, one stem at a time, in the order of their files.
+pub(crate) struct StemListener {
+    n: usize,
+    sr: u32,
+    spots: Vec<usize>,
+    sums: Vec<f64>,
+    levels: Vec<(String, f64)>,
+    /// The problems to find a track for: kind, span, frequency, and the best score so far.
+    blame: Vec<(String, (usize, usize), f64, Option<(f64, String)>)>,
+    spec: Spectrum,
+    bl: Vec<f32>,
+    br: Vec<f32>,
+}
+
+impl StemListener {
+    /// `problems`: the problems of the mix (`check`); `n`: the mix's frames.
+    pub(crate) fn new(problems: &[Problem], n: usize, sr: u32) -> StemListener {
+        let spots = if n == 0 { vec![] } else { spots_of(n) };
+        StemListener {
+            n,
+            sr,
+            sums: vec![0.0; spots.len() * SPOT_FRAMES * 2],
+            spots,
+            levels: vec![],
+            blame: problems.iter().filter(|p| p.kind != "pushed loud" && p.track.is_none()).map(|p| (p.kind.to_string(), p.span, p.freq, None)).collect(),
+            spec: Spectrum::new(sr),
+            bl: Vec::new(),
+            br: Vec::new(),
+        }
+    }
+
+    pub(crate) fn add(&mut self, stem: &mut dyn StemAudio) {
+        if self.n == 0 {
+            return;
+        }
+        let (sl, sr_) = (&mut self.bl, &mut self.br);
+        // its part of the stems added together, and its own level
+        let mut e = 0f64;
+        let mut count = 0usize;
+        for (s, at) in self.spots.iter().enumerate() {
+            if !stem.read(*at, SPOT_FRAMES, sl, sr_) {
+                continue;
+            }
+            for (i, (a, b)) in sl.iter().zip(sr_.iter()).enumerate() {
+                self.sums[(s * SPOT_FRAMES + i) * 2] += *a as f64;
+                self.sums[(s * SPOT_FRAMES + i) * 2 + 1] += *b as f64;
+                e += (*a as f64).powi(2) + (*b as f64).powi(2);
+            }
+            count += sl.len() * 2;
+        }
+        if count > 0 {
+            self.levels.push((stem.name().to_string(), e / count as f64));
+        }
+        // its score for each problem, from a few frames spread over the problem's bars
+        let n = self.n;
+        for (kind, span, freq, best) in self.blame.iter_mut() {
+            let (a, b) = (span.0.min(n), span.1.min(n));
+            if b <= a + FFT {
+                continue;
+            }
+            let steps = 6usize;
+            let mut s = 0f64;
+            for k in 0..steps {
+                let at = a + (b - a - FFT) * k / (steps - 1);
+                if stem.read(at, FFT, sl, sr_) {
+                    s += score(kind, *freq, sl, sr_, self.sr, &mut self.spec);
+                }
+            }
+            if s > 0.0 && best.as_ref().map(|x| s > x.0).unwrap_or(true) {
+                *best = Some((s, stem.name().to_string()));
+            }
+        }
+    }
+
+    pub(crate) fn finish(self) -> StemsHeard {
+        let mut sum_e = 0f64;
+        for (s, at) in self.spots.iter().enumerate() {
+            for i in 0..SPOT_FRAMES.min(self.n - at) {
+                sum_e += self.sums[(s * SPOT_FRAMES + i) * 2].powi(2) + self.sums[(s * SPOT_FRAMES + i) * 2 + 1].powi(2);
+            }
+        }
+        StemsHeard { mix_frames: self.n, sum_e, levels: self.levels, blame: self.blame.into_iter().map(|(k, span, f, best)| (k, span, f, best.map(|b| b.1))).collect() }
+    }
+}
+
 /// How one stem scores for a problem: higher is more to blame.
 fn score(kind: &str, freq: f64, l: &[f32], r: &[f32], sr: u32, spec: &mut Spectrum) -> f64 {
     let bins = FFT / 2 + 1;
@@ -610,43 +751,53 @@ fn score(kind: &str, freq: f64, l: &[f32], r: &[f32], sr: u32, spec: &mut Spectr
 }
 
 /// Names the worst track of each problem, and adds the `pushed loud` problem, from the stems of
-/// a render. Reads only short stretches of each stem.
+/// a render: `stems` holds the stem WAVs, or the figures kept in their place
+/// (`stem_figures`). Reads only short stretches of each stem.
 pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, stems: &Path, bars: Option<&Bars>) {
     let n = l.len().min(r.len());
-    let mut files: Vec<Stem> = stem_files(stems).iter().filter_map(|p| Stem::open(p)).collect();
-    if n == 0 || files.is_empty() {
+    if n == 0 {
         return;
     }
-    let (mut sl, mut sr_) = (Vec::new(), Vec::new());
+    let heard = match crate::stem_figures::StemFigures::load(stems) {
+        Some(f) => f.heard,
+        None => {
+            let mut files: Vec<Stem> = stem_files(stems).iter().filter_map(|p| Stem::open(p)).collect();
+            if files.is_empty() {
+                return;
+            }
+            let mut listener = StemListener::new(problems, n, sr);
+            for stem in files.iter_mut() {
+                listener.add(stem);
+            }
+            listener.finish()
+        }
+    };
+    apply_stems(problems, l, r, &heard, bars);
+}
+
+/// `add_stems` with what was read from the stems.
+pub(crate) fn apply_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], heard: &StemsHeard, bars: Option<&Bars>) {
+    let n = l.len().min(r.len());
+    // figures of another mix (a file replaced by hand) say nothing about this one
+    if n == 0 || heard.mix_frames != n {
+        return;
+    }
+    // the worst track of each problem
+    for p in problems.iter_mut().filter(|p| p.kind != "pushed loud" && p.track.is_none()) {
+        if let Some(b) = heard.blame.iter().find(|b| b.0 == p.kind && b.1 == p.span && b.2.to_bits() == p.freq.to_bits()) {
+            p.track = b.3.clone();
+        }
+    }
 
     // pushed loud: the mix's level against the level of the stems added together
     let spots = spots_of(n);
-    let (mut mix_e, mut sum_e) = (0f64, 0f64);
-    let mut sums: Vec<f64> = vec![0.0; spots.len() * SPOT_FRAMES * 2];
-    let mut playing: Vec<(f64, String)> = vec![];
-    for stem in files.iter_mut() {
-        let mut e = 0f64;
-        let mut count = 0usize;
-        for (s, at) in spots.iter().enumerate() {
-            if !stem.read(*at, SPOT_FRAMES, &mut sl, &mut sr_) {
-                continue;
-            }
-            for (i, (a, b)) in sl.iter().zip(&sr_).enumerate() {
-                sums[(s * SPOT_FRAMES + i) * 2] += *a as f64;
-                sums[(s * SPOT_FRAMES + i) * 2 + 1] += *b as f64;
-                e += (*a as f64).powi(2) + (*b as f64).powi(2);
-            }
-            count += sl.len() * 2;
-        }
-        if count > 0 && to_db(e / count as f64) >= STEM_PLAYS_DB {
-            playing.push((e / count as f64, stem.name.clone()));
-        }
-    }
+    let mut mix_e = 0f64;
+    let sum_e = heard.sum_e;
+    let mut playing: Vec<(f64, String)> = heard.levels.iter().filter(|(_, e)| to_db(*e) >= STEM_PLAYS_DB).map(|(name, e)| (*e, name.clone())).collect();
     let mut mix_n = 0usize;
-    for (s, at) in spots.iter().enumerate() {
+    for at in spots.iter() {
         for i in 0..SPOT_FRAMES.min(n - at) {
             mix_e += (l[at + i] as f64).powi(2) + (r[at + i] as f64).powi(2);
-            sum_e += sums[(s * SPOT_FRAMES + i) * 2].powi(2) + sums[(s * SPOT_FRAMES + i) * 2 + 1].powi(2);
             mix_n += 2;
         }
     }
@@ -676,31 +827,6 @@ pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, ste
             );
             problems.insert(0, Problem { kind: "pushed loud", place, track: None, cause, span: (0, n), freq: 0.0 });
         }
-    }
-
-    // the worst track of each problem, from a few frames spread over its bars
-    let mut spec = Spectrum::new(sr);
-    for p in problems.iter_mut().filter(|p| p.kind != "pushed loud" && p.track.is_none()) {
-        let (a, b) = p.span;
-        let (a, b) = (a.min(n), b.min(n));
-        if b <= a + FFT {
-            continue;
-        }
-        let steps = 6usize;
-        let mut best: Option<(f64, String)> = None;
-        for stem in files.iter_mut() {
-            let mut s = 0f64;
-            for k in 0..steps {
-                let at = a + (b - a - FFT) * k / (steps - 1);
-                if stem.read(at, FFT, &mut sl, &mut sr_) {
-                    s += score(p.kind, p.freq, &sl, &sr_, sr, &mut spec);
-                }
-            }
-            if s > 0.0 && best.as_ref().map(|x| s > x.0).unwrap_or(true) {
-                best = Some((s, stem.name.clone()));
-            }
-        }
-        p.track = best.map(|x| x.1);
     }
 }
 

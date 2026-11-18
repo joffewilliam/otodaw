@@ -22,6 +22,7 @@ pub mod compare;
 pub mod edits;
 pub mod duck;
 pub mod instfile;
+pub mod levels;
 pub mod mapping;
 pub mod measure;
 pub mod master;

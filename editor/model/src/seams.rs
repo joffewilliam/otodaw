@@ -119,6 +119,13 @@ pub trait Renderer {
     /// Render bars first..=last, write `out` (24-bit WAV, and an MP3 beside it when `mp3`) and,
     /// when `stems`, each plain track to `<out folder>/<out stem>_stems/<track>.wav`.
     fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SR<RenderReport>;
+    /// `render` with stems, for the checks that read them (`levels`, `done`, the check after a
+    /// batch). The renderer may keep the stems' figures (`engine::stem_figures`) in the stems
+    /// folder in place of the stem WAVs, which the checks read the same answers from. As written
+    /// here it writes the WAVs.
+    fn render_for_checks(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool) -> SR<RenderReport> {
+        self.render(song, first, last, out, mp3, true)
+    }
     /// Per plain track, per bar first..=last: is the track's stem above `floor_db` RMS in that bar.
     fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SR<IndexMap<String, Vec<bool>>>;
     /// The measure report's lines (measure.py: layers, levels, key, clipping, gain staging).

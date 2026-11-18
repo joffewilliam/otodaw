@@ -32,8 +32,8 @@ pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};
-pub use steps::{undo_list, StepLabel, UndoList, UndoStep};
-use steps::{move_label, prune_labels, read_label, write_label};
+pub use steps::{pack_steps, step_files, step_text, trim_steps, undo_list, StepLabel, UndoList, UndoStep};
+use steps::{move_label, prune_labels, read_label, step_stem, write_label};
 
 use crate::changes::{self, ChangesLog};
 use crate::layout::{self, Layout};
@@ -442,7 +442,7 @@ pub(crate) fn picks_dir(d: &Path) -> PathBuf {
 
 /// The options file kept with the undo (or redo) step `step`, in `picks_dir`.
 pub(crate) fn pick_side(step: &Path) -> PathBuf {
-    let stem = step.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let stem = step_stem(step);
     picks_dir(step.parent().unwrap_or(Path::new("."))).join(format!("{stem}.toml"))
 }
 
@@ -452,7 +452,7 @@ pub(crate) fn keep_options(dir: &Path, step: &Path, text: &str) -> std::io::Resu
     let pd = picks_dir(dir);
     std::fs::create_dir_all(&pd)?;
     std::fs::write(pick_side(step), text)?;
-    let steps: BTreeSet<String> = dotted(dir).iter().filter_map(|f| f.file_stem().map(|s| s.to_string_lossy().to_string())).collect();
+    let steps: BTreeSet<String> = dotted(dir).iter().map(|f| step_stem(f)).collect();
     for f in dotted(&pd) {
         let stem = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         if !steps.contains(&stem) {
@@ -474,20 +474,20 @@ fn dotted(d: &Path) -> Vec<PathBuf> {
         })
         .collect();
     v.sort();
+    // `<n>.toml` beside `<n>.toml.gz`: a step whose packing was cut off before the plain file
+    // went. The two hold the same text, and the step counts once.
+    let packed: BTreeSet<PathBuf> = v.iter().filter(|p| steps::is_packed(p)).cloned().collect();
+    v.retain(|p| steps::is_packed(p) || !packed.contains(&steps::packed_name(p)));
     v
 }
 
-/// The number in a history file's name (`000123.toml` is 123).
+/// The number in a history file's name (`000123.toml.gz` is 123).
 fn snapshot_number(f: &PathBuf) -> u64 {
-    f.file_stem().and_then(|n| n.to_string_lossy().parse::<u64>().ok()).unwrap_or(0)
+    step_stem(f).parse::<u64>().unwrap_or(0)
 }
 
 fn version_text(f: &Path) -> std::io::Result<Option<String>> {
-    if f.extension().map(|e| e == "none").unwrap_or(false) {
-        Ok(None)
-    } else {
-        py::read_text(f).map(Some)
-    }
+    step_text(f)
 }
 
 // ---------------------------------------------------------------- the session
@@ -737,17 +737,18 @@ impl Session {
         std::fs::create_dir_all(d).map_err(|e| CmdError::Bad(e.to_string()))?;
         let have = dotted(d);
         let n = match have.last() {
-            Some(f) => f.file_stem().unwrap().to_string_lossy().parse::<i64>().unwrap_or(0) + 1,
+            Some(f) => step_stem(f).parse::<i64>().unwrap_or(0) + 1,
             None => 1,
         };
-        let f = d.join(if text.is_some() { format!("{n:06}.toml") } else { format!("{n:06}.none") });
+        let f = d.join(if text.is_some() { format!("{n:06}.{}", steps::PACKED) } else { format!("{n:06}.none") });
         // an undo step is whole or absent: a kill mid-write leaves only `<n>.<ext>.tmp`, which
         // `dotted` doesn't list
-        crate::durable::write_beside(&f, text.unwrap_or("").as_bytes()).map_err(CmdError::Bad)?;
+        let bytes = text.map(|t| steps::pack(t.as_bytes())).unwrap_or_default();
+        crate::durable::write_beside(&f, &bytes).map_err(CmdError::Bad)?;
         let all = dotted(d);
         if all.len() > keep {
             for old in &all[..all.len() - keep] {
-                let _ = std::fs::remove_file(old);
+                let _ = steps::remove_step(old);
             }
             prune_labels(d);
         }
@@ -779,7 +780,7 @@ impl Session {
     pub fn merge_history_since(&self, mark: u64) -> CR<usize> {
         let newer: Vec<PathBuf> = self.history().into_iter().filter(|f| snapshot_number(f) > mark).collect();
         for f in newer.iter().skip(1) {
-            std::fs::remove_file(f).map_err(|e| CmdError::Bad(e.to_string()))?;
+            steps::remove_step(f).map_err(|e| CmdError::Bad(e.to_string()))?;
         }
         // the step is named after the group's first change, and says how many more it holds
         if newer.len() > 1 {
@@ -799,7 +800,7 @@ impl Session {
     }
     fn clear_redo(&self) {
         for f in self.redo_list() {
-            let _ = std::fs::remove_file(f);
+            let _ = steps::remove_step(&f);
         }
         let _ = std::fs::remove_dir_all(picks_dir(&self.redo_dir()));
         let _ = std::fs::remove_dir_all(steps::labels_dir(&self.redo_dir()));

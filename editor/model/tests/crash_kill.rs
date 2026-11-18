@@ -39,11 +39,10 @@ fn song_tracks(song: &Path) -> Vec<String> {
 }
 
 fn check_history(history: &Path) {
-    let Ok(rd) = std::fs::read_dir(history) else { return };
-    for e in rd.filter_map(|e| e.ok()) {
-        let p = e.path();
-        if p.extension().map(|x| x == "toml").unwrap_or(false) {
-            let text = std::fs::read_to_string(&p).unwrap();
+    // every step that is listed reads: a step cut off mid-write is not listed
+    for p in music_model::commands::step_files(history) {
+        let text = music_model::commands::step_text(&p).unwrap_or_else(|e| panic!("undo step {} can't be read: {e}", p.display()));
+        if let Some(text) = text {
             Song::loads(&text, None).unwrap_or_else(|e| panic!("undo step {} doesn't read: {e}", p.display()));
         }
     }

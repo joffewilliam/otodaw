@@ -4,7 +4,7 @@
 //!
 //! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `instrument_folders`, `plugin_folders`,
 //! `song_folders`, `reports`, `mcp_port`, `update_url`, `[preset_favourites]` (plugin id = list of preset names; `favourites`, `set_favourite`), and the tables `[audio]`, `[agent]` (with `[agent.claude]`
-//! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
+//! and `[agent.codex]`), `[versions]` and `[storage]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
 //! accept the same keys.
 
 use std::path::{Path, PathBuf};
@@ -38,6 +38,9 @@ pub struct Settings {
     pub agent: Agent,
     /// `[versions]`: Git repository or plain folder, and the idle time before a version.
     pub versions: Versions,
+    /// `[storage]`: the size limit of the songs' working files in the cache folder, and how many
+    /// undo steps a project keeps when it closes.
+    pub storage: Storage,
     /// Where Help > Check for updates looks (`update_url`): the address of the update file
     /// (`latest.json`). None: the app never checks, so it calls nothing on the internet.
     pub update_url: Option<String>,
@@ -281,6 +284,33 @@ impl Default for Versions {
     }
 }
 
+/// `[storage]` (docs/app_shell.md, "Working files"). `cache_gb`: the most the songs' folders in
+/// the cache folder take together, in GB; when they take more, the app removes the least recently
+/// used ones at start (0: no limit). `undo_steps`: the undo steps a project keeps when it closes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Storage {
+    pub cache_gb: f64,
+    pub undo_steps: u32,
+}
+
+impl Default for Storage {
+    fn default() -> Storage {
+        Storage { cache_gb: CACHE_GB, undo_steps: UNDO_STEPS }
+    }
+}
+
+impl Storage {
+    /// The size limit in bytes; None: no limit.
+    pub fn cache_bytes(&self) -> Option<u64> {
+        (self.cache_gb > 0.0).then(|| (self.cache_gb * 1024.0 * 1024.0 * 1024.0) as u64)
+    }
+}
+
+pub const CACHE_GB: f64 = music_model::song_cache::DEFAULT_GB;
+pub const CACHE_GB_MAX: f64 = 1000.0;
+pub const UNDO_STEPS: u32 = 200;
+/// A project never keeps more: the model keeps this many while the project is open.
+pub const UNDO_STEPS_MAX: u32 = music_model::commands::HISTORY_KEEP as u32;
 pub const IDLE_MINUTES: u32 = 2;
 pub const BACKUPS: u32 = 10;
 pub const BACKUPS_MAX: u32 = 200;
@@ -495,6 +525,26 @@ fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
     Ok(Versions { git, idle_minutes, backups })
 }
 
+fn storage_of(d: &toml::Table, name: &str) -> Result<Storage, String> {
+    let Some(t) = table(d, "storage", name)? else { return Ok(Storage::default()) };
+    only_keys(t, "storage", &["cache_gb", "undo_steps"], name)?;
+    let cache_gb = match t.get("cache_gb") {
+        None => CACHE_GB,
+        Some(v) => match v.as_float().or(v.as_integer().map(|n| n as f64)) {
+            Some(n) if (0.0..=CACHE_GB_MAX).contains(&n) => n,
+            _ => return Err(format!("{name}: storage.cache_gb must be a number of GB from 0 (no limit) to {CACHE_GB_MAX}")),
+        },
+    };
+    let undo_steps = match t.get("undo_steps") {
+        None => UNDO_STEPS,
+        Some(v) => match v.as_integer() {
+            Some(n) if (1..=UNDO_STEPS_MAX as i64).contains(&n) => n as u32,
+            _ => return Err(format!("{name}: storage.undo_steps must be a number of steps from 1 to {UNDO_STEPS_MAX}")),
+        },
+    };
+    Ok(Storage { cache_gb, undo_steps })
+}
+
 fn shortcuts_of(d: &toml::Table, name: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
     let mut out = std::collections::BTreeMap::new();
     let Some(t) = table(d, "shortcuts", name)? else { return Ok(out) };
@@ -630,6 +680,7 @@ impl Settings {
             audio: audio_of(&d, &name)?,
             agent: agent_of(&d, &name)?,
             versions: versions_of(&d, &name)?,
+            storage: storage_of(&d, &name)?,
             shortcuts: shortcuts_of(&d, &name)?,
             theme: theme_of(&d, &name)?,
             windows: windows_of(&d, &name)?,
@@ -707,6 +758,7 @@ impl Settings {
                 "lmstudio": { "model": self.agent.model("lmstudio") },
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes, "backups": self.versions.backups },
+            "storage": { "cache_gb": self.storage.cache_gb, "undo_steps": self.storage.undo_steps },
             "update_url": self.update_url,
             "shortcuts": self.shortcuts,
             "theme": { "mode": self.theme.mode, "accent": self.theme.accent },
@@ -1108,6 +1160,36 @@ sample_folders = []
         // a missing file reads the same way, so an unrelated settings file gives this folder
         let missing = Settings::load_from(&d.join("no such file.toml"), &code).unwrap();
         assert_eq!(missing.tools, s.tools);
+    }
+
+    #[test]
+    fn storage_reads_its_limits_and_refuses_wrong_ones() {
+        let d = dir("storage");
+        let f = d.join("settings.toml");
+        assert_eq!(load(&f).storage, Storage { cache_gb: 5.0, undo_steps: 200 });
+        assert_eq!(load(&f).storage.cache_bytes(), Some(5 * 1024 * 1024 * 1024));
+        std::fs::write(&f, "[storage]\ncache_gb = 0.5\nundo_steps = 50\n").unwrap();
+        let s = load(&f);
+        assert_eq!(s.storage, Storage { cache_gb: 0.5, undo_steps: 50 });
+        assert_eq!(s.to_json(&f)["storage"], serde_json::json!({ "cache_gb": 0.5, "undo_steps": 50 }));
+        // a whole number of GB, and 0 for no limit
+        std::fs::write(&f, "[storage]\ncache_gb = 0\n").unwrap();
+        assert_eq!(load(&f).storage.cache_bytes(), None);
+        for (text, want) in [
+            ("[storage]\ncache_gb = -1\n", "storage.cache_gb must be a number of GB"),
+            ("[storage]\ncache_gb = \"5\"\n", "storage.cache_gb must be a number of GB"),
+            ("[storage]\nundo_steps = 0\n", "storage.undo_steps must be a number of steps from 1 to 500"),
+            ("[storage]\nundo_steps = 501\n", "storage.undo_steps must be a number of steps from 1 to 500"),
+            ("[storage]\ndays = 3\n", "unknown setting storage.days"),
+        ] {
+            std::fs::write(&f, text).unwrap();
+            let e = Settings::load_from(&f, Path::new("code")).unwrap_err();
+            assert!(e.contains(want), "{text}: {e}");
+        }
+        // the model's reader takes the table too
+        std::fs::write(&f, "[storage]\ncache_gb = 2\n").unwrap();
+        assert!(music_model::settings::load(Some(&f)).is_ok());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

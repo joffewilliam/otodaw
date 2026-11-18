@@ -43,6 +43,7 @@ pub mod settings;
 pub mod sfz;
 pub mod sidefiles;
 pub mod song;
+pub mod song_cache;
 pub mod spread;
 pub mod synth_sounds;
 pub mod theory;

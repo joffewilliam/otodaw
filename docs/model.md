@@ -572,6 +572,12 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Undo steps and the block list
 
+**Step files.** An undo snapshot is the whole song text, gzip-packed: `.history/000123.toml.gz`,
+written through a temp file (`durable::write_beside`). A plain `000123.toml` from an older version
+reads the same; `pack_steps` packs plain steps a few at a time and `trim_steps` keeps the newest
+steps (`docs/app_shell.md`, "Working files"). A step with both files (a pack that was cut off)
+counts once. `tools/music/daw` reads both kinds and writes plain files.
+
 **Step names.** Each undo snapshot in `.history` (and each file in `.history/redo`) can have a
 name: one line in `.history/labels/<number>.txt` (`.history/redo/labels/` for the redo list) with
 `who`, the time and the command line, separated by tabs. The folder has no dot in its name, so
