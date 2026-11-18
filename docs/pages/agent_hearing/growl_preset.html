@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>Growl preset</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1b;background:#fafafa}
+h1{font-size:22px} h2{font-size:17px;margin:0}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:start}
+.col{background:#fff;border:2px solid #d6d6d6;border-radius:6px;padding:12px}
+.n{color:#555;font-size:13px;margin-bottom:8px}
+audio{width:100%;height:36px;display:block} img{width:100%;border:1px solid #d6d6d6;margin-top:8px}
+.btns{display:flex;gap:8px;margin-top:10px}
+button{font:inherit;padding:6px 12px;border:1px solid #999;border-radius:4px;background:#fff;cursor:pointer}
+button.on{background:#1a7f37;color:#fff;border-color:#1a7f37}
+h3{font-size:16px;margin:26px 0 10px}</style>
+<h1>Growl preset</h1>
+<p>The new preset uses the synth alone, with no track effects. Every clip is set to the same loudness and loops.</p>
+<h3>One hit</h3>
+<div class=cols><div class=col><h2>Real growl</h2><div class=n>from a real riddim project</div><audio controls loop preload="auto" src="audio/growl_match_real.wav"></audio></div><div class=col><h2>New preset</h2><div class=n>Comb growl</div><audio controls loop preload="auto" src="audio/growl_preset_new_hit.wav"></audio><div class=btns><button data-id="new_hit" data-v="close">Sounds like the real one</button><button data-id="new_hit" data-v="far">Doesn't</button></div></div><div class=col><h2>Old preset</h2><div class=n>Growl</div><audio controls loop preload="auto" src="audio/growl_preset_old_hit.wav"></audio></div></div>
+<h3>Bass line</h3>
+<div class=cols><div class=col><h2>Real growls</h2><div class=n>four real hits in a row</div><audio controls loop preload="auto" src="audio/growl_preset_real_hits.wav"></audio></div><div class=col><h2>New preset</h2><div class=n>Comb growl with a sub</div><audio controls loop preload="auto" src="audio/growl_preset_new_line.wav"></audio><div class=btns><button data-id="new_line" data-v="close">Sounds like the real one</button><button data-id="new_line" data-v="far">Doesn't</button></div></div><div class=col><h2>Old preset</h2><div class=n>Growl with a sub</div><audio controls loop preload="auto" src="audio/growl_preset_old_line.wav"></audio></div></div>
+<h3>The preset named Growl</h3>
+<div class=btns><button data-id="growl" data-v="new">Use the new sound</button><button data-id="growl" data-v="old">Keep the old sound</button><button data-id="growl" data-v="both">Keep both</button></div>
+<h3>Spectrogram of the new hit beside the real one</h3>
+<img src="growl_preset_new_hit.png" style="max-width:1100px">
+<script>
+let picks = {};
+const paint = () => document.querySelectorAll('button[data-id]').forEach(b => b.classList.toggle('on', picks[b.dataset.id] === b.dataset.v));
+fetch('/picks/growl_preset').then(r => r.json()).then(p => { picks = p || {}; paint(); }).catch(() => {});
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  if (picks[b.dataset.id] === b.dataset.v) delete picks[b.dataset.id]; else picks[b.dataset.id] = b.dataset.v;
+  paint(); fetch('/picks/growl_preset', {method: 'POST', body: JSON.stringify(picks)});
+});
+document.addEventListener('play', e => document.querySelectorAll('audio').forEach(a => { if (a !== e.target) a.pause(); }), true);
+</script>
