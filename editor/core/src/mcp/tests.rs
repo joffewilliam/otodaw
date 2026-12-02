@@ -788,6 +788,44 @@ async fn a_long_batch_goes_on_in_the_background() {
     c.cancel().await.unwrap();
 }
 
+/// `status wait=true` waits for a batch running in the background: while the batch is held it
+/// returns after the run wait with the batch still running, and once the batch can end, one call
+/// returns its end. The batch's measures hold at a gate, as in the test above.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_can_wait_for_a_background_batch() {
+    use crate::session::tests::{gated_sessions_on, Gate};
+    let s = Scratch::new("statuswait");
+    let model = crate::session::model_settings(&s.settings, &s.file);
+    let gate = Gate::new();
+    let ss = Arc::new(gated_sessions_on(model, gate.clone()));
+    let wait = std::time::Duration::from_millis(600);
+    let (srv, _) = start_with(&s, ss.clone(), wait);
+    let (c, _g) = connect_as(&srv, "codex").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+
+    let (t, err) = call(&c, "run", json!({"commands": "track add wait_a\nmeasure 1-4\ntrack add wait_b"})).await;
+    assert!(!err && t.contains("The batch is still running (line "), "{t}");
+    gate.wait_started(1);
+
+    // held at the gate: the wait runs out and the batch is still running
+    let started = std::time::Instant::now();
+    let (t, err) = call(&c, "status", json!({"wait": true})).await;
+    assert!(!err && t.contains("batch: still running"), "{t}");
+    assert!(started.elapsed() >= wait - std::time::Duration::from_millis(50), "returned after {:?}", started.elapsed());
+
+    // let it end: one waiting call sees the end and the rest of the output
+    gate.open(1);
+    let (t, err) = call(&c, "status", json!({"wait": true})).await;
+    assert!(!err && t.contains("batch: ended after") && t.contains("added wait_b"), "{t}");
+
+    // with no batch it answers at once
+    let started = std::time::Instant::now();
+    let (t, err) = call(&c, "status", json!({"wait": true})).await;
+    assert!(!err && !t.contains("batch:"), "{t}");
+    assert!(started.elapsed() < wait, "took {:?}", started.elapsed());
+    c.cancel().await.unwrap();
+}
+
 /// The app's own audio (the Rust renderer, no Python bridge) behind the real server, with no
 /// Python on PATH: `status`, then `run` with `render 1 nomp3` and `measure 1`. Renders with the
 /// real plugins and samples of the tools folder, so it is opt-in:
@@ -1201,7 +1239,7 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     let (t, err) = call(&c, "levels", json!({"bars": "25-32"})).await;
     assert!(err && t == "levels has no argument bars; it takes render, source, seconds.", "{t}");
     let (t, err) = call(&c, "status", json!({"verbose": true, "x": 1})).await;
-    assert!(err && t == "status has no arguments verbose, x; it takes no arguments.", "{t}");
+    assert!(err && t == "status has no arguments verbose, x; it takes wait.", "{t}");
 }
 
 /// A render of the test song as `levels` finds it: the mix (a 1 kHz sine at -6 dBFS) and one stem

@@ -38,8 +38,8 @@ would release. A song that only gets past the checks is not the job.
   topic instructions gives this whole text again: read it when you no longer have it.
 - run: command lines, one a line. A batch stops at the first failing line: fix that line, then
   send it and the lines after it. help <command> prints a command's usage. A run still going
-  after 50 seconds returns what it has and goes on in the background: call status until it says
-  the batch ended.
+  after 50 seconds returns what it has and goes on in the background: call status with wait=true
+  until it says the batch ended.
 - changes and picks: start each turn with them. The user's hand edits are direction: carry them
   to similar places. Change one only when you must, and say so in done.
 - levels: your ears. It renders bars, measures each track and the master, and lists each problem
@@ -272,8 +272,15 @@ fn tool_list() -> Vec<Tool> {
         Tool::new(
             "status",
             "The open song, the play position in bars, the loop, whether the render worker is busy, and a \
-             batch running in the background with its output.",
-            no_args(),
+             batch running in the background with its output. With wait=true, it first waits for that batch \
+             to end, up to as long as a run waits, so you need not call it again and again.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "wait": {"type": "boolean", "description": "Wait for a batch running in the background to end first."}
+                },
+                "additionalProperties": false
+            })),
         )
         .with_annotations(read_only()),
         Tool::new(
@@ -440,13 +447,26 @@ impl Inner {
         loop {
             let Some(p) = self.host.status().opening else { return Ok(()) };
             if tokio::time::Instant::now() >= end {
-                return Err(format!("The editor is still opening {}. Call status until it shows that song, then call again.", crate::project::name_of(&p)));
+                return Err(format!("The editor is still opening {}. Call status with wait=true until it shows that song, then call again.", crate::project::name_of(&p)));
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(50)) => {}
                 _ = ct.cancelled() => return Err("Stopped.".into()),
             }
         }
+    }
+
+    /// `status wait=true`: wait while a batch runs in the background, up to the run wait. A batch
+    /// that is still running then is shown as running, as without the wait.
+    async fn batch_ended(&self, ct: &CancellationToken) -> Result<(), String> {
+        let end = tokio::time::Instant::now() + self.run_wait;
+        while self.sessions.background().is_some_and(|r| r.state().ok.is_none()) && tokio::time::Instant::now() < end {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                _ = ct.cancelled() => return Err("Stopped.".into()),
+            }
+        }
+        Ok(())
     }
 
     fn open_song_path(&self) -> Result<PathBuf, String> {
@@ -463,7 +483,7 @@ impl Inner {
             return None;
         }
         Some(format!(
-            "The last batch is still running ({}). Batches run one at a time: call status to follow it, then send this again.",
+            "The last batch is still running ({}). Batches run one at a time: call status with wait=true to follow it, then send this again.",
             progress(&st)
         ))
     }
@@ -585,7 +605,7 @@ impl Inner {
                 None => {
                     self.sessions.set_background(&run);
                     return text(format!(
-                        "The render is still running ({}) and goes on in the background. Call status until it says the batch ended, then call levels with no render to read it.",
+                        "The render is still running ({}) and goes on in the background. Call status with wait=true until it says the batch ended, then call levels with no render to read it.",
                         progress(&st)
                     ));
                 }
@@ -783,7 +803,7 @@ impl Inner {
                             out.push('\n');
                         }
                         out.push_str(&format!(
-                            "The batch is still running ({}) and goes on in the background. Call status for its progress and the rest of its output; send the next run once it has ended.",
+                            "The batch is still running ({}) and goes on in the background. Call status with wait=true for its progress and the rest of its output; send the next run once it has ended.",
                             progress(&st)
                         ));
                         true
@@ -815,6 +835,11 @@ impl Inner {
                 }
             }
             "status" => {
+                if args.get("wait").and_then(Value::as_bool).unwrap_or(false) {
+                    if let Err(e) = self.batch_ended(ct).await {
+                        return fail(e);
+                    }
+                }
                 let mut t = status_text(&self.host.status());
                 if let Some(b) = self.batch_status() {
                     t.push('\n');

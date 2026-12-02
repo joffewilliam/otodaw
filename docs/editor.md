@@ -552,6 +552,8 @@ minutes each) can pass 300 seconds, so long batches go on in the background:
   agent:<name>) and goes on in the background. …`.
 - `status` then shows `batch: still running, …` and the output lines since the last look. Once
   the batch ends, `status` shows `batch: ended after <time>` and the rest of the output, once.
+  `status` with `wait=true` first waits for the batch to end, up to the run wait, so an agent
+  that can't sleep between calls doesn't call it again and again.
 - While the batch runs, a new `run`, `changes` or `picks` is refused at once with `The last batch
   is still running (…). Batches run one at a time: call status to follow it, then send this
   again.` Refusing keeps batches in order and tells the agent where things are. Waiting instead
