@@ -428,11 +428,16 @@ fn fix_silent(s: &Song, t: &Track, src: &Source) -> String {
     match src {
         Source::Plugin => {
             let p = s.instrument(&t.name);
-            let (name, preset) = p.map(|p| (p.name.as_str(), p.preset.as_str())).unwrap_or(("", ""));
-            if preset.is_empty() {
-                format!("{name} is silent as it is: choose a preset for it or another instrument (instruments <words>)")
+            let (name, preset, state) = p.map(|p| (p.name.as_str(), p.preset.as_str(), p.state.as_str())).unwrap_or(("", "", ""));
+            if !preset.is_empty() {
+                format!(
+                    "the preset is silent on these notes or did not load: check that the notes are in its range (instruments {} lists the notes it plays), test it (plugins \"{name}\" test \"{preset}\") or choose another sound",
+                    preset.rsplit('/').next().and_then(|x| x.split(" - ").next()).unwrap_or(preset).to_lowercase()
+                )
+            } else if !state.is_empty() {
+                format!("{name} is silent on these notes with the sound it has loaded: check that the notes are in its range (instruments <words> lists the notes each sound plays) or choose another sound")
             } else {
-                format!("the preset is silent or did not load: test it (plugins \"{name}\" test \"{preset}\") or choose another sound (instruments <words>)")
+                format!("{name} is silent as it is: choose a preset for it or another instrument (instruments <words>)")
             }
         }
         Source::Synth => "check the synth's oscillator levels and its filter".to_string(),
@@ -807,6 +812,27 @@ group = \"g\"
 {}", note_clip("lead", 2, 3, "1 . . . | 3 . . ."));
         let k = run(&grouped, 4, vec![("lead", vec![])], Fake::default());
         assert!(k.problems.is_empty(), "{}", lines_of(&k));
+    }
+
+    #[test]
+    fn a_silent_plugin_with_a_sound_loaded_is_not_told_to_choose_a_preset() {
+        let fix = |extra: &str| {
+            let plugin = format!("\n[plugins.s1]\nname = \"Test sine\"\nid = \"vst3:internal:sine\"\nformat = \"vst3\"\n{extra}");
+            let text = format!("{HEAD}{plugin}{}{}", plugin_track("lead"), note_clip("lead", 2, 3, "1 . . . | 3 . . ."));
+            let k = run(&text, 4, vec![("lead", vec![])], Fake::default());
+            assert_eq!(k.problems.len(), 1, "{}", lines_of(&k));
+            k.problems[0].line.split_once("; ").unwrap().1.to_string()
+        };
+        // a factory preset: its range, by the words before its articulation
+        assert_eq!(
+            fix("state = \"s1.0123abcd.state\"\npreset = \"Discover Percussion/Timpani - Short Hits\"\n"),
+            "the preset is silent on these notes or did not load: check that the notes are in its range (instruments timpani lists the notes it plays), test it (plugins \"Test sine\" test \"Discover Percussion/Timpani - Short Hits\") or choose another sound"
+        );
+        // a state of its own, with no preset named
+        assert_eq!(
+            fix("state = \"s1.0123abcd.state\"\n"),
+            "Test sine is silent on these notes with the sound it has loaded: check that the notes are in its range (instruments <words> lists the notes each sound plays) or choose another sound"
+        );
     }
 
     #[test]

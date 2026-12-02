@@ -352,7 +352,8 @@ pub struct PluginInst {
     /// saved state is its own file and undo returns to the old one.
     pub state: String,
     /// A built-in synth's factory preset ("" = the synth's defaults); the values in `params` are
-    /// applied after it. Hosted plugins keep presets in their state instead.
+    /// applied after it. On a hosted plugin, the factory preset its `state` was loaded from, as
+    /// the plugin lists it ("" = a state of its own, or the defaults); the state holds the sound.
     pub preset: String,
     /// A built-in sampler's sample (one name), or a drum sampler's pads in order (up to 16, ""
     /// = an empty pad). Song sample names; a name may carry a slice (`bass.3`).
@@ -1529,8 +1530,10 @@ fn check_plugin(p: &PluginInst) -> R<()> {
     }
     if p.is_builtin() {
         crate::builtin::check(p).map_err(|e| format!("{w} {e}"))?;
-    } else if !p.preset.is_empty() || !p.samples.is_empty() {
-        return fail(&w, "preset and samples are for built-in instruments; a hosted plugin keeps them in its state");
+    } else if !p.samples.is_empty() {
+        return fail(&w, "samples are for built-in instruments; a hosted plugin keeps them in its state");
+    } else if !p.preset.is_empty() && p.state.is_empty() {
+        return fail(&w, "preset on a hosted plugin names the factory preset its state came from; it has no state");
     }
     let mut seen = std::collections::HashSet::new();
     for q in &p.params {

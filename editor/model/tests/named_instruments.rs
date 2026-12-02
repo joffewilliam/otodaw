@@ -469,7 +469,7 @@ fn notes_written_without_an_octave_land_inside_the_instruments_range() {
     let out = e.run("clip bone 1 notes \"1 5\" octave=1");
     assert_eq!(out[2], "  2 of 2 notes are below the instrument's keys (A#1-F4), lowest C1: octave=2 reads the clip an octave higher");
     let out = e.run("clip bone 2 notes \"1 5\" octave=4");
-    assert_eq!(out[2], "  1 of 2 notes are above the instrument's keys (A#1-F4), highest G4: octave=3 reads the clip an octave lower");
+    assert_eq!(out[2], "  1 of 2 notes is above the instrument's keys (A#1-F4), highest G4: octave=3 reads the clip an octave lower");
     let out = e.run("clip set bone 2 octave=3");
     assert_eq!(out.len(), 1, "{out:?}");
     e.run("clip set bone 2 octave=4");

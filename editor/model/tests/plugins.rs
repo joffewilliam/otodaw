@@ -615,7 +615,42 @@ fn a_preset_loads_with_the_plugin_instrument() {
     assert!(e.s.need().unwrap().track("pad").unwrap().instrument.is_empty(), "a failed preset leaves the track alone");
 }
 
-const SILENT: &str = "  this preset made no sound in the sound test (plugins \"Fake Synth\" test \"Silent Bass\" tests it again)";
+#[test]
+fn notes_a_plugin_preset_does_not_play_are_named() {
+    let mut e = T::new("preset_range");
+    e.run("track set lead instrument=plugin:\"Fake Synth\"");
+    // no preset named: nothing to compare the notes with
+    let out = e.run("clip lead 1-2 notes \"1 . 3 . | 5 . . .\" octave=1");
+    assert!(!out.iter().any(|l| l.contains("are below")), "{out:?}");
+    // track set preset= loads the plugin's preset and names the clips it doesn't play
+    let out = e.run("track set lead preset=bass");
+    assert!(out.iter().any(|l| l.contains("preset \"bass\" loaded")), "{out:?}");
+    assert!(
+        out.contains(&"  clip [0] of bars 1-2: 3 of 3 notes are below the notes its preset plays (C2-C6), lowest C1: octave=2 reads the clip an octave higher".to_string()),
+        "{out:?}"
+    );
+    let key = e.song().track("lead").unwrap().instrument.clone();
+    assert_eq!(e.song().plugins[&key].preset, "Bass", "the name as the plugin lists it");
+    round_trips(&e.text());
+    // a clip written after it, and one moved into its range
+    let out = e.run("clip lead 3-4 notes \"1 . . .\" octave=1");
+    assert!(out.iter().any(|l| l.contains("1 of 1 note is below the notes its preset plays (C2-C6)")), "{out:?}");
+    let out = e.run("clip set lead 3 octave=3");
+    assert!(!out.iter().any(|l| l.contains("are below")), "{out:?}");
+    // other options with it, and a track with no plugin
+    let out = e.run("track set lead vol=-3 preset=Bass");
+    assert!(out[0].starts_with("lead: vol -3 dB"), "{out:?}");
+    assert!(out.iter().any(|l| l.contains("preset \"Bass\" loaded")), "{out:?}");
+    e.fails("track set pad preset=Bass", "goes with instrument=synth, drums or sampler, or with a track's plugin instrument");
+    // a state of its own is not the preset any more
+    let state = e.song().plugins[&key].state.clone();
+    e.run(&format!("fx lead set instrument state={state}"));
+    assert_eq!(e.song().plugins[&key].preset, "");
+    let out = e.run("clip set lead 1 octave=1");
+    assert!(!out.iter().any(|l| l.contains("are below")), "{out:?}");
+}
+
+const SILENT: &str ="  this preset made no sound in the sound test (plugins \"Fake Synth\" test \"Silent Bass\" tests it again)";
 
 #[test]
 fn a_preset_kept_as_silent_says_so_when_it_loads() {

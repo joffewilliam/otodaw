@@ -413,13 +413,29 @@ pub(super) fn fx_add(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<St
     Ok(out)
 }
 
-/// Write `bytes` as the plugin's new state; its values set by commands go (the state holds them).
-fn set_state(song: &mut Song, path: &Path, dry: bool, key: &str, bytes: &[u8]) -> CR<String> {
+/// Write `bytes`, the factory preset `preset`, as the plugin's new state; its values set by
+/// commands go (the state holds them).
+fn set_state(song: &mut Song, path: &Path, dry: bool, key: &str, bytes: &[u8], preset: &str) -> CR<String> {
     let name = if dry { crate::song::state_file_name(key, bytes) } else { crate::song::write_state(path, key, bytes)? };
     let p = song.plugins.get_mut(key).unwrap();
     p.state = name.clone();
+    p.preset = preset.to_string();
     p.params.clear();
     Ok(name)
+}
+
+/// After a preset is loaded on `track`'s instrument: a line for each of its note clips with notes
+/// the preset doesn't play.
+fn clips_outside_preset(s: &Session, track: &str) -> Vec<String> {
+    let keys = super::cmds::plugin_keys(s);
+    let Ok(song) = s.need() else { return vec![] };
+    let settings = &s.env.settings;
+    song.clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.track == track && c.is_note())
+        .filter_map(|(i, c)| super::cmds::outside_keys_line(song, settings, &keys, i).map(|l| format!("  clip [{i}] of bars {}-{}: {}", c.bars[0], c.bars[1], l.trim_start())))
+        .collect()
 }
 
 /// `fx <track> set <n|plugin> <param>=<value> ... | preset=<name> | state=<file> | <param>=default`
@@ -449,13 +465,15 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
     for (k, val) in sets {
         match k.as_str() {
             "preset" => {
-                let bytes = s.plugins.borrow_mut().preset_state(&p.id, &val)?;
+                let listed = listed_preset(s, &p.id, &val);
+                let bytes = s.plugins.borrow_mut().preset_state(&p.id, &listed)?;
                 let (path, dry) = (s.path.clone(), s.dry);
                 let song = s.need_mut()?;
-                let f = set_state(song, &path, dry, &key, &bytes)?;
+                let f = set_state(song, &path, dry, &key, &bytes, &listed)?;
                 notes.push(format!("  preset \"{val}\" loaded ({} bytes, {f})", bytes.len()));
                 if i.is_none() {
                     notes.extend(silent_note(s, &p.id, &p.name, &val));
+                    notes.extend(clips_outside_preset(s, track));
                 }
             }
             "state" => {
@@ -469,7 +487,10 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
                     }
                 }
                 let song = s.need_mut()?;
-                song.plugins.get_mut(&key).unwrap().state = val.clone();
+                let inst = song.plugins.get_mut(&key).unwrap();
+                inst.state = val.clone();
+                // a state of its own is no longer the factory preset
+                inst.preset.clear();
                 notes.push(format!("  state {}", if val.is_empty() { "cleared (the plugin's defaults)".to_string() } else { val }));
             }
             _ => rest.push((k, val)),
@@ -591,8 +612,9 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
     if d.kind != "instrument" {
         return bad(format!("{} is an effect, not an instrument; add it with: fx {track} add plugin \"{}\"", d.name, d.name));
     }
+    let listed = preset.as_ref().map(|p| listed_preset(s, &d.id, p)).unwrap_or_default();
     let bytes = match &preset {
-        Some(p) => Some(s.plugins.borrow_mut().preset_state(&d.id, p)?),
+        Some(_) => Some(s.plugins.borrow_mut().preset_state(&d.id, &listed)?),
         None => None,
     };
     let (path, dry) = (s.path.clone(), s.dry);
@@ -625,7 +647,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
     }
     let mut loaded = None;
     if let Some(b) = &bytes {
-        match set_state(song, &path, dry, &key, b) {
+        match set_state(song, &path, dry, &key, b, &listed) {
             Ok(_) => loaded = preset.as_ref().map(|p| format!("  preset \"{p}\" loaded")),
             Err(e) => {
                 *song = backup;
@@ -638,6 +660,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
     if let (Some(line), Some(p)) = (loaded, &preset) {
         out.push(line);
         out.extend(silent_note(s, &d.id, &d.name, p));
+        out.extend(clips_outside_preset(s, track));
     }
     if cleared > 0 {
         out.push(format!("  {cleared} note clip{} now play it (their samples are off)", if cleared == 1 { "" } else { "s" }));

@@ -1336,7 +1336,18 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             return bad("format= goes with instrument=plugin:\"<name>\"");
         }
         if let (Some(o), None) = (inst_opts.first(), &inst) {
-            return bad(format!("'{o}' goes with instrument=synth, drums or sampler"));
+            // preset= alone on a track with a plugin instrument loads the plugin's preset
+            let hosted = s.need()?.instrument(&a[1]).map(|p| !p.is_builtin()).unwrap_or(false);
+            if hosted && sub == "set" && inst_opts.len() == 1 && py::lower(o).starts_with("preset=") {
+                let preset = format!("preset={}", py::strip(&o["preset=".len()..]));
+                let mut out = vec![];
+                if keep.len() > 2 {
+                    out.extend(c_track(s, &keep)?);
+                }
+                out.extend(super::plugins::plugin_set(s, &a[1], None, &[preset])?);
+                return Ok(out);
+            }
+            return bad(format!("'{o}' goes with instrument=synth, drums or sampler, or with a track's plugin instrument"));
         }
         a = keep;
     }
@@ -2606,6 +2617,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         _ => {}
     }
     let env = s.env.clone();
+    let pkeys = plugin_keys(s);
     let song = s.need_mut()?;
     if a[0] == "remove" {
         // clip=<index,...> picks clips from the clip list; the other words stay in place
@@ -2815,7 +2827,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     };
     let line = format!("clip [{idx}] on {track}: {}", clip_brief(song, &song.clips[idx]));
     let mut outside: Vec<String> = outside_key_line(song, idx).into_iter().collect();
-    outside.extend(outside_keys_line(song, &env.settings, idx));
+    outside.extend(outside_keys_line(song, &env.settings, &pkeys, idx));
     outside.extend(left_out);
     if sample.is_empty() {
         // a layer track has no instrument of its own to name
@@ -2864,13 +2876,39 @@ fn clip_brief(song: &Song, c: &Clip) -> String {
     clip_bits(c, Some(&what))
 }
 
+/// The notes each track's hosted plugin played in the kept sound test of the preset it has
+/// loaded, by track. A plugin with no preset named, or a preset not tested, is left out.
+pub(super) fn plugin_keys(s: &Session) -> std::collections::HashMap<String, (i64, i64)> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(song) = s.need() else { return out };
+    for t in &song.tracks {
+        let Some(p) = song.instrument(&t.name) else { continue };
+        if p.is_builtin() || p.preset.is_empty() {
+            continue;
+        }
+        if let Some(f) = s.plugins.borrow_mut().kept_sound(&p.id, Some(&p.preset)) {
+            if f.sounds && f.low <= f.high {
+                out.insert(t.name.clone(), (f.low, f.high));
+            }
+        }
+    }
+    out
+}
+
 /// For a note clip with notes its track's instrument has no key for, the reply line that says
-/// so: `  3 of 80 notes are below the instrument's keys (C2-C7), lowest A1: octave=3 ...`.
-fn outside_keys_line(song: &Song, settings: &crate::settings::Settings, idx: usize) -> Option<String> {
+/// so: `  3 of 80 notes are below the instrument's keys (C2-C7), lowest A1: octave=3 ...`. A
+/// hosted plugin's keys are the notes its preset played in the sound test (`plugin_keys`).
+pub(super) fn outside_keys_line(song: &Song, settings: &crate::settings::Settings, plugin: &std::collections::HashMap<String, (i64, i64)>, idx: usize) -> Option<String> {
     let c = song.clips.get(idx)?;
     let text = c.notes.as_deref()?;
-    let (lo, hi) = crate::named::keys_of(settings, &song.instrument(&c.track)?.id)?;
-    let (lo, hi) = (lo as i64, hi as i64);
+    let id = &song.instrument(&c.track)?.id;
+    let (lo, hi, whose) = match crate::named::keys_of(settings, id) {
+        Some((lo, hi)) => (lo as i64, hi as i64, "the instrument's keys"),
+        None => {
+            let (lo, hi) = *plugin.get(&c.track)?;
+            (lo, hi, "the notes its preset plays")
+        }
+    };
     let key = crate::roll::Key::parse(song.clip_key(c)).ok()?;
     let midis: Vec<i64> = crate::roll::parse(text).ok()?.notes.iter().map(|x| key.midi(&x.pitch, c.octave)).collect();
     let below = midis.iter().filter(|m| **m < lo).count();
@@ -2880,12 +2918,13 @@ fn outside_keys_line(song: &Song, settings: &crate::settings::Settings, idx: usi
     }
     let (least, most) = (*midis.iter().min()?, *midis.iter().max()?);
     let name = crate::roll::midi_name;
-    let keys = format!("the instrument's keys ({}-{})", name(lo), name(hi));
+    let keys = format!("{whose} ({}-{})", name(lo), name(hi));
+    let are = if below + above == 1 { "is" } else { "are" };
     let of = format!("{} of {} note{}", below + above, midis.len(), pl(midis.len()));
     Some(match (below > 0, above > 0) {
-        (true, true) => format!("  {of} are outside {keys}: lowest {}, highest {}", name(least), name(most)),
-        (true, false) => format!("  {of} are below {keys}, lowest {}: octave={} reads the clip an octave higher", name(least), c.octave + 1),
-        _ => format!("  {of} are above {keys}, highest {}: octave={} reads the clip an octave lower", name(most), c.octave - 1),
+        (true, true) => format!("  {of} {are} outside {keys}: lowest {}, highest {}", name(least), name(most)),
+        (true, false) => format!("  {of} {are} below {keys}, lowest {}: octave={} reads the clip an octave higher", name(least), c.octave + 1),
+        _ => format!("  {of} {are} above {keys}, highest {}: octave={} reads the clip an octave lower", name(most), c.octave - 1),
     })
 }
 
@@ -3232,6 +3271,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
 
 fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let settings = s.env.settings.clone();
+    let pkeys = plugin_keys(s);
     let song = s.need_mut()?;
     let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "transpose", "octave", "glide", "vel", "velocity", "release", "name", "color", "clip", "swing", "accent", "key"];
     let mut x = split_args_at(a, 1, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
@@ -3323,7 +3363,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     // and which the instrument has no key for
     if ["notes", "octave", "key"].iter().any(|k| kw.contains_key(*k)) {
         lines.extend(outside_key_line(song, idx));
-        lines.extend(outside_keys_line(song, &settings, idx));
+        lines.extend(outside_keys_line(song, &settings, &pkeys, idx));
     }
     if let Some(sm) = sample {
         if sm.contains('.') {

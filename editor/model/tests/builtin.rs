@@ -283,6 +283,7 @@ fn song_file_checks() {
     bad("[plugins.p1]\nname = \"S\"\nid = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"gone\"]\n", "instrument = \"p1\"\n", "no sample 'gone'");
     bad("[plugins.p1]\nname = \"S\"\nid = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"kick\", \"snare\"]\n", "instrument = \"p1\"\n", "the sampler plays one sample");
     bad("[plugins.p1]\nname = \"Synth\"\nid = \"builtin:synth\"\nformat = \"builtin\"\n", "fx = [\n  \"plugin p1\",\n]\n", "it goes on a track's instrument");
-    bad("[plugins.p1]\nname = \"D\"\nid = \"vst3:AAAA\"\nformat = \"vst3\"\npreset = \"x\"\n", "fx = [\n  \"plugin p1\",\n]\n", "preset and samples are for built-in instruments");
+    bad("[plugins.p1]\nname = \"D\"\nid = \"vst3:AAAA\"\nformat = \"vst3\"\npreset = \"x\"\n", "fx = [\n  \"plugin p1\",\n]\n", "names the factory preset its state came from; it has no state");
+    bad("[plugins.p1]\nname = \"D\"\nid = \"vst3:AAAA\"\nformat = \"vst3\"\nsamples = [\"kick\"]\n", "fx = [\n  \"plugin p1\",\n]\n", "samples are for built-in instruments");
     bad("[plugins.p1]\nname = \"Synth\"\nid = \"builtin:synth\"\nformat = \"builtin\"\nparams = [\n  { id = 99999, name = \"x\", value = 1.0 },\n]\n", "instrument = \"p1\"\n", "has no parameter 99999");
 }
