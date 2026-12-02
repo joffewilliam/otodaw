@@ -813,9 +813,10 @@ async fn status_can_wait_for_a_background_batch() {
     assert!(!err && t.contains("batch: still running"), "{t}");
     assert!(started.elapsed() >= wait - std::time::Duration::from_millis(50), "returned after {:?}", started.elapsed());
 
-    // let it end: one waiting call sees the end and the rest of the output
+    // let it end: one waiting call sees the end and the rest of the output (a client with the
+    // old tool list sends the flag as text)
     gate.open(1);
-    let (t, err) = call(&c, "status", json!({"wait": true})).await;
+    let (t, err) = call(&c, "status", json!({"wait": "true"})).await;
     assert!(!err && t.contains("batch: ended after") && t.contains("added wait_b"), "{t}");
 
     // with no batch it answers at once

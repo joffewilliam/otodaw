@@ -835,7 +835,13 @@ impl Inner {
                 }
             }
             "status" => {
-                if args.get("wait").and_then(Value::as_bool).unwrap_or(false) {
+                // a client with the tool list from before `wait` existed sends it as text
+                let wait = match args.get("wait") {
+                    Some(Value::Bool(b)) => *b,
+                    Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "yes" | "1"),
+                    _ => false,
+                };
+                if wait {
                     if let Err(e) = self.batch_ended(ct).await {
                         return fail(e);
                     }
