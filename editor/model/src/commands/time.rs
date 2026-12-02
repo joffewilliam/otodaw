@@ -526,3 +526,31 @@ fn pl(n: i64) -> &'static str {
         ""
     }
 }
+
+/// The song as a loop of bars `first..=last` plays it, for `export ... loop`: patterns written
+/// out as clips, every clip cut at both edges, and only the clips inside the bars kept. The
+/// session's song stays as it is. The export command and the app's export use it.
+pub fn loop_song(s: &mut Session, first: i64, last: i64) -> CR<crate::song::Song> {
+    let bars = s.need()?.info.bars;
+    if !(1 <= first && first <= last && last <= bars) {
+        return bad(format!("bars {first}-{last}: the song has bars 1-{bars}"));
+    }
+    let keep = s.need()?.clone();
+    let r = (|| -> CR<crate::song::Song> {
+        let flat = crate::pattern::flat(s.need()?).map_err(CmdError::Bad)?.into_owned();
+        *s.need_mut()? = flat;
+        if first > 1 {
+            split_at(s, first)?;
+        }
+        if last < bars {
+            split_at(s, last + 1)?;
+        }
+        let song = s.need_mut()?;
+        let t = song.timing();
+        let (pa, pb) = (t.beat_at(first as f64), t.beat_at((last + 1) as f64));
+        song.clips.retain(|c| starts_from(&t, c, pa) && !starts_from(&t, c, pb));
+        Ok(song.clone())
+    })();
+    *s.need_mut()? = keep;
+    r
+}

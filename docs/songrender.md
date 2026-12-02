@@ -338,6 +338,15 @@ render of the bars with every stem kept (the measure report needs them), then th
   `render::render_song_ctl` passes it on; the MP3 encoder asks every 0.8 s of audio. The master,
   measure and file writes are checked between steps. A cancelled render leaves the render cache as it
   was.
+- Loop (`ExportSpec::loop_tail_s`, `export ... loop` or `loop=<seconds>`): the files are a seamless
+  loop of the bars, for game music. The caller cuts the song first (`commands::loop_song`: patterns
+  written out, clips cut at both edges, only the clips inside the bars kept), so nothing after the
+  last bar sounds. `looped::render_loop` renders on past the last bar for the tail (10 s by default,
+  at most 60), cuts each signal at the end of the tail, and adds the tail onto the start, where
+  the next pass would hear it. The master stage runs on the loop played three times and keeps the
+  middle pass, so its gain and limiter are the same at both ends. The files are as long as the bars
+  and their names end in `_loop`. The report gets `loop: <n> s after bar <last> added onto the
+  start`. When the sound is still above -60 dBFS where the tail ends, that line says so.
 - Files are written into `.export-<id>` in the destination and renamed to their names after
   everything was written, so a cancel or an error leaves no file under a final name.
 - Tests: `tests/export.rs` renders the same range directly (`render_song`) and compares sample by

@@ -1619,6 +1619,34 @@ fn time_split_clear_and_clips() {
 }
 
 #[test]
+fn loop_song_keeps_only_what_the_bars_play() {
+    let mut e = timed();
+    let before = e.text().unwrap();
+    let cut = music_model::commands::loop_song(&mut e.s, 9, 12).unwrap();
+    assert_eq!(e.text().unwrap(), before, "the song stays as it is");
+    // the same clips as clearing everything outside bars 9-12
+    e.run("time clear 1 to 9");
+    e.run("time clear 13 to 33");
+    let want = e.song();
+    assert!(!want.clips.is_empty());
+    assert_eq!(format!("{:?}", cut.clips), format!("{:?}", want.clips));
+    assert_eq!(cut.info.bars, want.info.bars);
+    assert!(music_model::commands::loop_song(&mut e.s, 30, 40).is_err());
+}
+
+#[test]
+fn export_loop_options() {
+    let mut e = T::new("export_loop").basic(4);
+    e.fails("export wav loop=0", "loop= is the seconds of tail");
+    e.fails("export wav loop=61", "at most 60");
+    e.fails("export wav loop=x", "loop= is the seconds of tail");
+    // good options get as far as the missing audio engine
+    for ok in ["export wav 1-2 loop", "export wav loop=4", "export ogg loop=12.5s stems=outputs"] {
+        e.fails(ok, "no audio engine");
+    }
+}
+
+#[test]
 fn pattern() {
     let mut e = T::new("pattern").basic(8);
     let out = e.run("pattern bass_a 1-4 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop");

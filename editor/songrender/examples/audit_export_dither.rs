@@ -91,7 +91,7 @@ fn renderer() -> RustRenderer {
 fn export(dir: &Path, format: Format, options: ExportOptions) {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).unwrap();
-    let spec = ExportSpec { name: "t".into(), format, first: 1, last: 4, stems: Stems::Tracks, dir: dir.to_path_buf(), options };
+    let spec = ExportSpec { name: "t".into(), format, first: 1, last: 4, stems: Stems::Tracks, dir: dir.to_path_buf(), options, loop_tail_s: None };
     renderer().export(&Song::loads(SONG, None).unwrap(), &spec, &mut NoCtl).unwrap_or_else(|e| panic!("{e}"));
 }
 

@@ -32,6 +32,7 @@ pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};
+pub use time::loop_song;
 pub use steps::{pack_steps, step_files, step_text, trim_steps, undo_list, StepLabel, UndoList, UndoStep};
 use steps::{move_label, prune_labels, read_label, step_stem, write_label};
 

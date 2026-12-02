@@ -705,11 +705,19 @@ impl Worker {
         s.refresh().map_err(failed)?;
         spec.name = s.name.clone();
         let (backends, plugins) = (s.backends.clone(), s.plugins.clone());
-        let song = s.need().map_err(failed)?;
         spec.options.resolve(spec.format).map_err(ExportError::Failed)?;
         if spec.format == music_model::export::Format::Midi {
-            return write_midi(song, &spec);
+            return write_midi(s.need().map_err(failed)?, &spec);
         }
+        // a loop renders only what its bars play: the tail after them is what the next pass hears
+        let cut = match spec.loop_tail_s {
+            Some(_) => Some(music_model::commands::loop_song(s, spec.first, spec.last).map_err(failed)?),
+            None => None,
+        };
+        let song = match &cut {
+            Some(c) => c,
+            None => s.need().map_err(failed)?,
+        };
         // notes from an earlier render are not this export's
         let _ = plugins.borrow_mut().render_notes();
         let mut report = backends.borrow_mut().render.export(song, &spec, &mut Ctl(run))?;

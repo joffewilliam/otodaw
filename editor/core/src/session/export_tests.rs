@@ -80,7 +80,7 @@ fn rig(s: &Scratch, hold: bool, fail: Option<&str>) -> Rig {
 }
 
 fn spec(dir: &Path) -> ExportSpec {
-    ExportSpec { name: String::new(), format: music_model::export::Format::Wav24, first: 1, last: 4, stems: music_model::export::Stems::None, dir: dir.to_path_buf(), options: Default::default() }
+    ExportSpec { name: String::new(), format: music_model::export::Format::Wav24, first: 1, last: 4, stems: music_model::export::Stems::None, dir: dir.to_path_buf(), options: Default::default(), loop_tail_s: None }
 }
 
 /// Run `ss.export` on its own thread.

@@ -127,7 +127,7 @@ pub async fn export_audio(
         *cur = Some(run.clone());
     }
     let _running = Running(&exports);
-    let spec = ExportSpec { name: String::new(), format, first, last, stems, dir, options };
+    let spec = ExportSpec { name: String::new(), format, first, last, stems, dir, options, loop_tail_s: None };
     match ss.export(&song, spec, run).await {
         Ok(r) => Ok(json!({
             "cancelled": false,

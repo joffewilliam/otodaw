@@ -465,3 +465,41 @@ fn a_missing_sample_is_an_error_in_the_dialogs_words_and_writes_nothing() {
     assert!(m.contains("samples/gone.wav is not there"), "{m}");
     assert_eq!(names(&d), Vec::<String>::new());
 }
+
+#[test]
+fn a_loop_export_is_the_bars_with_their_tail_added_onto_the_start() {
+    let d = scratch("loop");
+    // the song as `export ... loop` cuts it for bars 1-2: only what those bars play
+    let mut cut = song();
+    cut.clips.retain(|c| c.track != "late");
+    for c in &mut cut.clips {
+        c.bars = [1, 2];
+    }
+    // a reverb rings on after the last bar
+    cut.tracks.iter_mut().find(|t| t.name == "lead").unwrap().fx = vec!["reverb size=60% wet=50%".into()];
+    let mut sp = spec(&d, Format::Wav24, 1, 2, Stems::Tracks);
+    sp.loop_tail_s = Some(3.0);
+    let rep = renderer().export(&cut, &sp, &mut NoCtl).unwrap_or_else(|e| panic!("{e}"));
+    // 2 bars at 120 bpm are 4 s, and the file is exactly that long
+    let n = 4 * 48000;
+    let got = load_audio(&d.join("t_a_loop.wav")).unwrap();
+    assert_eq!(got.frames(), n);
+    assert!((rep.audio_s - 4.0).abs() < 1e-9);
+    assert!(rep.lines.iter().any(|l| l.starts_with("loop: 3.0 s after bar 2 added onto the start")), "{:?}", rep.lines);
+    // the lead stem is the plain render of the 2 bars with the 3 s after them added onto the start
+    let mut alone = cut.clone();
+    alone.info.bars = 2;
+    alone.info.sections.retain(|s| s.bars[1] <= 2);
+    let plain = render_song(&alone, &mut Tone::new(), &RenderConfig::new(&repo()), &RenderRequest { first: 1, last: 2, stems: true, master: false }).unwrap();
+    let lead = &plain.stems["lead"];
+    let tail = 3 * 48000;
+    assert!(lead[0].len() >= n + tail);
+    let mut want = lead[0][..n].to_vec();
+    for i in 0..tail {
+        want[i] += lead[0][n + i];
+    }
+    let stem = load_audio(&d.join("t_a_loop_stems").join("lead.wav")).unwrap();
+    same(stem.left(), &want, 1.0 / 8388608.0);
+    // the tail is really there: the start differs from the plain render's start
+    assert!((0..tail).any(|i| (want[i] - lead[0][i]).abs() > 1e-4));
+}

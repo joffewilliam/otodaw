@@ -127,7 +127,7 @@ pub fn renderer() -> RustRenderer {
 }
 
 pub fn spec(dir: &Path, format: Format, first: i64, last: i64, stems: Stems) -> ExportSpec {
-    ExportSpec { name: "t".into(), format, first, last, stems, dir: dir.to_path_buf(), options: Default::default() }
+    ExportSpec { name: "t".into(), format, first, last, stems, dir: dir.to_path_buf(), options: Default::default(), loop_tail_s: None }
 }
 
 /// The direct render of the range the export must match.

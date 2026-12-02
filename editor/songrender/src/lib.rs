@@ -10,6 +10,7 @@
 //! - `samples`: built samples as the mapping reads them.
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
+//! - `looped`: a bar range rendered as a seamless loop (its tail added onto its start).
 //! - `measure`: the `measure` report and the genre check (ports of measure.py and genre_check.py).
 //! - `seam`: the model's `Renderer` seam on this renderer, MP3 export, samples from the Python bridge.
 //! - `edits`, `analysis`: the sample editor (each sample's edit chain, the shared cache, the
@@ -23,6 +24,7 @@ pub mod edits;
 pub mod duck;
 pub mod instfile;
 pub mod levels;
+pub mod looped;
 pub mod mapping;
 pub mod measure;
 pub mod master;

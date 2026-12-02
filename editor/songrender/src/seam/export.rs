@@ -383,6 +383,9 @@ fn stems_of<'a>(song: &Song, r: &'a Rendered, which: Stems) -> Vec<(String, &'a 
     out
 }
 
+/// The level at the end of a loop's tail under which the cut is not heard, dBFS.
+const LOOP_QUIET_DB: f64 = -60.0;
+
 /// How many lines `figures` gives.
 const FIGURE_LINES: usize = 3;
 
@@ -431,7 +434,8 @@ fn put_stems(from: &Path, to: &Path) -> Result<(), ExportError> {
 impl RustRenderer {
     /// Export bars `spec.first..=spec.last` to `spec.dir`: the mix as `<base>.wav` (or `.mp3`, `.flac`, `.ogg`),
     /// the stems in `<base>_stems\`, and the measure report as `<base>_report.txt`. See
-    /// `music_model::export`.
+    /// `music_model::export`. With `spec.loop_tail_s`, the files are a seamless loop
+    /// (`crate::looped`) and their names end in `_loop`.
     pub fn export_audio(&mut self, song: &Song, spec: &ExportSpec, ctl: &mut dyn ExportCtl) -> Result<ExportReport, ExportError> {
         let t0 = Instant::now();
         let o = spec.options.resolve(spec.format).map_err(ExportError::Failed)?;
@@ -443,13 +447,17 @@ impl RustRenderer {
             return Err(ExportError::Cancelled);
         }
         let work = Work::new(&spec.dir)?;
-        let base = file_base(song, &spec.name, spec.first, spec.last);
+        let mut base = file_base(song, &spec.name, spec.first, spec.last);
+        if spec.loop_tail_s.is_some() {
+            base.push_str("_loop");
+        }
         let ext = spec.format.extension();
         ctl.progress("Rendering", 0.0);
 
         // every track's stem is kept: the measure report needs them whatever stems are written
         let req = RenderRequest { first: spec.first, last: spec.last, stems: true, master: true };
         let mut sent = -1.0f64;
+        let mut looped = None;
         let r = {
             let mut hook = |share: f64| {
                 let at = share * RENDER_END;
@@ -459,7 +467,13 @@ impl RustRenderer {
                 }
                 !ctl.cancelled()
             };
-            render_song_ctl(song, self.samples.as_mut(), &self.cfg, &req, self.cache.as_mut(), &mut hook)
+            match spec.loop_tail_s {
+                Some(tail) => crate::looped::render_loop(song, self.samples.as_mut(), &self.cfg, spec.first, spec.last, tail, true, self.cache.as_mut(), &mut hook).map(|l| {
+                    looped = Some((l.tail_s, l.end_db));
+                    l.rendered
+                }),
+                None => render_song_ctl(song, self.samples.as_mut(), &self.cfg, &req, self.cache.as_mut(), &mut hook),
+            }
         }
         .map_err(|e| if e == CANCELLED { ExportError::Cancelled } else { ExportError::Failed(e) })?;
         if ctl.cancelled() {
@@ -514,6 +528,10 @@ impl RustRenderer {
         }
         // the figures of the files go under the render's: they are known only now
         let mut file_lines = vec![];
+        if let Some((tail_s, end_db)) = looped {
+            let still = if end_db > LOOP_QUIET_DB { format!("; the sound is still at {} dBFS where the tail ends, so give it a longer one (loop=<seconds>)", py::f(end_db, 1)) } else { String::new() };
+            file_lines.push(format!("loop: {} s after bar {} added onto the start{still}", py::f(tail_s, 1), spec.last));
+        }
         if o.rate != SR || matches!(spec.format, Format::Mp3 | Format::Ogg) || mix_file.trim_db != 0.0 {
             let lowered = if mix_file.trim_db < 0.0 { format!(", level lowered {} dB to keep it under {} dBTP", py::f(-mix_file.trim_db, 2), py::g(CEILING_DBTP)) } else { String::new() };
             file_lines.push(format!("file: {} Hz, true peak {} dBTP{lowered}", o.rate, py::f(mix_file.true_peak, 2)));

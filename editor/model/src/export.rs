@@ -127,6 +127,10 @@ pub struct ExportSpec {
     /// The folder the files go in (made when it isn't there).
     pub dir: PathBuf,
     pub options: ExportOptions,
+    /// A loop: the seconds of sound after the last bar (reverb, releases) that are added onto the
+    /// start, so the file plays on repeat with no gap and no jump (None: no loop). The song given
+    /// to the renderer holds only what the looped bars play (`export ... loop` cuts it).
+    pub loop_tail_s: Option<f64>,
 }
 
 /// What an export wrote.
