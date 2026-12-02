@@ -193,6 +193,28 @@ pub(super) fn schema(v: Value) -> Arc<JsonObject> {
     }
 }
 
+/// The line that refuses a call with arguments its tool's schema doesn't list, so a misnamed
+/// argument can't be dropped without a word (`levels` with `bars` in place of `render` would read
+/// the last render, whatever bars it had). `None` when every argument is listed, or for a tool
+/// whose schema allows other arguments. `run` checks its own (it also takes `command`).
+pub(super) fn unknown_arguments(list: &[Tool], name: &str, args: &JsonObject) -> Option<String> {
+    if name == "run" {
+        return None;
+    }
+    let t = list.iter().find(|t| t.name == name)?;
+    if t.input_schema.get("additionalProperties") != Some(&Value::Bool(false)) {
+        return None;
+    }
+    let known: Vec<&str> = t.input_schema.get("properties").and_then(Value::as_object).map(|p| p.keys().map(String::as_str).collect()).unwrap_or_default();
+    let unknown: Vec<&str> = args.keys().map(String::as_str).filter(|k| !known.contains(k)).collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    let what = if unknown.len() == 1 { "argument" } else { "arguments" };
+    let takes = if known.is_empty() { "no arguments".to_string() } else { known.join(", ") };
+    Some(format!("{name} has no {what} {}; it takes {takes}.", unknown.join(", ")))
+}
+
 fn no_args() -> Arc<JsonObject> {
     schema(json!({"type": "object", "properties": {}, "additionalProperties": false}))
 }
@@ -607,6 +629,9 @@ impl Inner {
     /// built-in agent's Stop.
     async fn call(&self, name: &str, args: &JsonObject, agent: &str, ct: &CancellationToken) -> Result<CallToolResponse, ErrorData> {
         let who = format!("agent:{agent}");
+        if let Some(line) = unknown_arguments(&self.list, name, args) {
+            return fail(line);
+        }
         // while the user records, only status and guide answer (the transport tools say so themselves)
         if !matches!(name, "status" | "guide") && !TRANSPORT_TOOLS.contains(&name) && self.transports.user_recording(&*self.host) {
             return fail("The user is recording. Nothing runs until they stop; try again then.");

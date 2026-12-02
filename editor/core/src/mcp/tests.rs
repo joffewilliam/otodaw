@@ -1162,6 +1162,12 @@ async fn levels_read_the_last_render_and_say_when_there_is_none() {
     assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
     // a clean sine is neither clipped nor squashed, though its peaks are only 3 dB over its average
     assert!(!t.contains("low crest: ") && !t.contains("clipping: "), "{t}");
+    // a misnamed argument is refused, not dropped: bars in place of render would read the last
+    // render, whatever bars it had
+    let (t, err) = call(&c, "levels", json!({"bars": "25-32"})).await;
+    assert!(err && t == "levels has no argument bars; it takes render, source, seconds.", "{t}");
+    let (t, err) = call(&c, "status", json!({"verbose": true, "x": 1})).await;
+    assert!(err && t == "status has no arguments verbose, x; it takes no arguments.", "{t}");
 }
 
 /// A render of the test song as `levels` finds it: the mix (a 1 kHz sine at -6 dBFS) and one stem
