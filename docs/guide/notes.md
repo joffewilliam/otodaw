@@ -27,8 +27,31 @@ Write a repeated figure as a repeat instead of typing every step: `(#2 -)*8` is 
 times (16 steps), `-*4` is four rests, and a group of whole bars repeats as bars:
 `(1 . 3 . | 5 . . .)*2` is four bars. Groups may hold groups. The song keeps the written-out text.
 
-A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, so a note can start and end
-on a 1/48 beat. Marks combine in this order: `~b3'v90p-40c15r64m`. A `+` may come before a pan or
+Each bar of the text spans the song bar it lands on, at that bar's length: the text's first bar is
+the bar the clip starts in, its second bar the next song bar, and so on (time signatures: topic
+`song`). A bar takes any step count that divides its length at 48 a beat, so a note can start and
+end on a 1/48 beat:
+
+| Signature | Steps a bar |
+|---|---|
+| 4/4 | 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 |
+| 3/4 | 1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36, 48, 72 or 144 |
+| 5/4 | 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 16, 20, 24, 30, 40, 48, 60, 80, 120 or 240 |
+| 7/8 | 1, 2, 3, 4, 6, 7, 8, 12, 14, 21, 24, 28, 42, 56, 84 or 168 |
+
+A wrong count is refused with the counts that bar takes and its signature. A clip that starts
+after beat 1 keeps that offset: each bar of its text starts that far into its song bar. A text
+shorter than the clip repeats, and each pass lands on the song bars after the pass before it. A
+pass over bars of another length spreads each bar over the bar it lands on, so a note keeps its
+place as a share of its bar. The note parts of a named pattern stay 4 beats a bar.
+
+A song saved before note text followed the signature can have a 4/4 count (such as 32) in a bar it
+doesn't divide. It still loads and plays: each step starts on the nearest 1/48 beat. `notes=`
+needs a count that fits, and `roll` and the piano roll write such a bar again with one. A
+`signature` change or a clip edit that would leave a note clip's bar with a count that neither
+divides it nor is a 4/4 count is refused.
+
+Marks combine in this order: `~b3'v90p-40c15r64m`. A `+` may come before a pan or
 fine pitch (`p+40`); 0 is the same as no mark and is written without it (`r` has no 0: no mark is
 the default). Text written before the
 marks existed reads and plays as it always did. A plugin instrument gets pan and

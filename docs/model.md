@@ -155,7 +155,11 @@ den = 8
   1, 2, 4, 8, 16 or 32); 4/4 until the first. In bar order, one per bar.
 - Clips, notes and automation keep their bars and beats. A beat is a quarter note everywhere,
   so a 7/8 bar is 3.5 beats long and a clip's `beat` counts quarter notes from its bar start.
-  Note text (`|` bars) stays 4 beats a bar.
+  Each bar of a note clip's text (`|` bars) spans the song bar it lands on, at that bar's length
+  (`roll::Meter`): it takes the step counts that divide the bar at 48 ticks a beat, and a repeat
+  lands each pass on the bars after the pass before. A saved text with a 4/4 count in a bar it
+  doesn't divide still loads, each step on the nearest tick (`roll::Fit::Loaded`). The note parts
+  of a named pattern stay 4 beats a bar.
 - A sample with a tempo edit (`stretch`, `chop beats`, a beat time in `trim`, the resample
   edits) builds at the tempo where its clip starts. A clip that plays across a tempo
   change keeps the tempo of its start.

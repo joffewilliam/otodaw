@@ -62,7 +62,9 @@ inside the clip: `humanize` keeps starts in the clip, and the others refuse a re
 leave it or the MIDI range.
 
 Notes are numbered from 1 in time order, low to high, as the list shows them. Places are
-`bar:beat` in the clip (1:1 is its start); lengths and moves are beats. A note past the end of the
+`bar:beat` in the clip (1:1 is its start), and each bar of the clip is as long as the song bar it
+lands on (in a 3/4 bar, beats run 1 to 3.99); lengths and moves are beats. `grid=bar` is the clip's
+bar, and is refused in a clip that crosses a time signature change. A note past the end of the
 text makes the text longer: it repeats the old notes first, so the rest of the clip sounds the
 same. `clip=<index>` picks the clip when several start at that place.
 
