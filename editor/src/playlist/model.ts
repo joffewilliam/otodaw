@@ -10,6 +10,7 @@
 import { firstBeat, isWarped, markersText, startAfter } from "./warp.ts";
 import { PLAIN, timingOf, type Timing, type TempoMark, type SigMark, type Marker } from "./timing.ts";
 import { barStarts, hitsOf, rowSteps, type Pattern } from "../rack/rack_model.ts";
+import { COMMON, NOTE_STEPS, meterBarAt, meterLen, meterStart, type Meter } from "../pianoroll/model.ts";
 export { timingOf, PLAIN };
 export type { Timing, TempoMark, SigMark, Marker };
 
@@ -944,40 +945,45 @@ export function freeSection(song: Song): string {
 }
 
 // ------------------------------------------------------------------ note previews
-/// Steps a bar of note text can have (`NOTE_STEPS` in `model/src/roll.rs`).
-const NOTE_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
 const NOTE_TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v\d+)?(?:p[+-]?\d+)?(?:c[+-]?\d+)?(?:r\d+)?m?$/;
 /// The bars of one voice of note text: each a list of tokens. Null when a bar is empty or has a
-/// step count the text does not allow.
-function voiceBars(voice: string): string[][] | null {
+/// step count the text does not allow: one that divides the bar it lands on (`meter`), or one of
+/// the old NOTE_STEPS, which a song saved before bars followed the signature can have.
+function voiceBars(voice: string, meter: Meter): string[][] | null {
   const bars = voice.split("|");
   if (bars.length && !bars[bars.length - 1].trim()) bars.pop();
   const out: string[][] = [];
   for (const b of bars) {
     const tk = b.trim().split(/\s+/).filter(Boolean);
-    if (!NOTE_STEPS.includes(tk.length)) return null;
+    const L = meterLen(meter, out.length);
+    if (!tk.length || (L % tk.length !== 0 && !NOTE_STEPS.includes(tk.length))) return null;
     out.push(tk);
   }
   return out;
 }
 
-/// Note text -> notes as (step from the clip start, steps it lasts, pitch), 48 steps a bar (a step
-/// can be a fraction when a bar has more than 48 tokens), pitch in scale steps (7 an octave). Reads
-/// every form `roll.rs` does: voices (`;`) that play together, any token count a bar can have,
-/// `.` to hold a note and `-` to end it, and the marks after a pitch (velocity, pan, fine pitch,
-/// release, mute, slide). Text that does not read gives none.
-export function noteShapes(text: string): { at: number; len: number; pitch: number }[] {
+/// Note text -> notes as (step from the clip start, steps it lasts, pitch), where a step is 1/12
+/// beat (48 steps a 4/4 bar; a place can be a fraction when a bar has more than 48 tokens), pitch
+/// in scale steps (7 an octave). Each bar of the text spans the bar it lands on (`meter`; a
+/// pattern's notes are 4/4). Reads every form `roll.rs` does: voices (`;`) that play together, any
+/// token count a bar can have, `.` to hold a note and `-` to end it, and the marks after a pitch
+/// (velocity, pan, fine pitch, release, mute, slide). Text that does not read gives none.
+export function noteShapes(text: string, meter: Meter = COMMON): { at: number; len: number; pitch: number }[] {
   const out: { at: number; len: number; pitch: number }[] = [];
   for (const voice of text.split(";")) {
-    const bars = voiceBars(voice);
+    const bars = voiceBars(voice, meter);
     if (!bars) return [];
     let cur: { at: number; len: number; pitch: number } | null = null;
+    let b0 = 0;
     bars.forEach((tk, bi) => {
-      const step = 48 / tk.length;
+      const L = meterLen(meter, bi), n = tk.length, start = b0;
+      // ticks (192 a 4/4 bar) -> steps; a step that doesn't fall on a tick starts on the nearest
+      const place = (s: number) => (start + (L % n === 0 ? (s * L) / n : Math.floor((2 * s * L + n) / (2 * n)))) / 4;
+      b0 += L;
       tk.forEach((t, si) => {
-        const at = bi * 48 + si * step;
+        const at = place(si), end = place(si + 1);
         if (t === ".") {
-          if (cur) cur.len += step;
+          if (cur) cur.len = end - cur.at;
           return;
         }
         const m = t === "-" ? null : t.match(NOTE_TOKEN);
@@ -988,18 +994,28 @@ export function noteShapes(text: string): { at: number; len: number; pitch: numb
         const acc = m[2];
         const alter = acc === "n" ? 0 : [...acc].reduce((a, ch) => a + (ch === "#" ? 0.5 : -0.5), 0);
         const oct = [...m[4]].reduce((a, ch) => a + (ch === "," ? -1 : 1), 0);
-        cur = { at, len: step, pitch: Number(m[3]) - 1 + oct * 7 + alter };
+        cur = { at, len: end - at, pitch: Number(m[3]) - 1 + oct * 7 + alter };
         out.push(cur);
       });
     });
   }
   return out;
 }
-/// The note text's length in steps (48 a bar). Every voice has the same bars.
-export const noteSteps = (text: string) => {
-  const bars = text.split(";")[0].split("|").filter((b, i, a) => i < a.length - 1 || b.trim());
-  return bars.length * 48;
-};
+/// The bars of the note text. Every voice has the same bars.
+export const noteBars = (text: string) => text.split(";")[0].split("|").filter((b, i, a) => i < a.length - 1 || b.trim()).length;
+/// The note text's length in steps (48 a 4/4 bar), on the bars it lands on.
+export const noteSteps = (text: string, meter: Meter = COMMON) => meterStart(meter, noteBars(text)) / 4;
+
+/// Where a place of the text's first pass (steps from the clip start) lies in pass `rep` of a text
+/// of `bars` bars: on the bars that pass lands on, at the same share of its bar (`roll.rs`
+/// `Text::played`). The end of the first pass is the end of pass `rep`.
+export function placeInPass(meter: Meter, bars: number, rep: number, at: number): number {
+  if (!meter.marks.length) return rep * bars * 48 + at;
+  const [k, inBar] = meterBarAt(meter, at * 4);
+  if (k >= bars) return meterStart(meter, (rep + 1) * bars) / 4;
+  const L0 = meterLen(meter, k), L1 = meterLen(meter, rep * bars + k);
+  return (meterStart(meter, rep * bars + k) + (L0 === L1 ? inBar : (inBar * L1) / L0)) / 4;
+}
 
 // ------------------------------------------------------------------ groups
 /// The tracks a Group gesture puts in the new group: the plain tracks and groups of `names` in

@@ -7,6 +7,7 @@ import {
   AMOUNTS, CHORDS, LANES, NOTE_TOOLS, followTool, SCALES, TPB, TPBAR, atText, auditionWay, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
   clipKey, laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
   snapToScale, sortNotes, tickAt, xOf, yOf, type Note, type View,
+  COMMON, meterOf, meterStart, stepsFor,
 } from "../src/pianoroll/model.ts";
 
 const CMIN = parseKey("C minor")!;
@@ -125,6 +126,57 @@ test("repeats: the note text tiled over the clip, the last note cut at its end",
   const out = repeats(r, TPBAR * 1.75);
   assert.deepEqual(out.map((x) => [x.rep, x.note.start, x.note.len]), [[0, 0, 96], [0, 96, 96], [1, 192, 96], [1, 288, 48]]);
   assert.deepEqual(repeats({ bars: 0, notes: [] }, 100), []);
+});
+
+// ------------------------------------------------------------------ bars that follow the song
+const sig = (bar: number, num: number, den: number) => ({ bar, num, den });
+const placed = (text: string, meter = COMMON) => parseNotes(text, CMIN, 1, meter).notes.map((n) => [n.start, n.len]);
+
+test("note text in 3/4: each bar is 144 ticks and takes the counts that divide it", () => {
+  const m = meterOf(1, [sig(1, 3, 4)]);
+  assert.deepEqual(stepsFor(144), [1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36, 48, 72, 144]);
+  assert.deepEqual(placed("1 . . | 3 . 5", m), [[0, 144], [144, 96], [240, 48]]);
+  assert.deepEqual(placed("1 2 3 4 5 6 7 8 9", m).map((x) => x[0]), [0, 16, 32, 48, 64, 80, 96, 112, 128]);
+  assert.throws(() => parseNotes("1 2 3 4 5", CMIN, 1, m), /bar 1 has 5 steps; a 3\/4 bar takes 1, 2, 3, 4, 6, 8, 9, 12/);
+  // a saved text with an old count loads, each step on the nearest tick
+  const old = Array.from({ length: 32 }, (_, i) => (i === 0 ? "1" : i === 15 ? "2" : "-")).join(" ");
+  assert.deepEqual(placed(old, m).map((x) => x[0]), [0, 68]);
+});
+
+test("note text in 5/4 and 7/8", () => {
+  const five = meterOf(1, [sig(1, 5, 4)]), seven = meterOf(1, [sig(1, 7, 8)]);
+  assert.deepEqual(placed("1 2 3 4 5", five), [[0, 48], [48, 48], [96, 48], [144, 48], [192, 48]]);
+  assert.deepEqual(placed("1 - 2 - 3 - 4 - 5 -", five).map((x) => x[0]), [0, 48, 96, 144, 192]);
+  assert.deepEqual(placed("1 2 3 4 5 6 7", seven).map((x) => x[0]), [0, 24, 48, 72, 96, 120, 144]);
+  assert.deepEqual(stepsFor(168), [1, 2, 3, 4, 6, 7, 8, 12, 14, 21, 24, 28, 42, 56, 84, 168]);
+});
+
+test("a signature change in the middle of a clip: each bar spans the bar it lands on", () => {
+  // the clip starts at bar 3 (4/4); bars 4 and 5 are 3/4, bar 6 on is 4/4
+  const m = meterOf(3, [sig(4, 3, 4), sig(6, 4, 4)]);
+  assert.equal(meterStart(m, 3), 192 + 144 + 144);
+  assert.equal(meterStart(m, 4), 192 + 144 + 144 + 192);
+  assert.deepEqual(placed("1 . . . | 2 . . | 3 . . | 4 . . .", m), [[0, 192], [192, 144], [336, 144], [480, 192]]);
+  assert.equal(atText(192 + 144 + 48, m), "3:2");
+  assert.equal(atText(480, m), "4:1");
+});
+
+test("repeats across a signature change follow each bar they land on", () => {
+  // bar 3 is 4/4, bars 4 on are 3/4: the second pass lies on two 3/4 bars
+  const m = meterOf(3, [sig(4, 3, 4)]);
+  const r = parseNotes("1 . 2 . | 3 . . 4", CMIN, 1, m);
+  const out = repeats(r, 624, m).map((x) => [x.rep, x.note.start, x.note.len]);
+  assert.deepEqual(out, [[0, 0, 96], [0, 96, 96], [0, 192, 108], [0, 300, 36], [1, 336, 72], [1, 408, 72], [1, 480, 108], [1, 588, 36]]);
+});
+
+test("4/4 note text reads as before with or without signatures", () => {
+  const text = "1 . 3 - | 5 . . . 6 - - - 7 . . . ; 3 . . . | 1 2 3";
+  const plain = placed(text);
+  assert.deepEqual(placed(text, meterOf(1, [])), plain);
+  assert.deepEqual(placed(text, meterOf(5, [sig(1, 4, 4), sig(2, 3, 4), sig(4, 4, 4)])), plain);
+  const r = parseNotes(text, CMIN, 1);
+  assert.deepEqual(repeats(r, TPBAR * 5, meterOf(5, [sig(4, 4, 4)])), repeats(r, TPBAR * 5));
+  assert.equal(atText(TPBAR + TPB / 2, meterOf(1, [sig(1, 4, 4)])), "2:1.5");
 });
 
 test("scale: highlight rows, snap to the key, step through it", () => {

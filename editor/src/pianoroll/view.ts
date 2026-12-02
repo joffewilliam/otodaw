@@ -18,6 +18,7 @@ import {
   bendToggleHold, bendValueAt, bendX, bendY, ctlChoices, ctlStroke, readBend, readCtl, BEND_RANGE_MAX,
   type BendLane, type BendPoint, type BendRaw, type CtlRaw,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
+  COMMON, meterBarAt, meterLen, meterOf, meterStart, type Meter,
 } from "./model";
 import { addLines, cleanRiffName, deleteRiff, invertNotes, loadRiffs, makeRiff, saveRiff, stampRiff, type Direction, type Riff } from "./chords";
 import "./pianoroll.css";
@@ -96,6 +97,8 @@ let ref: { track: string; bar: number; beat: number; pattern?: string } | null =
 let clip: {
   index: number; at: ClipAt; c: SongClip; key: Key | null; octave: number; bars: number; notes: Note[];
   start: number; len: number; error: string;
+  /** The bars the clip's text lands on (a pattern's notes are 4/4). */
+  meter: Meter;
 } | null = null;
 /** Notes on screen instead of the clip's while dragging, and after mouse-up until the song changes. */
 let preview: Note[] | null = null;
@@ -190,18 +193,20 @@ function readClip() {
   const c = part ?? song.clips[i];
   const key = parseKey(part ? song.song.key : clipKey(song, c));
   const octave = c.octave ?? 1;
+  const meter = part ? COMMON : meterOf(c.bars[0], song.signature);
   const same = song.clips.filter((x) => x.track === c.track && x.bars[0] === c.bars[0]);
   const exact = same.filter((x) => Math.abs(x.beat - c.beat) < 1e-6);
   const at: ClipAt = part ? { track: c.track, where: `pattern:${ref!.pattern}` } : {
     track: c.track,
     where: same.length > 1 || c.beat !== 1 ? `${c.bars[0]}:${c.beat}` : `${c.bars[0]}`,
     index: exact.length > 1 ? i : undefined,
+    meter,
   };
   let bars = 1, notes: Note[] = [], error = "";
   if (!key) error = "Set the song key to edit notes";
   else {
     try {
-      const r = parseNotes(c.notes!, key, octave);
+      const r = parseNotes(c.notes!, key, octave, meter);
       bars = r.bars;
       notes = sortNotes(r.notes);
     } catch (e) {
@@ -212,7 +217,7 @@ function readClip() {
   if (part && curveLane()) laneId = "vel";
   barsIn.disabled = !!part;
   if (prev?.index !== i) bendPreview = null;
-  clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error };
+  clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error, meter };
   // keep the selection on the same notes (by place and pitch) after an edit
   sel = new Set();
   for (const n of oldSel) {
@@ -322,7 +327,7 @@ function fitClip() {
   if (!clip) return;
   const w = W() - KEYS_W;
   if (w <= 0) return;
-  const span = Math.min(clip.len, Math.max(TPBAR, clip.bars * TPBAR));
+  const span = Math.min(clip.len, Math.max(meterLen(clip.meter, 0), meterStart(clip.meter, clip.bars)));
   view.ppt = w / span;
   view.x0 = 0;
   const ms = clip.notes.map((n) => n.midi);
@@ -452,7 +457,7 @@ function draw() {
     }
   }
   // where the note text repeats
-  const period = clip.bars * TPBAR;
+  const period = meterStart(clip.meter, clip.bars);
   if (period < clip.len) {
     g.fillStyle = alpha(C.onClip, 0.03);
     const x = xOf(v, period);
@@ -472,7 +477,7 @@ function draw() {
   }
   // the notes: the text's own, then its repeats dimmed
   const notes = shown();
-  const reps = repeats({ bars: clip.bars, notes }, clip.len);
+  const reps = repeats({ bars: clip.bars, notes }, clip.len, clip.meter);
   const color = (n: Note, on: boolean) => {
     if (n.mute) return on ? C.fg4 : C.lineHi;
     const a = 0.45 + 0.55 * (n.vel / 127);
@@ -708,8 +713,9 @@ function ghostNotes(): Note[] {
     const s = Math.round(clipStartBeats(c) * TPB), len = Math.round(clipLenBeats(c) * TPB);
     if (s >= clip!.start + clip!.len || s + len <= clip!.start) return;
     try {
-      const r = parseNotes(c.notes, key, c.octave ?? 1);
-      for (const { note } of repeats(r, len)) {
+      const meter = meterOf(c.bars[0], all.signature);
+      const r = parseNotes(c.notes, key, c.octave ?? 1, meter);
+      for (const { note } of repeats(r, len, meter)) {
         const t = s + note.start - clip!.start;
         if (t + note.len > 0 && t < clip!.len) out.push({ ...note, start: t });
       }
@@ -1338,7 +1344,9 @@ cv.addEventListener("keydown", (e) => {
   } else if (id === "piano.left" || id === "piano.right" || id === "piano.barleft" || id === "piano.barright") {
     stop();
     if (!ids.length) return;
-    const by = (id === "piano.right" || id === "piano.barright" ? 1 : -1) * (id === "piano.barleft" || id === "piano.barright" ? TPBAR : snap());
+    // a bar: the length of the clip's bar that holds the first picked note
+    const bar = meterLen(clip!.meter, meterBarAt(clip!.meter, Math.min(...ids.map((i) => notes[i].start)))[0]);
+    const by = (id === "piano.right" || id === "piano.barright" ? 1 : -1) * (id === "piano.barleft" || id === "piano.barright" ? bar : snap());
     if (ids.some((i) => notes[i].start + by < 0 || notes[i].start + notes[i].len + by > clip!.len)) return;
     pendingSelect = ids.map((i) => ({ start: notes[i].start + by, midi: notes[i].midi }));
     send({ kind: "move", ids, by, pitch: 0 }, notes.map((n, i) => (ids.includes(i) ? { ...n, start: n.start + by } : n)));
@@ -1560,5 +1568,5 @@ onPanelShown("piano", (on) => {
 (window as unknown as { pianoRoll: unknown }).pianoRoll = {
   state: () => ({ clip: clip && { at: clip.at, bars: clip.bars, len: clip.len, notes: shown() }, sel: [...sel], tool, audMs }),
   view: () => ({ ...view }),
-  at: atText,
+  at: (t: number) => atText(t, clip?.meter),
 };

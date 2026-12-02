@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as M from "../src/playlist/model.ts";
 import type { Clip, Song } from "../src/playlist/model.ts";
+import { COMMON, meterOf } from "../src/pianoroll/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -317,6 +318,33 @@ test("note previews read voices, marks and every step count", () => {
   assert.equal(M.noteSteps("1 - - - | 1 - - - ; 3 - - - | 3 - - -"), 96);
   // a voice with a bad step count: nothing reads
   assert.deepEqual(t("1 - - - ; 3 - -  - - "), []);
+});
+
+test("note previews follow the bars the text lands on", () => {
+  const sig = (bar: number, num: number, den: number) => ({ bar, num, den });
+  const t = (s: string, m = COMMON) => M.noteShapes(s, m).map((x) => [x.at, x.len, x.pitch]);
+  // 3/4: a bar is 36 steps (1/12 beat each)
+  const three = meterOf(1, [sig(1, 3, 4)]);
+  assert.deepEqual(t("1 . . | 3 . 5", three), [[0, 36, 0], [36, 24, 2], [60, 12, 4]]);
+  assert.equal(M.noteSteps("1 . . | 3 . 5", three), 72);
+  assert.equal(t("1 2 3 4 5 6 7 8 9", three).length, 9);
+  // 5/4 takes 5 and 10 steps; 4/4 doesn't
+  const five = meterOf(1, [sig(1, 5, 4)]);
+  assert.deepEqual(t("1 2 3 4 5", five).map((x) => x[0]), [0, 12, 24, 36, 48]);
+  assert.deepEqual(t("1 - 2 - 3 - 4 - 5 -", five).map((x) => x[0]), [0, 12, 24, 36, 48]);
+  assert.deepEqual(t("1 2 3 4 5"), []);
+  // 7/8 takes 7
+  assert.deepEqual(t("1 2 3 4 5 6 7", meterOf(1, [sig(1, 7, 8)])).map((x) => x[0]), [0, 6, 12, 18, 24, 30, 36]);
+  // a change in the middle: bar 3 is 4/4, bars 4 on are 3/4; the second pass lies on 3/4 bars
+  const m = meterOf(3, [sig(4, 3, 4)]);
+  assert.deepEqual(t("1 . 2 . | 3 . . 4", m), [[0, 24, 0], [24, 24, 1], [48, 27, 2], [75, 9, 3]]);
+  assert.equal(M.placeInPass(m, 2, 1, 0), 84);
+  assert.equal(M.placeInPass(m, 2, 1, 24), 102);
+  assert.equal(M.placeInPass(m, 2, 1, 48), 120);
+  assert.equal(M.placeInPass(m, 2, 1, 84), 156);
+  // 4/4 is as before
+  assert.equal(M.placeInPass(COMMON, 2, 3, 5), 293);
+  assert.deepEqual(t("1 . . - | 3 . 5, .", meterOf(2, [sig(1, 4, 4)])), t("1 . . - | 3 . 5, ."));
 });
 
 // ------------------------------------------------------------------ groups

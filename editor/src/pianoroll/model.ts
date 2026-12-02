@@ -4,13 +4,82 @@
 // (tests/pianoroll.test.ts). view.ts puts it on screen.
 //
 // The note text format is editor/model/src/roll.rs: a note's place and length are ticks of
-// 1/48 beat (192 a bar); tokens are scale degrees with marks (v90 velocity, p-40 pan, c15 fine
-// pitch in cents, m muted, ~ slide, n natural) and ';' separates voices. This file only reads
-// it; the model writes it.
+// 1/48 beat (192 a 4/4 bar); tokens are scale degrees with marks (v90 velocity, p-40 pan, c15
+// fine pitch in cents, m muted, ~ slide, n natural) and ';' separates voices. Each bar of the
+// text spans the song bar it lands on, at that bar's length (`Meter`). This file only reads it;
+// the model writes it.
 
 export const TPB = 48;
+/** Ticks in a 4/4 bar. */
 export const TPBAR = 192;
+/** The step counts a 4/4 bar takes. A saved text also loads with one of them in a bar it doesn't
+ * divide; each step then starts on the nearest tick (roll.rs `Fit::Loaded`). */
 export const NOTE_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
+
+// ------------------------------------------------------------------ the bars a text lands on
+/** The bars a note clip's text lands on (roll.rs `Meter`): clip bar k is song bar `first + k`, as
+ * long as the song's time signature makes it. `first` 0 is 4/4 throughout (a pattern's notes). */
+export type Meter = { first: number; marks: { bar: number; num: number; den: number }[] };
+export const COMMON: Meter = { first: 0, marks: [] };
+
+/** The bars of a clip that starts at song bar `first`, in a song with these signatures. */
+export function meterOf(first: number, sigs: { bar: number; num: number; den: number }[] | undefined): Meter {
+  return { first, marks: [...(sigs ?? [])].sort((a, b) => a.bar - b.bar) };
+}
+
+/** Ticks in a bar of `num`/`den` (a beat is a quarter note, so 7/8 is 168). */
+export const sigTicks = (num: number, den: number) => (num * TPBAR) / den;
+
+/** The step counts a bar of `len` ticks takes: the counts that divide it, smallest first. */
+export function stepsFor(len: number): number[] {
+  const out: number[] = [];
+  for (let n = 1; n <= len; n++) if (len % n === 0) out.push(n);
+  return out;
+}
+
+/** The time signature of clip bar `k`. */
+export function meterSig(m: Meter, k: number): [number, number] {
+  let sig: [number, number] = [4, 4];
+  for (const s of m.marks) if (s.bar <= m.first + k) sig = [s.num, s.den];
+  return sig;
+}
+
+/** Ticks in clip bar `k`. */
+export const meterLen = (m: Meter, k: number) => sigTicks(...meterSig(m, k));
+
+/** Ticks from the start of clip bar 0 to the start of clip bar `k`. */
+export function meterStart(m: Meter, k: number): number {
+  if (k <= 0) return 0;
+  let at = 0, t = 0;
+  for (const s of m.marks) {
+    const c = s.bar - m.first;
+    if (c <= 0) continue;
+    if (c >= k) break;
+    t += (c - at) * meterLen(m, at);
+    at = c;
+  }
+  return t + (k - at) * meterLen(m, at);
+}
+
+/** The clip bar that holds `tick` and the ticks into it. */
+export function meterBarAt(m: Meter, tick: number): [number, number] {
+  tick = Math.max(0, tick);
+  let at = 0, t = 0;
+  for (const s of m.marks) {
+    const c = s.bar - m.first;
+    if (c <= 0) continue;
+    const end = t + (c - at) * meterLen(m, at);
+    if (tick < end) break;
+    at = c;
+    t = end;
+  }
+  const l = meterLen(m, at);
+  return [at + Math.floor((tick - t) / l), (tick - t) % l];
+}
+
+/** Tick where step `s` of `n` starts in a bar of `len` ticks: exact when `n` divides `len`, else
+ * the nearest tick (a half rounds up). */
+const stepTick = (s: number, len: number, n: number) => Math.floor((2 * s * len + n) / (2 * n));
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -102,8 +171,10 @@ export function parseToken(tok: string): { pitch: Pitch; vel: number; pan: numbe
   return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, pan, fine, rel, mute: m[9] === "m", slide: m[1] === "~" };
 }
 
-/** Note text -> notes with MIDI pitches, in the order roll.rs reads them (voice by voice). */
-export function parseNotes(text: string, key: Key, octave: number): Roll {
+/** Note text -> notes with MIDI pitches, in the order roll.rs reads them (voice by voice): the
+ * text once, each bar on the clip bar it lands on (`meter`). A bar's step count divides its
+ * length, or is one of the old NOTE_STEPS (a song saved before bars followed the signature). */
+export function parseNotes(text: string, key: Key, octave: number, meter: Meter = COMMON): Roll {
   if (!text || !text.trim()) throw new Error("note text is empty");
   const notes: Note[] = [];
   let bars0 = 0;
@@ -111,22 +182,27 @@ export function parseNotes(text: string, key: Key, octave: number): Roll {
     const bars = voice.split("|");
     if (bars.length && !bars[bars.length - 1].trim()) bars.pop();
     let cur: Note | null = null;
+    let b0 = 0;
     bars.forEach((bar, bi) => {
       const toks = bar.split(/\s+/).filter(Boolean);
-      if (!NOTE_STEPS.includes(toks.length)) throw new Error(`bar ${bi + 1} has ${toks.length} steps`);
-      const step = TPBAR / toks.length;
+      const L = meterLen(meter, bi), n = toks.length;
+      if (!n || (L % n !== 0 && !NOTE_STEPS.includes(n))) {
+        const [num, den] = meterSig(meter, bi);
+        throw new Error(`bar ${bi + 1} has ${n} steps; a ${num}/${den} bar takes ${stepsFor(L).join(", ")}`);
+      }
       toks.forEach((tok, si) => {
-        const t = bi * TPBAR + si * step;
+        const t = b0 + stepTick(si, L, n), e = b0 + stepTick(si + 1, L, n);
         if (tok === ".") {
-          if (cur) cur.len += step;
+          if (cur) cur.len = e - cur.start;
         } else if (tok === "-") {
           cur = null;
         } else {
           const p = parseToken(tok);
-          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, pan: p.pan, fine: p.fine, rel: p.rel, mute: p.mute, slide: p.slide };
+          cur = { start: t, len: e - t, midi: midiOf(key, p.pitch, octave), vel: p.vel, pan: p.pan, fine: p.fine, rel: p.rel, mute: p.mute, slide: p.slide };
           notes.push(cur);
         }
       });
+      b0 += L;
     });
     if (vi === 0) bars0 = bars.length;
     else if (bars.length !== bars0) throw new Error(`voice ${vi + 1} has ${bars.length} bars; voice 1 has ${bars0}`);
@@ -139,16 +215,26 @@ export function sortNotes(notes: Note[]): Note[] {
   return notes.map((n, i) => ({ n, i })).sort((a, b) => a.n.start - b.n.start || a.n.midi - b.n.midi || a.i - b.i).map((x) => x.n);
 }
 
-/** The text repeated over `len` ticks from its start (the clip plays it this way). */
-export function repeats(r: Roll, len: number): { note: Note; rep: number }[] {
+/** The text repeated over `len` ticks from its start (the clip plays it this way). `r` is the
+ * text's first pass on `meter`; each later pass lies on the bars it lands on, so a note keeps its
+ * place in its bar as a share of the bar (roll.rs `Text::played`). */
+export function repeats(r: Roll, len: number, meter: Meter = COMMON): { note: Note; rep: number }[] {
   const out: { note: Note; rep: number }[] = [];
-  const period = r.bars * TPBAR;
-  if (period <= 0) return out;
-  for (let rep = 0; rep * period < len; rep++) {
+  const nb = r.bars;
+  if (nb <= 0 || meterStart(meter, nb) <= 0) return out;
+  for (let rep = 0; meterStart(meter, rep * nb) < len; rep++) {
+    // a tick of the first pass -> the same place in this pass
+    const place = (t: number) => {
+      const [k, inBar] = meterBarAt(meter, t);
+      if (k >= nb) return meterStart(meter, (rep + 1) * nb);
+      const L0 = meterLen(meter, k), L1 = meterLen(meter, rep * nb + k);
+      return meterStart(meter, rep * nb + k) + (L0 === L1 ? inBar : Math.round((inBar * L1) / L0));
+    };
     for (const n of r.notes) {
-      const s = rep * period + n.start;
+      const s = place(n.start);
       if (s >= len) continue;
-      out.push({ note: { ...n, start: s, len: Math.min(n.len, len - s) }, rep });
+      const e = place(n.start + n.len);
+      out.push({ note: { ...n, start: s, len: Math.min(e - s, len - s) }, rep });
     }
   }
   return out;
@@ -288,10 +374,14 @@ export function beats(t: number): string {
   return String(Math.round((t / TPB) * 1e6) / 1e6);
 }
 
-/** Ticks from the clip start as bar:beat in the clip (1:1 is its start). */
-export function atText(t: number): string {
-  const bar = Math.floor(t / TPBAR) + 1;
-  return `${bar}:${beats(t - (bar - 1) * TPBAR + TPB)}`;
+/** Ticks from the clip start as bar:beat in the clip (1:1 is its start), on the clip's bars. */
+export function atText(t: number, meter: Meter = COMMON): string {
+  if (t < 0 || meter.marks.length === 0) {
+    const bar = Math.floor(t / TPBAR) + 1;
+    return `${bar}:${beats(t - (bar - 1) * TPBAR + TPB)}`;
+  }
+  const [k, inBar] = meterBarAt(meter, t);
+  return `${k + 1}:${beats(inBar + TPB)}`;
 }
 
 /** 0-based note numbers -> `1,3-5` (1-based, as the roll list numbers them). */
@@ -308,8 +398,8 @@ export function idsText(ids: number[]): string {
 }
 
 /** The clip a line names: its track and where it starts (`25` or `25:2.5`), and clip=<index>
- * when several clips on the track start there. */
-export type ClipAt = { track: string; where: string; index?: number };
+ * when several clips on the track start there. `meter`: the bars its text lands on, for bar:beat. */
+export type ClipAt = { track: string; where: string; index?: number; meter?: Meter };
 
 /** How a key of the piano roll sounds: through the track's instrument (a built-in instrument or
  *  a plugin, played by the live engine), else the clip's sample. */
@@ -351,7 +441,7 @@ const list = (xs: (string | number)[]) => (xs.every((x) => x === xs[0]) ? String
 export function gestureLine(c: ClipAt, g: Gesture): string | null {
   switch (g.kind) {
     case "add":
-      return rollLine(c, `add ${atText(g.at)} ${g.midis.map(noteName).join(",")} len=${beats(g.len)}${g.vel !== 127 ? ` vel=${g.vel}` : ""}${g.slide ? " slide" : ""}`);
+      return rollLine(c, `add ${atText(g.at, c.meter)} ${g.midis.map(noteName).join(",")} len=${beats(g.len)}${g.vel !== 127 ? ` vel=${g.vel}` : ""}${g.slide ? " slide" : ""}`);
     case "move":
     case "copy": {
       if (!g.ids.length || (g.kind === "move" && !g.by && !g.pitch)) return null;
@@ -372,7 +462,7 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
     case "remove":
       return g.ids.length ? rollLine(c, `remove ${idsText(g.ids)}`) : null;
     case "slice":
-      return g.ids.length ? rollLine(c, `slice ${idsText(g.ids)} ${atText(g.at)}`) : null;
+      return g.ids.length ? rollLine(c, `slice ${idsText(g.ids)} ${atText(g.at, c.meter)}`) : null;
     case "flag":
       return g.ids.length ? rollLine(c, `set ${idsText(g.ids)} ${g.flag}`) : null;
     case "quantize":

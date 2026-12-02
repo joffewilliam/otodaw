@@ -21,6 +21,7 @@ import { PLAIN, type Timing } from "./timing";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
 import { C, alpha, onColour } from "../theme";
+import { meterOf, type Meter } from "../pianoroll/model";
 import { commandFor, onKeys, tipOf } from "../shortcuts";
 
 /// The tempo, signature and marker row, the ruler and the sections row, top down.
@@ -310,34 +311,38 @@ function rowsFit(ids: number[], drow: number): boolean {
 }
 
 // ------------------------------------------------------------------ drawing
-const noteCache = new Map<string, { shapes: ReturnType<typeof M.noteShapes>; steps: number; lo: number; hi: number }>();
-function notesOf(text: string) {
-  let n = noteCache.get(text);
+const noteCache = new Map<string, { shapes: ReturnType<typeof M.noteShapes>; bars: number; steps: number; lo: number; hi: number }>();
+/// The first pass of a clip's note text on the bars it lands on.
+function notesOf(text: string, meter: Meter) {
+  const key = meter.marks.length ? `${meter.first} ${JSON.stringify(meter.marks)}\n${text}` : text;
+  let n = noteCache.get(key);
   if (!n) {
-    const shapes = M.noteShapes(text);
+    const shapes = M.noteShapes(text, meter);
     const ps = shapes.map((s) => s.pitch);
-    n = { shapes, steps: M.noteSteps(text), lo: Math.min(0, ...ps), hi: Math.max(4, ...ps) };
+    n = { shapes, bars: M.noteBars(text), steps: M.noteSteps(text, meter), lo: Math.min(0, ...ps), hi: Math.max(4, ...ps) };
     if (noteCache.size > 500) noteCache.clear();
-    noteCache.set(text, n);
+    noteCache.set(key, n);
   }
   return n;
 }
 
 function drawNotes(c: Clip, x: number, w: number, y: number, h: number, len: number) {
-  const n = notesOf(c.notes!);
+  // each pass of the text lies on the song bars it lands on
+  const meter = meterOf(c.bars[0], song!.signature);
+  const n = notesOf(c.notes!, meter);
   if (!n.shapes.length || !n.steps) return;
   const per = ppb / 48; // px a step
   const range = n.hi - n.lo + 1;
   const nh = Math.max(1.5, Math.min(4, (h - 6) / range));
   const total = len * 12; // steps the clip plays
   ctx.fillStyle = alpha(C.onClip, 0.82);
-  for (let rep = 0; rep * n.steps < total; rep++) {
-    const off = rep * n.steps;
-    if (x + off * per > HEAD + lanesW()) break;
+  for (let rep = 0; ; rep++) {
+    const off = M.placeInPass(meter, n.bars, rep, 0);
+    if (off >= total || x + off * per > HEAD + lanesW()) break;
     for (const s of n.shapes) {
-      const a = off + s.at;
-      if (a >= total) break;
-      const b = Math.min(total, a + s.len);
+      const a = M.placeInPass(meter, n.bars, rep, s.at);
+      if (a >= total) continue;
+      const b = Math.min(total, M.placeInPass(meter, n.bars, rep, s.at + s.len));
       const sx = x + a * per, sw = Math.max(1, (b - a) * per - 0.5);
       if (sx + sw < HEAD || sx > x + w) continue;
       const sy = y + h - 3 - ((s.pitch - n.lo + 0.5) / range) * (h - 6) - nh / 2;
