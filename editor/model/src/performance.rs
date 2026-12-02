@@ -150,12 +150,12 @@ fn read(song: &Song) -> Option<(Vec<Part>, Timing)> {
         }
         let mut part = Part { name: t.name.clone(), hits: vec![], bars: vec![BarOf::default(); total], accented: false, arp: !t.arp.is_empty() };
         for c in clips {
-            let Ok(text) = roll::parse(c.notes.as_deref().unwrap_or("")) else { continue };
+            let Ok(text) = roll::Text::read(c.notes.as_deref().unwrap_or("")) else { continue };
             part.accented |= uneven(&flat.clip_feel(c).accent);
             let key = Key::parse(flat.clip_key(c)).ok();
             let (start, len) = crate::commands::repeats::clip_span(&tm, c);
             let ticks = (len * TICKS_PER_BEAT as f64).round() as i64;
-            for n in roll::unroll(&text, 0, ticks).notes.iter().filter(|n| !n.mute) {
+            for n in text.played(&flat.clip_meter(c), 0, ticks).iter().filter(|n| !n.mute) {
                 let pitch = match &key {
                     Some(k) => k.midi(&n.pitch, c.octave),
                     None => 12 * (c.octave + n.pitch.octave) + 2 * n.pitch.degree + n.pitch.alter,

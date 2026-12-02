@@ -544,8 +544,10 @@ fn expand(song: &Song, t: &Timing, c: &Clip) -> R<Vec<Clip>> {
     let mut out: Vec<Clip> = clip_hits(p, t, c, b0, end)?.into_iter().map(|x| x.1).collect();
     let tpb = roll::TICKS_PER_BEAT as f64;
     let (period, from, ticks) = ((l * tpb).round() as i64, (off * tpb).round() as i64, (end * tpb).round() as i64);
-    // bars of the note text: enough to hold the clip, so the clip never repeats the text itself
-    let bars_of_text = (((span * tpb).ceil() as i64 + roll::TICKS_PER_BAR - 1) / roll::TICKS_PER_BAR).max(1);
+    // the bars the note text lands on, from the clip's first bar, and enough of them to hold the
+    // clip, so the clip never repeats the text itself
+    let meter = song.clip_meter(c);
+    let bars_of_text = meter.bars_for((span * tpb).ceil() as i64);
     for part in &p.notes {
         let r = roll::parse(&part.notes).map_err(|e| format!("pattern {} notes on {}: {e}", p.name, part.track))?;
         let notes = part_notes(&r, period, from, ticks, c.r#loop);
@@ -556,7 +558,7 @@ fn expand(song: &Song, t: &Timing, c: &Clip) -> R<Vec<Clip>> {
         n.beat = c.beat;
         n.beats = c.beats;
         n.octave = part.octave;
-        n.notes = Some(roll::write(bars_of_text, &notes));
+        n.notes = Some(roll::write_on(&meter, bars_of_text, &notes, &[]));
         // a pattern's notes play as the pattern writes them: a track's swing and accents are for its note clips
         n.swing = Some(Num::i(50));
         n.accent = vec![Num::i(1)];

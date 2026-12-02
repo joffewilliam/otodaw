@@ -266,12 +266,14 @@ fn engine_notes(notes: Vec<ClipNote>, channel: impl Fn(&ClipNote) -> u8) -> (Vec
 }
 
 /// The notes of a note clip as render._note_clip works them out: each voice of the note text
-/// repeated over the clip, each note cut at the clip end, muted notes left out. A slide note
-/// joins the note before it in its voice (play_notes holds the sound across a gap).
+/// repeated over the clip, each note cut at the clip end, muted notes left out. Each pass of the
+/// text lies on the bars it lands on, at their time signatures (`roll::Meter`). A slide note joins
+/// the note before it in its voice (play_notes holds the sound across a gap).
 pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNote>, String> {
     let key = roll::Key::parse(song.clip_key(c))?;
     let feel = song.clip_feel(c);
-    let voices = roll::voices(c.notes.as_deref().unwrap_or(""))?;
+    let text = roll::Text::read(c.notes.as_deref().unwrap_or(""))?;
+    let meter = song.clip_meter(c);
     let beat_s = song.beat_s();
     let timing = song.timing();
     let (t0, _, cb) = clip_beats_on(&timing, c);
@@ -279,23 +281,30 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
     let steady = timing.steady();
     let sec = |b: f64| if steady { b * beat_s } else { timing.beat_time(cb + b) - t0 };
     let clip_beats = if steady { len as f64 / sr / beat_s } else { timing.time_beat(t0 + len as f64 / sr) - cb };
-    let pat = voices[0].cells.len() as f64 * 4.0;
+    let nb = text.bars();
     let tpb = roll::TICKS_PER_BEAT as f64;
     let vel_c = c.velocity as f64 / 127.0;
     let mut out = vec![];
-    for (vi, r) in voices.iter().enumerate() {
+    for vi in 0..text.voice_count() {
+        let cells = text.cells(vi);
         let mut line: Vec<ClipNote> = vec![];
-        let mut rep = 0usize;
-        while (rep as f64) * pat < clip_beats - 1e-9 {
-            for e in &r.notes {
-                let b0 = rep as f64 * pat + e.start as f64 / tpb;
+        let mut rep = 0i64;
+        loop {
+            // the pass starts here: in 4/4 this is rep * bars * 4 beats, to the bit
+            let p0 = meter.start(rep * nb);
+            let pat0 = p0 as f64 / tpb;
+            if pat0 >= clip_beats - 1e-9 {
+                break;
+            }
+            for e in &text.lay(vi, &meter, rep * nb) {
+                let b0 = pat0 + (e.start - p0) as f64 / tpb;
                 if b0 >= clip_beats - 1e-9 {
                     break;
                 }
                 if e.mute {
                     continue;
                 }
-                let (b1, d) = feel.place(&r.cells, e, b0, clip_beats);
+                let (b1, d) = feel.place(&meter, &cells, e, b0, clip_beats);
                 if b1 >= clip_beats - 1e-9 {
                     // swing moved the note past the clip end
                     break;
@@ -320,7 +329,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                         p.len = a - p.start;
                     }
                 }
-                let vel = (vel_c * feel.velocity(&r.cells, e) as f64 / 127.0).clamp(0.0, 1.0) as f32;
+                let vel = (vel_c * feel.velocity(&meter, &cells, e) as f64 / 127.0).clamp(0.0, 1.0) as f32;
                 let (pan, tune) = (e.pan as f32 / 100.0, e.fine as f32 / 100.0);
                 line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide, pan, tune, release: e.rel as f32 / 127.0 });
             }
@@ -375,7 +384,7 @@ pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: BendScale,
     // a curve made since `bend_loop` exists repeats with the note text, like the controller lanes
     let looped: Vec<music_model::song::BendPoint>;
     let bend: &[music_model::song::BendPoint] = if c.bend_loop {
-        let text = c.notes.as_deref().and_then(|t| roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0).unwrap_or(0.0);
+        let text = song.clip_text_beats(c).unwrap_or(0.0);
         looped = music_model::song::written_out(&c.bend, music_model::song::lane_period(&c.bend, text), beat_of(len));
         &looped
     } else {
@@ -538,7 +547,7 @@ pub fn controller_lanes(song: &Song, c: &Clip, len: u64, sr: f64, channel: u8, n
         if steady { s / beat_s } else { timing.time_beat(t0 + s) - cb }
     };
     let total = beat_of(len);
-    let text = c.notes.as_deref().and_then(|t| roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0).unwrap_or(0.0);
+    let text = song.clip_text_beats(c).unwrap_or(0.0);
     let gap = (BEND_STEP * c.controllers.len().max(1) as u64).max(1);
     let to_event = |q: i64| q as f32 / 127.0;
     for l in &c.controllers {

@@ -158,12 +158,12 @@ fn is_bed(on: &[&Clip], song_bars: i64) -> bool {
 }
 
 fn note_items(song: &Song, tm: &Timing, c: &Clip, put: &mut dyn FnMut(i64, String)) {
-    let Ok(text) = roll::parse(c.notes.as_deref().unwrap_or("")) else { return };
+    let Ok(text) = roll::Text::read(c.notes.as_deref().unwrap_or("")) else { return };
     let key = key_at(song, c);
     let start = clip_start(tm, c);
     let ticks = (clip_len(tm, c) * TICKS_PER_BEAT as f64).round() as i64;
     let tick = |beats: f64| (beats * TICKS_PER_BEAT as f64).round() as i64;
-    for n in roll::unroll(&text, 0, ticks).notes.iter().filter(|n| !n.mute) {
+    for n in text.played(&song.clip_meter(c), 0, ticks).iter().filter(|n| !n.mute) {
         let pitch = resolved_pitch(key.as_ref(), c, n);
         let (a, b) = (start + n.start as f64 / TICKS_PER_BEAT as f64, start + (n.start + n.len) as f64 / TICKS_PER_BEAT as f64);
         let mut bar = tm.bar_at_beat(a + 1e-9).floor() as i64;

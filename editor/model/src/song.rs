@@ -1808,6 +1808,30 @@ impl Song {
         roll::Feel { swing, accent: accent.iter().map(|a| a.v).collect() }
     }
 
+    /// The bars a note clip's text lands on: clip bar 0 is the clip's first bar, and each bar is
+    /// as long as the song's time signature makes it (docs/guide/notes.md, "Time signatures").
+    pub fn clip_meter(&self, c: &Clip) -> roll::Meter {
+        roll::Meter::new(c.bars[0], self.sigs.iter().map(|s| (s.bar, s.num, s.den)).collect())
+    }
+
+    /// A note clip's text read on its bars, once. A step count from before bars followed the time
+    /// signature loads even where it no longer divides its bar (`roll::Fit::Loaded`).
+    pub fn clip_roll(&self, c: &Clip) -> Result<roll::Roll, String> {
+        roll::parse_on(c.notes.as_deref().unwrap_or(""), &self.clip_meter(c), roll::Fit::Loaded)
+    }
+
+    /// Check a note clip's text against every bar it lands on, as `fit` asks.
+    pub fn clip_fits(&self, c: &Clip, fit: roll::Fit) -> Result<(), String> {
+        let t = roll::Text::read(c.notes.as_deref().unwrap_or(""))?;
+        t.fit(&self.clip_meter(c), c.bars[1] - c.bars[0] + 1, fit)
+    }
+
+    /// Beats of one pass of a note clip's text, on the bars it starts on (None when it doesn't read).
+    pub fn clip_text_beats(&self, c: &Clip) -> Option<f64> {
+        let t = roll::Text::read(c.notes.as_deref()?).ok()?;
+        Some(self.clip_meter(c).start(t.bars()) as f64 / roll::TICKS_PER_BEAT as f64)
+    }
+
     /// What a note clip's notes depend on outside the clip, for cache keys. Empty when it plays
     /// straight in the song key, so the keys of songs that use neither stay as they were.
     pub fn clip_note_stamp(&self, c: &Clip) -> String {
@@ -3411,7 +3435,7 @@ impl Song {
                 return fail(&format!("{w} take"), "take_group and take (1 or more) go together");
             }
             if let Some(notes) = &c.notes {
-                if let Err(e) = crate::roll::parse(notes) {
+                if let Err(e) = crate::roll::Text::read(notes).and_then(|t| t.fit(&self.clip_meter(c), c.bars[1] - c.bars[0] + 1, crate::roll::Fit::Loaded)) {
                     return fail(&w, &format!("notes: {e}"));
                 }
                 num_chk(Num::i(c.octave), &format!("{w} octave"), bi(-1), bi(8))?;

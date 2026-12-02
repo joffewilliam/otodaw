@@ -6,7 +6,7 @@
 use super::repeats::key_at;
 use super::roll::{seed_of, Rng};
 use super::*;
-use crate::roll::{self, Key, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
+use crate::roll::{self, Key, Meter, Note, Roll, TICKS_PER_BEAT};
 use crate::song::Clip;
 
 pub(super) struct NoteChange {
@@ -31,6 +31,8 @@ fn whole(text: &str, what: &str, lo: i64, hi: i64) -> CR<i64> {
 struct Copy {
     roll: Roll,
     key: Key,
+    /// The bars the copy's note text lands on.
+    meter: Meter,
     /// Notes that start at or after this tick are past the end of the clip and don't play.
     limit: i64,
 }
@@ -89,9 +91,10 @@ impl NoteChange {
             let Some(key) = key_at(song, c) else {
                 return bad("note clips need the song key: song key=\"F minor\"");
             };
-            let r = roll::parse(c.notes.as_deref().unwrap_or("")).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
+            let meter = song.clip_meter(c);
+            let r = roll::parse_on(c.notes.as_deref().unwrap_or(""), &meter, roll::Fit::Loaded).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
             let limit = (super::cmds::clip_len(&tm, c) * TICKS_PER_BEAT as f64).round() as i64;
-            read.push(Copy { roll: Roll { bars: r.bars, notes: roll::sorted(&r.notes, &key, c.octave) }, key, limit });
+            read.push(Copy { roll: Roll { bars: r.bars, notes: roll::sorted(&r.notes, &key, c.octave) }, key, meter, limit });
         }
         let mut said = vec![];
         if self.steps != 0 {
@@ -103,7 +106,7 @@ impl NoteChange {
         if let Some(p) = self.thin {
             let (mut gone, mut total) = (0, 0);
             for r in read.iter_mut() {
-                let (kept, removed, of) = thin(&r.roll.notes, r.limit, p, self.seed);
+                let (kept, removed, of) = thin(&r.roll.notes, &r.meter, r.limit, p, self.seed);
                 r.roll.notes = kept;
                 gone += removed;
                 total += of;
@@ -127,15 +130,15 @@ impl NoteChange {
                 }
             }
             c.octave = oct;
-            c.notes = Some(roll::write(r.roll.bars, &roll::sorted(&r.roll.notes, &r.key, oct)));
+            c.notes = Some(roll::write_on(&r.meter, r.roll.bars, &roll::sorted(&r.roll.notes, &r.key, oct), &[]));
         }
         Ok(format!("changed the copies: {}", said.join(" ")))
     }
 }
 
-/// How firmly a tick sits in the bar: the first beat, the other beats, the eighths, the rest.
-fn firmness(start: i64) -> u32 {
-    let t = start.rem_euclid(TICKS_PER_BAR);
+/// How firmly a tick sits in its bar (`meter`): the first beat, the other beats, the eighths, the rest.
+fn firmness(meter: &Meter, start: i64) -> u32 {
+    let t = meter.bar_at(start).1;
     match () {
         _ if t == 0 => 3,
         _ if t % TICKS_PER_BEAT == 0 => 2,
@@ -152,14 +155,14 @@ const NUDGE: f64 = 0.1;
 /// Remove `percent` of the notes that play (the ones before `limit`), the weakest and most
 /// off-beat first. The first note of each bar stays. Returns the notes kept (in the same order),
 /// how many went and how many could have.
-fn thin(notes: &[Note], limit: i64, percent: f64, seed: u64) -> (Vec<Note>, usize, usize) {
+fn thin(notes: &[Note], meter: &Meter, limit: i64, percent: f64, seed: u64) -> (Vec<Note>, usize, usize) {
     let playing: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].start < limit).collect();
     let want = (playing.len() as f64 * percent / 100.0).round() as usize;
     // the first note of a bar; of a chord there, the strongest
     let mut firsts: BTreeSet<usize> = BTreeSet::new();
     let mut per_bar: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
     for &i in &playing {
-        let bar = notes[i].start.div_euclid(TICKS_PER_BAR);
+        let bar = meter.bar_at(notes[i].start).0;
         match per_bar.get(&bar) {
             Some(&j) if (notes[j].start, -(notes[j].vel as i64)) <= (notes[i].start, -(notes[i].vel as i64)) => {}
             _ => {
@@ -174,7 +177,7 @@ fn thin(notes: &[Note], limit: i64, percent: f64, seed: u64) -> (Vec<Note>, usiz
         .filter(|i| !firsts.contains(i))
         .map(|&i| {
             let nudge = (rng.next() >> 11) as f64 / (1u64 << 53) as f64 * NUDGE;
-            (notes[i].vel as f64 / 127.0 + firmness(notes[i].start) as f64 * FIRM_WEIGHT + nudge, i)
+            (notes[i].vel as f64 / 127.0 + firmness(meter, notes[i].start) as f64 * FIRM_WEIGHT + nudge, i)
         })
         .collect();
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -222,26 +225,26 @@ mod tests {
             note(60, 40, 4),  // off the beat and weak: goes first
             note(96, 100, 5),
         ];
-        let (kept, gone, of) = thin(&notes, 192, 20.0, 1);
+        let (kept, gone, of) = thin(&notes, &Meter::common(), 192, 20.0, 1);
         assert_eq!((gone, of, kept.len()), (1, 5, 4));
         assert!(!kept.iter().any(|n| n.start == 60), "{kept:?}");
         // even at 100% each bar keeps its first note
-        let (kept, gone, _) = thin(&notes, 192, 100.0, 1);
+        let (kept, gone, _) = thin(&notes, &Meter::common(), 192, 100.0, 1);
         assert_eq!((gone, kept.len(), kept[0].start), (4, 1, 0));
     }
 
     #[test]
     fn thin_is_the_same_every_time_and_the_seed_changes_it() {
         let notes: Vec<Note> = (0..32).map(|i| note(i * 6, 100, 1 + i % 7)).collect();
-        let a = thin(&notes, 192, 50.0, 1).0;
-        assert_eq!(a, thin(&notes, 192, 50.0, 1).0);
-        assert_ne!(a, thin(&notes, 192, 50.0, 2).0);
+        let a = thin(&notes, &Meter::common(), 192, 50.0, 1).0;
+        assert_eq!(a, thin(&notes, &Meter::common(), 192, 50.0, 1).0);
+        assert_ne!(a, thin(&notes, &Meter::common(), 192, 50.0, 2).0);
     }
 
     #[test]
     fn thin_leaves_notes_past_the_clip_out_of_the_count() {
         let notes = vec![note(0, 100, 1), note(24, 100, 2), note(192, 100, 3), note(216, 100, 4)];
-        let (kept, gone, of) = thin(&notes, 192, 100.0, 1);
+        let (kept, gone, of) = thin(&notes, &Meter::common(), 192, 100.0, 1);
         assert_eq!((gone, of, kept.len()), (1, 2, 3));
     }
 }

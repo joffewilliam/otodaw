@@ -346,12 +346,12 @@ fn tempo_changes_and_signatures_place_clips_notes_and_automation() {
     // the engine's tempo map agrees (it counts bars from 0)
     assert_eq!(m.spec.tempo.frame_of_bar(8), bar9);
     assert_eq!(m.spec.tempo.sig_at_beat(m.spec.tempo.beat_of_bar(8)), (3, 4));
-    // the note clip at bar 9: a beat is 1 s and the 3/4 bar 3 s
+    // the note clip at bar 9: a beat is 1 s and the 3/4 bar 3 s, so its 4 steps are 0.75 s each
     let bass = node(&m, "bass");
     let nc = bass.clips.notes.iter().find(|n| n.start == bar9).expect("the bar 9 note clip");
     assert_eq!(nc.length, 3 * 48000);
     let starts: Vec<u64> = nc.notes.iter().map(|n| n.start).collect();
-    assert_eq!(starts, vec![0, 48000, 96000]);
+    assert_eq!(starts, vec![0, 36000, 72000]);
     // the audio clip from bar 9 beat 2 to the end of bar 10: 23 s to 28 s
     let h = node(&m, "hat").clips.audio.iter().find(|a| a.start == 23 * 48000).expect("the bar 9 hat clip");
     assert_eq!(h.length, 5 * 48000);
@@ -609,4 +609,44 @@ fn a_send_lane_moves_the_returns_output_over_time() {
     let fb = songrender::render::song_bar_levels(&flat, [&f.stems["verb"][0], &f.stems["verb"][1]], 1);
     assert!((fb[2].rms_db - fb[0].rms_db).abs() < 1.0, "{fb:?}");
     assert!((bars[2].rms_db - fb[2].rms_db - 12.0).abs() < 1.0, "{bars:?} {fb:?}");
+}
+
+#[test]
+fn note_text_bars_follow_the_time_signature() {
+    // bar 2 is 3/4: its 4 steps are 0.75 beat each (a beat is 24000 frames)
+    let s = Song::loads(&format!("{SONG}\n[[signature]]\nbar = 2\nnum = 3\nden = 4\n"), None).unwrap_or_else(|e| panic!("{e}"));
+    let c = s.clips.iter().find(|c| c.track == "bass").unwrap().clone();
+    let notes = clip_notes(&s, &c, 7 * 24000, 48000.0).unwrap();
+    let got: Vec<(u64, u64)> = notes.iter().map(|n| (n.start, n.len)).collect();
+    assert_eq!(got, [(0, 48000), (48000, 48000), (96000, 72000)]);
+    // 9 steps in the 3/4 bar, repeated: the second pass starts on bar 3, also 3/4
+    let mut c9 = c.clone();
+    c9.bars = [2, 3];
+    c9.notes = Some("1 - 2 - 3 - 4 - 5".into());
+    let notes = clip_notes(&s, &c9, 6 * 24000, 48000.0).unwrap();
+    let starts: Vec<u64> = notes.iter().map(|n| n.start).collect();
+    assert_eq!(starts, [0, 16000, 32000, 48000, 64000, 72000, 88000, 104000, 120000, 136000]);
+}
+
+#[test]
+fn four_four_note_text_plays_the_same_with_signatures_in_the_song() {
+    // a song whose signature marks are all 4/4 plays every note clip to the frame as one with none
+    let plain = song();
+    let marked = Song::loads(&format!("{SONG}\n[[signature]]\nbar = 3\nnum = 4\nden = 4\n"), None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(marked.sigs.len(), 1);
+    let base = plain.clips.iter().find(|c| c.track == "bass").unwrap().clone();
+    for (bars, text) in [
+        ([1, 8], "1 . 3 . | 5 . . ."),
+        ([2, 7], "1v64 3m - ~5 ; 1' . . ."),
+        ([1, 5], "1 2 3 | 4 - - - - - 5 . . . . . | 1 . . . . . . . 2 . . . . . . . 3 . . . . . . . 4 . . . . . . ."),
+        ([3, 8], "1 . . - | 3 . 5, ."),
+    ] {
+        let mut c = base.clone();
+        c.bars = bars;
+        c.notes = Some(text.into());
+        let len = ((plain.clip_span(&c).1 - plain.clip_span(&c).0) * 48000.0).round() as u64;
+        let a = clip_notes(&plain, &c, len, 48000.0).unwrap();
+        let b = clip_notes(&marked, &c, len, 48000.0).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{text}");
+    }
 }

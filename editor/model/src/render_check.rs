@@ -455,12 +455,12 @@ pub fn notes_outside(song: &Song, first: i64, last: i64) -> Vec<OutsideNotes> {
             continue;
         }
         let key_text = song.clip_key(c);
-        let (Ok(key), Ok(r)) = (crate::roll::Key::parse(key_text), crate::roll::parse(c.notes.as_deref().unwrap_or(""))) else { continue };
+        let (Ok(key), Ok(r)) = (crate::roll::Key::parse(key_text), song.clip_roll(c)) else { continue };
         let found = crate::roll::outside(&r.notes, &key, c.octave);
         if found.is_empty() {
             continue;
         }
-        let text = crate::roll::outside_text(&found);
+        let text = crate::roll::outside_text_on(&song.clip_meter(c), &found);
         match out.iter_mut().find(|o| o.track == c.track && o.key == key_text && o.text == text) {
             Some(o) => {
                 o.at.push(c.bars[0]);

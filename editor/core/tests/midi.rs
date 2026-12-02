@@ -543,10 +543,9 @@ fn a_learned_knob_moves_the_volume_with_soft_takeover_and_survives_a_restart() {
     assert!(e.iter().any(|e| matches!(e, Event::Moved { .. })), "{e:?}");
 }
 
-#[test]
-fn a_midi_file_imports_as_a_note_clip_that_renders() {
-    let m = M::new("midi_import");
-    // C major triad then a melody: 96 ticks a beat; the file starts with a bar of rest
+/// A MIDI file at 96 ticks a beat: a bar of rest, a C major triad 2 beats long, then C5 for 100
+/// ticks.
+fn triad_file() -> Vec<u8> {
     let mut f = b"MThd".to_vec();
     f.extend(6u32.to_be_bytes());
     f.extend(0u16.to_be_bytes());
@@ -583,7 +582,13 @@ fn a_midi_file_imports_as_a_note_clip_that_renders() {
     f.extend(b"MTrk");
     f.extend((ev.len() as u32).to_be_bytes());
     f.extend(&ev);
-    let notes = midi::read_mid(&f).unwrap();
+    f
+}
+
+#[test]
+fn a_midi_file_imports_as_a_note_clip_that_renders() {
+    let m = M::new("midi_import");
+    let notes = midi::read_mid(&triad_file()).unwrap();
     assert_eq!(notes.len(), 4);
     let line = midi::import_line("keys", "C major", &notes, 3).unwrap();
     m.commands(&[line]);
@@ -598,6 +603,30 @@ fn a_midi_file_imports_as_a_note_clip_that_renders() {
     let bar = BAR as usize;
     assert!(rms(&r.premaster[0][..3 * bar - 4800]) < 1e-6, "sound before bar 4");
     assert!(rms(&r.premaster[0][3 * bar..4 * bar]) > 1e-3, "the imported notes do not play");
+}
+
+#[test]
+fn a_midi_file_imported_into_3_4_bars_writes_3_4_note_text() {
+    // 4/4 to bar 3, 3/4 from bar 4 (and 90 BPM from bar 3): the clip at bar 4 starts on beat 12,
+    // and its text's bars are 3 beats long
+    let m = M::with_song("midi_import_3_4", &click_song());
+    let notes = midi::read_mid(&triad_file()).unwrap();
+    let song = music_model::song::Song::load(&m.rig.path).unwrap();
+    let line = midi::import_line("keys", &song, &notes, 4).unwrap();
+    assert!(line.contains(" beats=9 "), "{line}");
+    m.commands(&[line.clone()]);
+    let song = music_model::song::Song::load(&m.rig.path).unwrap();
+    let c = &song.clips[0];
+    assert_eq!(c.bars, [4, 6], "{line}");
+    let key = Key::parse(&song.info.key).unwrap();
+    let at = (song.timing().beat_at(4.0) * 48.0).round() as i64;
+    let r = song.clip_roll(c).unwrap();
+    let mut got: Vec<(i64, i64, i64, u8)> =
+        roll::sorted(&r.notes, &key, c.octave).iter().map(|n| (at + n.start, n.len, key.midi(&n.pitch, c.octave), n.vel)).collect();
+    got.sort();
+    // the file's 4 beats of rest: the triad starts on beat 2 of the clip's second bar
+    let b = 576 + 192;
+    assert_eq!(got, vec![(b, 96, 60, 100), (b, 96, 64, 90), (b, 96, 67, 80), (b + 96, 50, 72, 127)], "{line}");
 }
 
 // ------------------------------------------------------------------ the click on a MIDI take
@@ -692,7 +721,9 @@ fn a_midi_only_take_clicks_on_every_beat_through_a_tempo_change_and_a_3_4_bar_an
     let takes = m.finished();
     assert_eq!(takes.len(), 1);
     assert_eq!(takes[0].clip.notes.len(), 2, "{:?}", takes[0].clip.notes);
-    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes, 0, "keys_midi1").unwrap();
+    // the song, as the app passes it: the take's text follows its 3/4 bars
+    let song = music_model::song::Song::load(&m.rig.path).unwrap();
+    let lines = midi::take_lines("keys", &song, &m.tempo, &takes, 0, "keys_midi1").unwrap();
     m.commands(&lines);
     let song = music_model::song::Song::load(&m.rig.path).unwrap();
     assert_eq!(song.clips.len(), 1);

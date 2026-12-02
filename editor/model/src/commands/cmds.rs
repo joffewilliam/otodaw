@@ -2811,6 +2811,10 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let mut c = Clip::new(&track, bars, &sample);
     apply_clip(&mut c, &kw);
+    // typed note text fits every bar it lands on exactly (a saved song may hold older counts)
+    if kw.contains_key("notes") {
+        song.clip_fits(&c, crate::roll::Fit::Exact).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
+    }
     // no octave= on an instrument that comes with the editor: the octave inside its range
     if let (true, false, Some(p)) = (c.notes.is_some(), kw.contains_key("octave"), song.instrument(&track)) {
         if let Some(o) = crate::named::default_octave(&env.settings, &p.id, song.clip_key(&c)) {
@@ -2859,8 +2863,10 @@ fn through_text(through: &[(usize, [i64; 2])]) -> String {
 /// to (how many, over how many bars, the lowest and highest) in place of the note text, and the
 /// octave always. `clip <track> <bars>` shows the text.
 fn clip_brief(song: &Song, c: &Clip) -> String {
-    let Some(text) = &c.notes else { return clip_text(c) };
-    let Ok(r) = crate::roll::parse(text) else { return clip_text(c) };
+    if c.notes.is_none() {
+        return clip_text(c);
+    }
+    let Ok(r) = song.clip_roll(c) else { return clip_text(c) };
     let n = r.notes.len();
     let mut what = format!("{n} note{} over {} bar{}", pl(n), r.bars, pl(r.bars as usize));
     if n == 0 {
@@ -2900,7 +2906,6 @@ pub(super) fn plugin_keys(s: &Session) -> std::collections::HashMap<String, (i64
 /// hosted plugin's keys are the notes its preset played in the sound test (`plugin_keys`).
 pub(super) fn outside_keys_line(song: &Song, settings: &crate::settings::Settings, plugin: &std::collections::HashMap<String, (i64, i64)>, idx: usize) -> Option<String> {
     let c = song.clips.get(idx)?;
-    let text = c.notes.as_deref()?;
     let id = &song.instrument(&c.track)?.id;
     let (lo, hi, whose) = match crate::named::keys_of(settings, id) {
         Some((lo, hi)) => (lo as i64, hi as i64, "the instrument's keys"),
@@ -2910,7 +2915,8 @@ pub(super) fn outside_keys_line(song: &Song, settings: &crate::settings::Setting
         }
     };
     let key = crate::roll::Key::parse(song.clip_key(c)).ok()?;
-    let midis: Vec<i64> = crate::roll::parse(text).ok()?.notes.iter().map(|x| key.midi(&x.pitch, c.octave)).collect();
+    c.notes.as_deref()?;
+    let midis: Vec<i64> = song.clip_roll(c).ok()?.notes.iter().map(|x| key.midi(&x.pitch, c.octave)).collect();
     let below = midis.iter().filter(|m| **m < lo).count();
     let above = midis.iter().filter(|m| **m > hi).count();
     if below + above == 0 {
@@ -2936,7 +2942,7 @@ fn outside_key_line(song: &Song, idx: usize) -> Option<String> {
     if !crate::render_check::plays_pitches(song, &c.track) {
         return None;
     }
-    crate::roll::outside_line(c.notes.as_deref()?, song.clip_key(c), c.octave).map(|l| format!("  {l}"))
+    crate::roll::outside_line_on(c.notes.as_deref()?, &song.clip_meter(c), song.clip_key(c), c.octave).map(|l| format!("  {l}"))
 }
 
 fn clip_text(c: &Clip) -> String {
@@ -3034,12 +3040,18 @@ fn clip_bits(c: &Clip, brief: Option<&str>) -> String {
 }
 
 // ------------------------------------------------ clip move, copy, set, split
-/// The steps each bar of a piece must keep: a piece cut from a text at tick `at`, `bars` bars
-/// long. A bar that straddles two bars of the text keeps the finer of them.
-fn split_floors(old: &[usize], at: i64, bars: i64) -> Vec<usize> {
-    let per = crate::roll::TICKS_PER_BAR;
+/// The steps each bar of a piece must keep: a piece cut from a text at tick `at` of the whole
+/// clip (whose bars are `whole`), `bars` bars long on its own bars (`piece`). A bar of the piece
+/// that straddles bars of the text keeps the finest of them.
+fn split_floors(old: &[usize], whole: &crate::roll::Meter, piece: &crate::roll::Meter, at: i64, bars: i64) -> Vec<usize> {
     let cell = |b: i64| old.get(b.rem_euclid(old.len().max(1) as i64) as usize).copied().unwrap_or(1);
-    (0..bars).map(|b| { let k = at / per + b; if at % per == 0 { cell(k) } else { cell(k).max(cell(k + 1)) } }).collect()
+    (0..bars)
+        .map(|b| {
+            let first = whole.bar_at(at + piece.start(b)).0;
+            let last = whole.bar_at(at + piece.start(b + 1) - 1).0;
+            (first..=last).map(cell).max().unwrap_or(1)
+        })
+        .collect()
 }
 
 /// Bar and beat -> beats from the song start (bar 1 beat 1 = 0).
@@ -3356,6 +3368,11 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let tm = song.timing();
     if let Some(KV::F(b)) = kw.get("beats").cloned() {
         kw.insert(st("bars"), KV::Bars(place(&tm, c.bars[0], c.bars[0], c.beat.v, Some(b))));
+    }
+    if kw.contains_key("notes") {
+        let mut n = song.clips[idx].clone();
+        apply_clip(&mut n, &kw);
+        song.clip_fits(&n, crate::roll::Fit::Exact).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
     }
     song.set_clip(idx, |c| apply_clip(c, &kw))?;
     let mut lines = vec![format!("clip [{idx}] on {track}: {}", clip_brief(song, &song.clips[idx]))];
@@ -3748,9 +3765,9 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let hits = pick_ids(hits, ids.as_ref(), &track, &format!("bar {bar} beat {} (it must play across the point)", py::g(beat)))?;
     let mut new_clips: HashMap<usize, Vec<Clip>> = HashMap::new();
-    let cut_marks = |tm: &Timing, whole: &Clip, pieces: &mut Vec<Clip>| {
+    // `text`: the beats of one pass of the whole clip's note text
+    let cut_marks = |tm: &Timing, whole: &Clip, text: Option<f64>, pieces: &mut Vec<Clip>| {
         let c0 = clip_start(tm, whole);
-        let text = whole.notes.as_deref().and_then(|t| crate::roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0);
         let total = clip_len(tm, whole);
         for x in pieces.iter_mut() {
             x.cut_lanes(clip_start(tm, x) - c0, clip_len(tm, x), total, text);
@@ -3776,11 +3793,11 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
                 pieces.push(two);
             }
-        } else if let Some(notes) = c.notes.as_ref().filter(|n| !crate::roll::is_plain(n) || !song.clip_feel(&c).is_plain()) {
-            // velocities, mutes, slides, voices, fine steps, swing or accents: the second part
-            // gets the notes it plays written out from the split point (a note held across the
-            // point starts there)
-            let r = crate::roll::parse(notes).map_err(CmdError::Bad)?;
+        } else if let Some(notes) = c.notes.as_ref().filter(|n| !crate::roll::is_plain(n) || !song.clip_feel(&c).is_plain() || !song.sigs.is_empty()) {
+            // velocities, mutes, slides, voices, fine steps, swing, accents or time signatures:
+            // the second part gets the notes it plays written out from the split point (a note
+            // held across the point starts there), on the bars it starts on
+            let text = crate::roll::Text::read(notes).map_err(CmdError::Bad)?;
             let j = d * crate::roll::TICKS_PER_BEAT as f64;
             // a place is kept to a millionth of a beat, so a third of a beat is a few 100000ths of a step off
             if (j - j.round()).abs() > 2e-4 {
@@ -3788,11 +3805,14 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             let len = (rest * crate::roll::TICKS_PER_BEAT as f64).round() as i64;
             let at = j.round() as i64;
-            let u = crate::roll::unroll(&r, at, len);
-            // swing and accents count the steps of a bar, so the second part keeps them
-            let floors = if song.clip_feel(&c).is_plain() { vec![] } else { split_floors(&crate::roll::bar_floors(notes), at, u.bars) };
-            two.notes = Some(crate::roll::write_on(u.bars, &u.notes, &floors));
+            let whole = song.clip_meter(&c);
+            let played = text.played(&whole, at, len);
             set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
+            let piece = song.clip_meter(&two);
+            let bars = piece.bars_for(len);
+            // swing and accents count the steps of a bar, so the second part keeps them
+            let floors = if song.clip_feel(&c).is_plain() { vec![] } else { split_floors(&crate::roll::bar_floors(notes), &whole, &piece, at, bars) };
+            two.notes = Some(crate::roll::write_on(&piece, bars, &played, &floors));
             pieces.push(two);
         } else if let Some(notes) = &c.notes {
             let mut steps = note_steps(notes)?;
@@ -3944,7 +3964,7 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         if pieces.is_empty() {
             pieces.push(c.clone());
         }
-        cut_marks(&tm, &c, &mut pieces);
+        cut_marks(&tm, &c, song.clip_text_beats(&c), &mut pieces);
         new_clips.insert(i, pieces);
     }
     let song = s.need_mut()?;
@@ -5304,7 +5324,7 @@ pub static COMMANDS: &[Cmd] = &[
                   "clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]"],
         ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16", "clip remove * 49-64", "clip remove * 50-53 cut", "clip copy * 9-24 to 33",
          "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11", "clip set loop 9 transpose=-3.5", "clip warp loop 9 on bpm=128", "clip warp loop 9 detect snap=1/16", "clip warp loop 9 add 1.25s 9:3", "clip warp loop 9 move 2 6.5", "clip set loop 9 name=\"Verse loop\" color=#e0a030", "clip crossfade pad 13:3", "clip take vox", "clip take vox vox_rec1 2", "clip take vox vox_rec1 3 5 to 7"],
-        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. vel= is a note clip's velocity: 1 to 127 (127 is full), or a share of full as vel=50% or vel=0.5. remove takes the clips that start in the bars; cut also cuts the clips that cross the edges of the bars, so exactly those bars go. The reply to a new or changed note clip counts its notes and names the lowest and highest; clip <track> <bars> shows the note text. name=<text> and color=<#rrggbb> (clip set; an empty value takes it off) name an audio clip and colour it on the timeline; they change no sound. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take. transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cents). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that tempo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move (sample= moves it in the sample too), remove and clear change them; detect puts one on each transient of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same.", true, false, c_clip),
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). Each bar of the text spans the song bar it lands on, at that bar's length: a bar takes any step count that divides it at 48 a beat (4/4: 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192; 3/4 adds 9, 18, 36, 72 and 144; 5/4 adds 5, 10, 15 and more; 7/8 adds 7, 14, 21 and more). A text shorter than the clip repeats, each pass on the bars after the pass before. For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. vel= is a note clip's velocity: 1 to 127 (127 is full), or a share of full as vel=50% or vel=0.5. remove takes the clips that start in the bars; cut also cuts the clips that cross the edges of the bars, so exactly those bars go. The reply to a new or changed note clip counts its notes and names the lowest and highest; clip <track> <bars> shows the note text. name=<text> and color=<#rrggbb> (clip set; an empty value takes it off) name an audio clip and colour it on the timeline; they change no sound. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take. transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cents). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that tempo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move (sample= moves it in the sample too), remove and clear change them; detect puts one on each transient of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [swing=<50-80>] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=] [sig=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [swing=<50-80>|none] [remove]",

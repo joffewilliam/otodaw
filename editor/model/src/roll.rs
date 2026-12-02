@@ -4,15 +4,20 @@
 //! The note text is the agent's format (`1 . . - | 1 . 5, .`) with a few additions that old
 //! texts never use, so every old text reads as before:
 //!
-//! - a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps;
 //! - a note token can end in `v<1-127>` (velocity), `p<-100..100>` (pan, -100 left to 100
 //!   right), `c<-100..100>` (fine pitch in cents), `r<1-127>` (release velocity) and `m` (muted), in that order; start with `~`
 //!   (slide into it from the note before it); and take `n` for a natural degree of the major
 //!   scale (`n3` is the major third in any mode, as `b3` is the minor third);
 //! - `;` separates voices: lines of notes that play at the same time, each with the same bars.
 //!
-//! Inside the model a note's place and length are ticks of 1/48 beat (192 per bar), the finest
-//! grid the text can hold.
+//! Each bar of the text spans the song bar it lands on, at that bar's length (`Meter`): bar k of
+//! a clip, counting on through repeats of the text, lands on song bar (the clip's first bar + k).
+//! A clip that starts inside a bar keeps that offset, so each of its bars starts that far into a
+//! song bar. A bar takes any step count that divides its length in ticks: in 4/4 that is 1, 2, 3,
+//! 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, and a 5/4 bar also takes 5 or 10.
+//!
+//! Inside the model a note's place and length are ticks of 1/48 beat from the clip start (192 a
+//! 4/4 bar), the finest grid the text can hold.
 
 use crate::py;
 use crate::theory::{self, scale_pcs};
@@ -20,8 +25,11 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 pub const TICKS_PER_BEAT: i64 = 48;
+/// Ticks in a 4/4 bar.
 pub const TICKS_PER_BAR: i64 = 192;
-/// Steps a bar of note text can have. Each divides 192.
+/// The step counts a bar took before bars followed the time signature: the counts that divide a
+/// 4/4 bar. A saved text still loads with one of them in a bar it doesn't divide
+/// (`Fit::Loaded`); each step then starts on the nearest tick.
 pub const NOTE_STEPS: [usize; 14] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
 /// Semitones of the major scale, for degrees written with b, # or n.
 pub const MAJOR_STEPS: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
@@ -32,6 +40,121 @@ pub const FINE_MAX: i64 = 100;
 /// Release velocity runs 1 to 127; 0 is the default (no mark), which sends a note off with velocity 0.
 pub const REL_MAX: u8 = 127;
 
+/// Ticks in a bar of time signature `num`/`den` (a beat is a quarter note, so 7/8 is 168).
+pub fn sig_ticks(num: i64, den: i64) -> i64 {
+    num * TICKS_PER_BAR / den
+}
+
+/// The step counts a bar of `len` ticks takes: the counts that divide it, smallest first.
+pub fn steps_for(len: i64) -> Vec<usize> {
+    let len = len.max(1) as usize;
+    (1..=len).filter(|n| len % n == 0).collect()
+}
+
+/// Tick where step `s` of `n` starts in a bar of `len` ticks: exact when `n` divides `len`, else
+/// the nearest tick (a half rounds up).
+fn step_tick(s: i64, len: i64, n: i64) -> i64 {
+    (2 * s * len + n) / (2 * n)
+}
+
+// ---------------------------------------------------------------- the bars a text lands on
+/// The bars a note clip's text lands on: clip bar k (0 is the bar the clip starts in, counting
+/// on through repeats of the text) is song bar `first + k`, as long as that bar's time signature
+/// makes it. `Meter::common()` is 4/4 throughout.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Meter {
+    /// The song bar (1-based) of clip bar 0; 0 when the bars are not a song's.
+    first: i64,
+    /// The song's time signature changes as (bar, num, den), in bar order; 4/4 before the first.
+    marks: Vec<(i64, i64, i64)>,
+}
+
+impl Meter {
+    /// 4/4 throughout: a pattern's notes, or text with no song around it.
+    pub fn common() -> Meter {
+        Meter::default()
+    }
+
+    /// Clip bar 0 is song bar `first`; `marks` are the song's signature changes (bar, num, den).
+    pub fn new(first: i64, mut marks: Vec<(i64, i64, i64)>) -> Meter {
+        marks.sort_by_key(|m| m.0);
+        Meter { first, marks }
+    }
+
+    /// Every bar is as long as a 4/4 bar.
+    pub fn is_common(&self) -> bool {
+        self.marks.iter().all(|m| sig_ticks(m.1, m.2) == TICKS_PER_BAR)
+    }
+
+    /// The time signature of clip bar `k`.
+    pub fn sig(&self, k: i64) -> (i64, i64) {
+        let bar = self.first + k;
+        self.marks.iter().rev().find(|m| m.0 <= bar).map(|m| (m.1, m.2)).unwrap_or((4, 4))
+    }
+
+    /// Ticks in clip bar `k`.
+    pub fn len(&self, k: i64) -> i64 {
+        let (n, d) = self.sig(k);
+        sig_ticks(n, d)
+    }
+
+    /// The song bar of clip bar `k`, when the bars are a song's.
+    pub fn song_bar(&self, k: i64) -> Option<i64> {
+        (self.first > 0).then_some(self.first + k)
+    }
+
+    /// The clip bars after 0 where a signature change starts, in order.
+    fn changes(&self) -> impl Iterator<Item = i64> + '_ {
+        self.marks.iter().map(move |m| m.0 - self.first).filter(|c| *c > 0)
+    }
+
+    /// Ticks from the start of clip bar 0 to the start of clip bar `k`.
+    pub fn start(&self, k: i64) -> i64 {
+        if k <= 0 {
+            return 0;
+        }
+        let (mut at, mut t) = (0, 0);
+        for c in self.changes() {
+            if c >= k {
+                break;
+            }
+            t += (c - at) * self.len(at);
+            at = c;
+        }
+        t + (k - at) * self.len(at)
+    }
+
+    /// The clip bar that holds tick `tick` (from the start of clip bar 0) and the ticks into it.
+    pub fn bar_at(&self, tick: i64) -> (i64, i64) {
+        let tick = tick.max(0);
+        let (mut at, mut t) = (0, 0);
+        for c in self.changes() {
+            let end = t + (c - at) * self.len(at);
+            if tick < end {
+                break;
+            }
+            (at, t) = (c, end);
+        }
+        let l = self.len(at);
+        (at + (tick - t) / l, (tick - t) % l)
+    }
+
+    /// The fewest bars from clip bar 0 that hold `ticks` (1 at least).
+    pub fn bars_for(&self, ticks: i64) -> i64 {
+        if ticks <= 0 {
+            return 1;
+        }
+        let (k, r) = self.bar_at(ticks);
+        (if r == 0 { k } else { k + 1 }).max(1)
+    }
+
+    /// The same bars from clip bar `k` on.
+    pub fn from_bar(&self, k: i64) -> Meter {
+        Meter { first: if self.first > 0 { self.first + k } else { 0 }, marks: self.marks.iter().map(|m| if self.first > 0 { *m } else { (m.0 - k, m.1, m.2) }).collect() }
+    }
+}
+
+// ---------------------------------------------------------------- notes
 /// A note's pitch as the text writes it: a scale degree with its marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pitch {
@@ -44,7 +167,7 @@ pub struct Pitch {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
-    /// Ticks from the start of the note text.
+    /// Ticks from the start of the clip.
     pub start: i64,
     pub len: i64,
     pub pitch: Pitch,
@@ -82,7 +205,8 @@ impl Marks {
     pub const PLAIN: Marks = Marks { vel: VEL_MAX, pan: 0, fine: 0, rel: 0, mute: false, slide: false };
 }
 
-/// A note clip's text as notes. `bars` is the length of the text; the clip repeats it.
+/// A note clip's text as notes: the text's own bars, once, on the bars the clip starts with.
+/// `bars` is the length of the text; the clip repeats it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roll {
     pub bars: i64,
@@ -138,88 +262,247 @@ pub fn parse_token(tok: &str) -> Result<(Pitch, Marks), String> {
     Ok((pitch, Marks { vel, pan, fine, rel, mute: !m[9].is_empty(), slide: !m[1].is_empty() }))
 }
 
-/// The note text -> notes. The errors are plan.parse_note_text's for the old forms.
-pub fn parse(text: &str) -> Result<Roll, String> {
-    if py::strip(text).is_empty() {
-        return Err("note text is empty".into());
-    }
-    let voices: Vec<&str> = text.split(';').collect();
-    let many = voices.len() > 1;
-    let mut notes = vec![];
-    let mut bars0 = 0usize;
-    for (vi, voice) in voices.iter().enumerate() {
-        let pre = if many { format!("voice {}: ", vi + 1) } else { String::new() };
-        if py::strip(voice).is_empty() {
-            return Err(format!("voice {} of the note text is empty (use '-' for a rest bar)", vi + 1));
-        }
-        let mut bars: Vec<&str> = voice.split('|').collect();
-        if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
-            bars.pop();
-        }
-        let mut cur: Option<usize> = None;
-        for (bi, bar) in bars.iter().enumerate() {
-            let toks = py::split(bar);
-            if toks.is_empty() {
-                return Err(format!("{pre}bar {} of the note text is empty (use '-' for a rest bar)", bi + 1));
-            }
-            if !NOTE_STEPS.contains(&toks.len()) {
-                return Err(format!(
-                    "{pre}bar {} has {} steps{}; a bar needs one of {} steps so they fall on the grid. The bar: {}",
-                    bi + 1,
-                    toks.len(),
-                    crate::repeat::off_by(toks.len(), &NOTE_STEPS),
-                    NOTE_STEPS.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "),
-                    toks.join(" ")
-                ));
-            }
-            let step = TICKS_PER_BAR / toks.len() as i64;
-            for (si, tok) in toks.iter().enumerate() {
-                let t = bi as i64 * TICKS_PER_BAR + si as i64 * step;
-                if *tok == "." {
-                    if let Some(c) = cur {
-                        let n: &mut Note = &mut notes[c];
-                        n.len += step;
-                    }
-                    continue;
-                }
-                if *tok == "-" {
-                    cur = None;
-                    continue;
-                }
-                let (pitch, k) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
-                notes.push(Note { start: t, len: step, pitch, vel: k.vel, pan: k.pan, fine: k.fine, rel: k.rel, mute: k.mute, slide: k.slide });
-                cur = Some(notes.len() - 1);
-            }
-        }
-        if vi == 0 {
-            bars0 = bars.len();
-        } else if bars.len() != bars0 {
-            return Err(format!("voice {} has {} bar{}; voice 1 has {}", vi + 1, bars.len(), if bars.len() == 1 { "" } else { "s" }, bars0));
-        }
-    }
-    Ok(Roll { bars: bars0 as i64, notes })
+// ---------------------------------------------------------------- reading the text
+/// One step of the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tok {
+    /// `.`: the note before it plays on.
+    Hold,
+    /// `-`
+    Rest,
+    Note(Pitch, Marks),
 }
 
-/// The number of steps in each bar of one voice of note text.
-pub fn bar_cells(voice: &str) -> Vec<usize> {
+/// The bars of one voice of note text (a `|` at the end closes the last bar).
+fn bar_texts(voice: &str) -> Vec<&str> {
     let mut bars: Vec<&str> = voice.split('|').collect();
     if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
         bars.pop();
     }
-    bars.iter().map(|b| py::split(b).len()).collect()
+    bars
 }
 
-/// One voice of note text: its notes and the steps of each of its bars.
+/// How strictly the step counts of a text must fit the bars it lands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// Each bar's step count divides the bar it lands on: what a command that writes or places
+    /// note text needs.
+    Exact,
+    /// As `Exact`, or one of the old `NOTE_STEPS`: a song saved before bars followed the time
+    /// signature still loads, and each of those steps starts on the nearest tick.
+    Loaded,
+}
+
+fn takes(n: usize, len: i64, fit: Fit) -> bool {
+    n >= 1 && (len % n as i64 == 0 || (fit == Fit::Loaded && NOTE_STEPS.contains(&n)))
+}
+
+/// `1, 2, 3 or 4`
+fn or_list(v: &[usize]) -> String {
+    let s: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+    match s.len() {
+        0 => String::new(),
+        1 => s[0].clone(),
+        n => format!("{} or {}", s[..n - 1].join(", "), s[n - 1]),
+    }
+}
+
+/// A note text read into its voices, bars and steps: what the text says before it is laid over
+/// the bars it lands on (`lay`, `played`).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Voice {
-    pub notes: Vec<Note>,
-    pub cells: Vec<usize>,
+pub struct Text {
+    voices: Vec<Vec<Vec<Tok>>>,
+    /// Each bar of each voice as written, for messages.
+    written: Vec<Vec<String>>,
 }
 
-/// The voices of a note text. The clip repeats them every `cells.len()` bars.
-pub fn voices(text: &str) -> Result<Vec<Voice>, String> {
-    parse(text)?;
-    text.split(';').map(|v| Ok(Voice { notes: parse(v)?.notes, cells: bar_cells(v) })).collect()
+impl Text {
+    /// Read the text: tokens, empty bars and voices, and voices of the same length. The step
+    /// counts are checked against the bars they land on by `fit`.
+    pub fn read(text: &str) -> Result<Text, String> {
+        if py::strip(text).is_empty() {
+            return Err("note text is empty".into());
+        }
+        let raw: Vec<&str> = text.split(';').collect();
+        let many = raw.len() > 1;
+        let mut out = Text { voices: vec![], written: vec![] };
+        for (vi, voice) in raw.iter().enumerate() {
+            let pre = if many { format!("voice {}: ", vi + 1) } else { String::new() };
+            if py::strip(voice).is_empty() {
+                return Err(format!("voice {} of the note text is empty (use '-' for a rest bar)", vi + 1));
+            }
+            let bars = bar_texts(voice);
+            let (mut rows, mut written) = (vec![], vec![]);
+            for (bi, bar) in bars.iter().enumerate() {
+                let toks = py::split(bar);
+                if toks.is_empty() {
+                    return Err(format!("{pre}bar {} of the note text is empty (use '-' for a rest bar)", bi + 1));
+                }
+                let mut row = Vec::with_capacity(toks.len());
+                for tok in &toks {
+                    row.push(match *tok {
+                        "." => Tok::Hold,
+                        "-" => Tok::Rest,
+                        _ => {
+                            let (p, k) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
+                            Tok::Note(p, k)
+                        }
+                    });
+                }
+                rows.push(row);
+                written.push(toks.join(" "));
+            }
+            if vi > 0 && rows.len() != out.voices[0].len() {
+                let n = rows.len();
+                return Err(format!("voice {} has {} bar{}; voice 1 has {}", vi + 1, n, if n == 1 { "" } else { "s" }, out.voices[0].len()));
+            }
+            out.voices.push(rows);
+            out.written.push(written);
+        }
+        Ok(out)
+    }
+
+    /// Bars of the text.
+    pub fn bars(&self) -> i64 {
+        self.voices[0].len() as i64
+    }
+
+    /// Voices of the text.
+    pub fn voice_count(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// The number of steps in each bar of voice `v`.
+    pub fn cells(&self, v: usize) -> Vec<usize> {
+        self.voices[v].iter().map(|b| b.len()).collect()
+    }
+
+    /// For each bar, the most steps any voice has in it.
+    pub fn floors(&self) -> Vec<usize> {
+        (0..self.voices[0].len()).map(|b| self.voices.iter().map(|v| v[b].len()).max().unwrap_or(1)).collect()
+    }
+
+    /// Check every bar's step count against each bar it lands on: the text repeated over `bars`
+    /// clip bars (the text's own bars at least).
+    pub fn fit(&self, meter: &Meter, bars: i64, fit: Fit) -> Result<(), String> {
+        let nb = self.bars();
+        let many = self.voices.len() > 1;
+        // a meter of one bar length repeats after the text's own bars
+        let upto = if meter.marks.iter().all(|m| m.0 <= meter.first) { nb } else { bars.max(nb) };
+        for j in 0..upto {
+            let len = meter.len(j);
+            let k = (j % nb) as usize;
+            for (vi, v) in self.voices.iter().enumerate() {
+                let n = v[k].len();
+                if takes(n, len, fit) {
+                    continue;
+                }
+                let pre = if many { format!("voice {}: ", vi + 1) } else { String::new() };
+                let ok = steps_for(len);
+                let (num, den) = meter.sig(j);
+                let place = match meter.song_bar(j) {
+                    Some(b) => format!("it lands on bar {b}, which is {num}/{den} and takes"),
+                    None => format!("a {num}/{den} bar takes"),
+                };
+                return Err(format!(
+                    "{pre}bar {} has {n} steps{}; {place} {} steps. The bar: {}",
+                    k + 1,
+                    crate::repeat::off_by(n, &ok),
+                    or_list(&ok),
+                    self.written[vi][k]
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Voice `v` laid over the clip's bars from clip bar `bar` on: text bar k spans clip bar
+    /// `bar + k`, at its length. Ticks are from the start of the clip.
+    pub fn lay(&self, v: usize, meter: &Meter, bar: i64) -> Vec<Note> {
+        let mut notes: Vec<Note> = vec![];
+        let mut cur: Option<usize> = None;
+        let mut b0 = meter.start(bar);
+        for (k, row) in self.voices[v].iter().enumerate() {
+            let len = meter.len(bar + k as i64);
+            let n = row.len() as i64;
+            for (si, t) in row.iter().enumerate() {
+                let (a, b) = (b0 + step_tick(si as i64, len, n), b0 + step_tick(si as i64 + 1, len, n));
+                match t {
+                    Tok::Hold => {
+                        if let Some(c) = cur {
+                            notes[c].len = b - notes[c].start;
+                        }
+                    }
+                    Tok::Rest => cur = None,
+                    Tok::Note(p, m) => {
+                        notes.push(Note { start: a, len: b - a, pitch: *p, vel: m.vel, pan: m.pan, fine: m.fine, rel: m.rel, mute: m.mute, slide: m.slide });
+                        cur = Some(notes.len() - 1);
+                    }
+                }
+            }
+            b0 += len;
+        }
+        notes
+    }
+
+    /// Every voice, voice by voice, laid from clip bar `bar` on (`lay`).
+    pub fn lay_all(&self, meter: &Meter, bar: i64) -> Vec<Note> {
+        (0..self.voices.len()).flat_map(|v| self.lay(v, meter, bar)).collect()
+    }
+
+    /// The text's notes once, on the clip's first bars.
+    pub fn roll(&self, meter: &Meter) -> Roll {
+        Roll { bars: self.bars(), notes: self.lay_all(meter, 0) }
+    }
+
+    /// The notes the clip plays from tick `from` for `len` ticks: the text repeated, each pass
+    /// on the bars it lands on, as notes from `from`. A note cut at the start begins there and
+    /// does not slide.
+    pub fn played(&self, meter: &Meter, from: i64, len: i64) -> Vec<Note> {
+        let nb = self.bars();
+        let mut out = vec![];
+        let mut r = 0;
+        loop {
+            if meter.start(r * nb) >= from + len {
+                break;
+            }
+            if meter.start((r + 1) * nb) > from {
+                for n in self.lay_all(meter, r * nb) {
+                    let (a, b) = (n.start, n.start + n.len);
+                    let (s, e) = (a.max(from), b.min(from + len));
+                    if e > s {
+                        let mut m = n;
+                        m.start = s - from;
+                        m.len = e - s;
+                        if a < from {
+                            m.slide = false;
+                        }
+                        out.push(m);
+                    }
+                }
+            }
+            r += 1;
+        }
+        out
+    }
+}
+
+/// The note text -> its notes once, on 4/4 bars. Every bar must take its step count in 4/4.
+pub fn parse(text: &str) -> Result<Roll, String> {
+    parse_on(text, &Meter::common(), Fit::Exact)
+}
+
+/// The note text -> its notes once, on the clip's first bars (`meter`). Each of the text's bars
+/// must take its step count on the bar it lands on (`fit`).
+pub fn parse_on(text: &str, meter: &Meter, fit: Fit) -> Result<Roll, String> {
+    let t = Text::read(text)?;
+    t.fit(meter, t.bars(), fit)?;
+    Ok(t.roll(meter))
+}
+
+/// The number of steps in each bar of one voice of note text.
+pub fn bar_cells(voice: &str) -> Vec<usize> {
+    bar_texts(voice).iter().map(|b| py::split(b).len()).collect()
 }
 
 /// For each bar of a note text, the most steps any voice has in it.
@@ -244,6 +527,9 @@ pub fn bar_floors(text: &str) -> Vec<usize> {
 ///
 /// `accent` scales the velocity of each step: it counts the steps of a bar from the first and
 /// repeats, starting again at each bar.
+///
+/// `cells` are the step counts of the text's bars (`Text::cells`); clip bar k plays text bar
+/// k modulo their number, at the length `meter` gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Feel {
     pub swing: f64,
@@ -256,41 +542,46 @@ impl Feel {
         self.swing == 50.0 && self.accent.iter().all(|a| *a == 1.0)
     }
 
-    /// The step a place in the text is on: the bar's step length and the step's number in the bar,
-    /// or None off the grid or past the text.
-    fn step_at(cells: &[usize], tick: i64) -> Option<(i64, i64)> {
-        let n = *cells.get((tick / TICKS_PER_BAR) as usize)? as i64;
-        let step = TICKS_PER_BAR / n.max(1);
-        let in_bar = tick % TICKS_PER_BAR;
-        (in_bar % step == 0).then_some((step, in_bar / step))
+    /// The step a place in the clip is on: the step's length in ticks and its number in the bar,
+    /// or None off the grid.
+    fn step_at(meter: &Meter, cells: &[usize], tick: i64) -> Option<(f64, i64)> {
+        let (bar, in_bar) = meter.bar_at(tick);
+        let n = (*cells.get(bar.rem_euclid(cells.len().max(1) as i64) as usize)?).max(1) as i64;
+        let len = meter.len(bar);
+        if len % n == 0 {
+            let step = len / n;
+            return (in_bar % step == 0).then_some((step as f64, in_bar / step));
+        }
+        let k = (in_bar * n * 2 + len) / (2 * len);
+        (step_tick(k, len, n) == in_bar).then_some((len as f64 / n as f64, k))
     }
 
-    /// Beats that a place in the text plays late.
-    pub fn delay(&self, cells: &[usize], tick: i64) -> f64 {
-        match Self::step_at(cells, tick) {
-            Some((step, k)) if k % 2 == 1 && self.swing != 50.0 => (self.swing - 50.0) / 100.0 * 2.0 * step as f64 / TICKS_PER_BEAT as f64,
+    /// Beats that a place in the clip plays late.
+    pub fn delay(&self, meter: &Meter, cells: &[usize], tick: i64) -> f64 {
+        match Self::step_at(meter, cells, tick) {
+            Some((step, k)) if k % 2 == 1 && self.swing != 50.0 => (self.swing - 50.0) / 100.0 * 2.0 * step / TICKS_PER_BEAT as f64,
             _ => 0.0,
         }
     }
 
     /// A note's start and length in beats. `b0` is where the text puts its start in the clip,
     /// `total` the clip's length; the note ends by the clip end. The start can reach `total`.
-    pub fn place(&self, cells: &[usize], n: &Note, b0: f64, total: f64) -> (f64, f64) {
+    pub fn place(&self, meter: &Meter, cells: &[usize], n: &Note, b0: f64, total: f64) -> (f64, f64) {
         let len = n.len as f64 / TICKS_PER_BEAT as f64;
         if self.swing == 50.0 {
             return (b0, len.min(total - b0));
         }
-        let start = b0 + self.delay(cells, n.start);
-        let end = if b0 + len >= total { total } else { (b0 + len + self.delay(cells, n.start + n.len)).min(total) };
+        let start = b0 + self.delay(meter, cells, n.start);
+        let end = if b0 + len >= total { total } else { (b0 + len + self.delay(meter, cells, n.start + n.len)).min(total) };
         (start, end - start)
     }
 
     /// A note's velocity after its step's accent, 1 to 127.
-    pub fn velocity(&self, cells: &[usize], n: &Note) -> u8 {
+    pub fn velocity(&self, meter: &Meter, cells: &[usize], n: &Note) -> u8 {
         if self.accent.is_empty() {
             return n.vel;
         }
-        let k = Self::step_at(cells, n.start).map_or(0, |x| x.1) as usize;
+        let k = Self::step_at(meter, cells, n.start).map_or(0, |x| x.1) as usize;
         (n.vel as f64 * self.accent[k % self.accent.len()]).round().clamp(1.0, 127.0) as u8
     }
 }
@@ -359,11 +650,17 @@ impl Key {
     }
 }
 
-/// Ticks from the start of a note text -> `bar:beat` (1:1 is its start).
+
+/// Ticks from the start of a note text -> `bar:beat` (1:1 is its start), on 4/4 bars.
 pub fn at_text(t: i64) -> String {
-    let bar = t.div_euclid(TICKS_PER_BAR) + 1;
-    let beat = 1.0 + t.rem_euclid(TICKS_PER_BAR) as f64 / TICKS_PER_BEAT as f64;
-    format!("{bar}:{}", py::g(py::round(beat, 4)))
+    at_text_on(&Meter::common(), t)
+}
+
+/// Ticks from the start of a clip -> `bar:beat` on the clip's bars (1:1 is its start).
+pub fn at_text_on(meter: &Meter, t: i64) -> String {
+    let (k, in_bar) = if t < 0 { (t.div_euclid(TICKS_PER_BAR), t.rem_euclid(TICKS_PER_BAR)) } else { meter.bar_at(t) };
+    let beat = 1.0 + in_bar as f64 / TICKS_PER_BEAT as f64;
+    format!("{}:{}", k + 1, py::g(py::round(beat, 4)))
 }
 
 /// The notes that are not in the key's scale, in time order then low to high: where each starts
@@ -378,9 +675,14 @@ pub fn outside(notes: &[Note], key: &Key, octave: i64) -> Vec<(i64, i64)> {
 /// How many notes a list of notes outside the key names before it counts the rest.
 pub const OUTSIDE_SHOWN: usize = 8;
 
-/// `F#2 at 1:3, B2 at 2:1 (+3 more)` for `outside`'s list.
+/// `F#2 at 1:3, B2 at 2:1 (+3 more)` for `outside`'s list, on 4/4 bars.
 pub fn outside_text(found: &[(i64, i64)]) -> String {
-    let mut bits: Vec<String> = found.iter().take(OUTSIDE_SHOWN).map(|(t, m)| format!("{} at {}", midi_name(*m), at_text(*t))).collect();
+    outside_text_on(&Meter::common(), found)
+}
+
+/// `outside_text` on the clip's bars.
+pub fn outside_text_on(meter: &Meter, found: &[(i64, i64)]) -> String {
+    let mut bits: Vec<String> = found.iter().take(OUTSIDE_SHOWN).map(|(t, m)| format!("{} at {}", midi_name(*m), at_text_on(meter, *t))).collect();
     if found.len() > OUTSIDE_SHOWN {
         bits.push(format!("(+{} more)", found.len() - OUTSIDE_SHOWN));
     }
@@ -394,13 +696,19 @@ pub fn outside_text(found: &[(i64, i64)]) -> String {
 }
 
 /// The line a command adds when a note text has notes outside its key (None when it has none, or
-/// the text or key does not read): `outside C minor: F#2 at 1:3, B2 at 2:1`.
+/// the text or key does not read): `outside C minor: F#2 at 1:3, B2 at 2:1`. On 4/4 bars.
 pub fn outside_line(text: &str, key_text: &str, octave: i64) -> Option<String> {
-    let key = Key::parse(key_text).ok()?;
-    let r = parse(text).ok()?;
-    let found = outside(&r.notes, &key, octave);
-    (!found.is_empty()).then(|| format!("outside {key_text}: {}", outside_text(&found)))
+    outside_line_on(text, &Meter::common(), key_text, octave)
 }
+
+/// `outside_line` with the text on the clip's bars.
+pub fn outside_line_on(text: &str, meter: &Meter, key_text: &str, octave: i64) -> Option<String> {
+    let key = Key::parse(key_text).ok()?;
+    let r = parse_on(text, meter, Fit::Loaded).ok()?;
+    let found = outside(&r.notes, &key, octave);
+    (!found.is_empty()).then(|| format!("outside {key_text}: {}", outside_text_on(meter, &found)))
+}
+
 
 /// A MIDI number as a note name: 39 -> D#2.
 pub fn midi_name(m: i64) -> String {
@@ -467,19 +775,25 @@ pub fn token(n: &Note) -> String {
     s
 }
 
-/// Notes -> note text of `bars` bars. The notes go into as few voices as can hold them without
-/// overlaps, in the order given (sort them low to high first, so the lowest line is voice 1); a
-/// slide note goes in the voice whose last note ends nearest before it. Each bar takes the fewest
-/// steps that keep every note in place. Notes past the end are cut at it.
+/// Notes -> note text of `bars` 4/4 bars (`write_on`).
 pub fn write(bars: i64, notes: &[Note]) -> String {
-    write_on(bars, notes, &[])
+    write_on(&Meter::common(), bars, notes, &[])
 }
 
-/// `write`, where each bar keeps a step count that `floors` (one a bar, repeating) divides. A clip
-/// with swing or accents keeps its steps this way: they count the bar's steps.
-pub fn write_on(bars: i64, notes: &[Note], floors: &[usize]) -> String {
-    let total = bars.max(1) * TICKS_PER_BAR;
-    let mut order: Vec<&Note> = notes.iter().filter(|n| n.start < total && n.len > 0).collect();
+/// Notes -> note text of `bars` bars of the clip (`meter`). The notes go into as few voices as can
+/// hold them without overlaps, in the order given (sort them low to high first, so the lowest line
+/// is voice 1); a slide note goes in the voice whose last note ends nearest before it. Each bar
+/// takes the fewest steps that keep every note in place and divide the bar. Notes past the end are
+/// cut at it.
+///
+/// Where `floors` (one a bar, repeating) is not empty, each bar keeps a step count that its floor
+/// divides, if the bar's length allows one. A clip with swing or accents keeps its steps this way:
+/// they count the bar's steps.
+pub fn write_on(meter: &Meter, bars: i64, notes: &[Note], floors: &[usize]) -> String {
+    let bars = bars.max(1);
+    let starts: Vec<i64> = (0..=bars).map(|b| meter.start(b)).collect();
+    let total = starts[bars as usize];
+    let mut order: Vec<&Note> = notes.iter().filter(|n| n.start >= 0 && n.start < total && n.len > 0).collect();
     order.sort_by_key(|n| n.start);
     let mut voices: Vec<(i64, Vec<Note>)> = vec![];
     for n in order {
@@ -497,6 +811,10 @@ pub fn write_on(bars: i64, notes: &[Note], floors: &[usize]) -> String {
     }
     if voices.is_empty() {
         voices.push((0, vec![]));
+    }
+    let mut bar_start = vec![false; total as usize];
+    for s in &starts[..bars as usize] {
+        bar_start[*s as usize] = true;
     }
     let mut out = vec![];
     for (_, vn) in &voices {
@@ -517,24 +835,26 @@ pub fn write_on(bars: i64, notes: &[Note], floors: &[usize]) -> String {
         for (j, t) in toks.iter_mut().enumerate() {
             match t {
                 Some(x) => resting = x == "-",
-                None if resting && j as i64 % TICKS_PER_BAR == 0 => *t = Some("-".into()),
+                None if resting && bar_start[j] => *t = Some("-".into()),
                 None => {}
             }
         }
-        let mut bar_texts = vec![];
-        for b in 0..bars.max(1) {
-            let chunk = &toks[(b * TICKS_PER_BAR) as usize..((b + 1) * TICKS_PER_BAR) as usize];
-            let floor = if floors.is_empty() { 1 } else { floors[b as usize % floors.len()].max(1) };
-            for k in NOTE_STEPS.into_iter().filter(|k| k % floor == 0) {
-                let g = TICKS_PER_BAR as usize / k;
+        let mut texts = vec![];
+        for b in 0..bars as usize {
+            let chunk = &toks[starts[b] as usize..starts[b + 1] as usize];
+            let len = chunk.len();
+            let floor = if floors.is_empty() { 1 } else { floors[b % floors.len()].max(1) };
+            let floor = if len % floor == 0 { floor } else { 1 };
+            for k in steps_for(len as i64).into_iter().filter(|k| k % floor == 0) {
+                let g = len / k;
                 if chunk.iter().enumerate().all(|(j, t)| j % g == 0 || t.is_none()) {
                     let steps: Vec<&str> = chunk.iter().step_by(g).map(|t| t.as_deref().unwrap_or(".")).collect();
-                    bar_texts.push(steps.join(" "));
+                    texts.push(steps.join(" "));
                     break;
                 }
             }
         }
-        out.push(bar_texts.join(" | "));
+        out.push(texts.join(" | "));
     }
     out.join(" ; ")
 }
@@ -554,42 +874,16 @@ pub fn is_plain(text: &str) -> bool {
     if text.contains(';') {
         return false;
     }
-    let mut bars: Vec<&str> = text.split('|').collect();
-    if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
-        bars.pop();
-    }
-    bars.iter().all(|b| {
+    bar_texts(text).iter().all(|b| {
         let t = py::split(b);
         theory::TOKENS_PER_BAR.contains(&t.len()) && t.iter().all(|x| *x == "." || *x == "-" || r.is_match(x))
     })
 }
 
-/// The notes of a clip from `from` ticks for `len` ticks, as a new text that starts there. A
-/// note cut at the start begins there and does not slide.
-pub fn unroll(r: &Roll, from: i64, len: i64) -> Roll {
-    let period = r.bars * TICKS_PER_BAR;
-    let mut notes = vec![];
-    if period > 0 {
-        let mut rep = from.div_euclid(period) - 1;
-        while rep * period < from + len {
-            for n in &r.notes {
-                let a = rep * period + n.start;
-                let b = a + n.len;
-                let (s, e) = (a.max(from), b.min(from + len));
-                if e > s {
-                    let mut m = *n;
-                    m.start = s - from;
-                    m.len = e - s;
-                    if a < from {
-                        m.slide = false;
-                    }
-                    notes.push(m);
-                }
-            }
-            rep += 1;
-        }
-    }
-    Roll { bars: ((len + TICKS_PER_BAR - 1) / TICKS_PER_BAR).max(1), notes }
+/// The notes a clip plays from tick `from` for `len` ticks, as notes from `from`: the text
+/// repeated, each pass on the bars it lands on (`Text::played`). The text must read.
+pub fn played(text: &str, meter: &Meter, from: i64, len: i64) -> Result<Vec<Note>, String> {
+    Ok(Text::read(text)?.played(meter, from, len))
 }
 
 #[cfg(test)]
@@ -598,6 +892,15 @@ mod tests {
 
     fn key(k: &str) -> Key {
         Key::parse(k).unwrap()
+    }
+
+    /// The meter of a clip that starts at song bar `first` in a song with these signatures.
+    fn song(first: i64, marks: &[(i64, i64, i64)]) -> Meter {
+        Meter::new(first, marks.to_vec())
+    }
+
+    fn spans(notes: &[Note]) -> Vec<(i64, i64)> {
+        notes.iter().map(|n| (n.start, n.len)).collect()
     }
 
     #[test]
@@ -609,10 +912,15 @@ mod tests {
         assert_eq!((r.notes[2].start, r.notes[2].len, r.notes[2].pitch.octave), (192 + 96, 96, -1));
         assert!(r.notes.iter().all(|n| n.vel == 127 && n.pan == 0 && n.fine == 0 && !n.mute && !n.slide));
         assert!(parse("1 2 3").is_ok());
-        assert!(parse("1 2 3 4 5").unwrap_err().contains("bar 1 has 5 steps"));
+        assert_eq!(
+            parse("1 2 3 4 5").unwrap_err(),
+            "bar 1 has 5 steps, 1 fewer than 6; a 4/4 bar takes 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps. The bar: 1 2 3 4 5"
+        );
         assert_eq!(parse("1 x").unwrap_err(), bad_token("x"));
         assert!(parse("0").unwrap_err().contains("scale degrees start at 1"));
         assert_eq!(parse(" ").unwrap_err(), "note text is empty");
+        // the step counts of a 4/4 bar are the old list
+        assert_eq!(steps_for(TICKS_PER_BAR), NOTE_STEPS);
     }
 
     #[test]
@@ -696,6 +1004,10 @@ mod tests {
         assert!(line.ends_with("C#1 at 1:3.3333 (+4 more)"), "{line}");
         assert_eq!(line.matches(" at ").count(), 8);
         assert_eq!(at_text(192 + 72), "2:2.5");
+        // in 3/4 the second bar starts 3 beats in
+        let m = song(1, &[(1, 3, 4)]);
+        assert_eq!(outside_line_on("1 b2 b3 | n3 . .", &m, "C minor", 2).unwrap(), "outside C minor: C#2 at 1:2, E2 at 2:1");
+        assert_eq!(at_text_on(&m, 144 + 72), "2:2.5");
     }
 
     #[test]
@@ -724,15 +1036,126 @@ mod tests {
     }
 
     #[test]
-    fn plain_and_unroll() {
+    fn three_four() {
+        let m = song(1, &[(1, 3, 4)]);
+        assert_eq!(steps_for(144), [1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36, 48, 72, 144]);
+        let r = parse_on("1 2 3 | 4 . 5 . 6 .", &m, Fit::Exact).unwrap();
+        assert_eq!(spans(&r.notes), [(0, 48), (48, 48), (96, 48), (144, 48), (192, 48), (240, 48)]);
+        assert!(parse_on("1 2 3 4 5 6 7 8 9", &m, Fit::Exact).is_ok());
+        assert_eq!(
+            parse_on("1 | 1 2 3 4 5", &m, Fit::Exact).unwrap_err(),
+            "bar 2 has 5 steps, 1 fewer than 6; it lands on bar 2, which is 3/4 and takes 1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36, 48, 72 or 144 steps. The bar: 1 2 3 4 5"
+        );
+        // 32 steps don't divide a 3/4 bar: refused when written, loaded from an old save
+        let old = format!("1 {}", vec!["2"; 31].join(" "));
+        assert!(parse_on(&old, &m, Fit::Exact).unwrap_err().starts_with("bar 1 has 32 steps, 4 fewer than 36"));
+        let r = parse_on(&old, &m, Fit::Loaded).unwrap();
+        assert_eq!(r.notes.len(), 32);
+        // each step starts on the nearest tick: 144 / 32 = 4.5 ticks a step
+        assert_eq!(spans(&r.notes[..3]), [(0, 5), (5, 4), (9, 5)]);
+        assert_eq!(r.notes.iter().map(|n| n.len).sum::<i64>(), 144);
+        // written back, it takes a count that divides the bar: the rounded steps need all 144
+        let w = write_on(&m, 1, &r.notes, &[]);
+        assert_eq!(w.split(' ').count(), 144);
+        assert!(parse_on(&w, &m, Fit::Exact).is_ok());
+        assert_eq!(write_on(&m, 2, &parse_on("1 2 3 | 4 . 5 . 6 .", &m, Fit::Exact).unwrap().notes, &[]), "1 2 3 | 4 5 6");
+    }
+
+    #[test]
+    fn five_four_and_seven_eight() {
+        let m = song(3, &[(3, 5, 4)]);
+        assert_eq!(steps_for(240), [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 16, 20, 24, 30, 40, 48, 60, 80, 120, 240]);
+        let r = parse_on("1 2 3 4 5", &m, Fit::Exact).unwrap();
+        assert_eq!(spans(&r.notes), [(0, 48), (48, 48), (96, 48), (144, 48), (192, 48)]);
+        let r = parse_on("1 . 2 . 3 . 4 . 5 .", &m, Fit::Exact).unwrap();
+        assert_eq!(spans(&r.notes), [(0, 48), (48, 48), (96, 48), (144, 48), (192, 48)]);
+        assert_eq!(write_on(&m, 1, &r.notes, &[]), "1 2 3 4 5");
+        assert_eq!(write_on(&m, 1, &r.notes, &[10]), "1 . 2 . 3 . 4 . 5 .");
+        assert!(parse_on("1 2 3 4 5 6 7", &m, Fit::Exact).unwrap_err().contains("it lands on bar 3, which is 5/4"));
+        let m = song(1, &[(1, 7, 8)]);
+        assert_eq!(steps_for(168), [1, 2, 3, 4, 6, 7, 8, 12, 14, 21, 24, 28, 42, 56, 84, 168]);
+        let r = parse_on("1 . 2 . 3 . 4", &m, Fit::Exact).unwrap();
+        assert_eq!(spans(&r.notes), [(0, 48), (48, 48), (96, 48), (144, 24)]);
+        assert_eq!(write_on(&m, 1, &r.notes, &[]), "1 . 2 . 3 . 4");
+        assert!(parse_on("1 2 3 4 5 6 7 8 9 10 11 12 13 14", &m, Fit::Exact).is_ok());
+        assert!(parse_on("1 2 3 4 5", &m, Fit::Exact).is_err());
+    }
+
+    #[test]
+    fn a_change_in_the_middle_and_repeats() {
+        // the clip starts at bar 3; bar 4 turns to 3/4 and bar 6 back to 4/4
+        let m = song(3, &[(4, 3, 4), (6, 4, 4)]);
+        assert_eq!((0..5).map(|k| m.len(k)).collect::<Vec<_>>(), [192, 144, 144, 192, 192]);
+        assert_eq!((0..5).map(|k| m.start(k)).collect::<Vec<_>>(), [0, 192, 336, 480, 672]);
+        assert_eq!(m.bar_at(335), (1, 143));
+        assert_eq!(m.bar_at(336), (2, 0));
+        assert_eq!(m.bar_at(700), (4, 28));
+        assert_eq!(m.bars_for(337), 3);
+        // two bars of text over five bars: each pass follows the bars it lands on
+        let t = Text::read("1 . 2 . | 3 . 4 .").unwrap();
+        t.fit(&m, 5, Fit::Exact).unwrap();
+        let got: Vec<(i64, i64, i64)> = t.played(&m, 0, 864).iter().map(|n| (n.start, n.len, n.pitch.degree)).collect();
+        assert_eq!(
+            got,
+            [(0, 96, 1), (96, 96, 2), (192, 72, 3), (264, 72, 4), (336, 72, 1), (408, 72, 2), (480, 96, 3), (576, 96, 4), (672, 96, 1), (768, 96, 2)]
+        );
+        // a window in the middle starts at its own tick 0; a note cut at its start does not slide
+        let t = Text::read("~1 . 2 . | 3 . 4 .").unwrap();
+        let got: Vec<(i64, i64, bool)> = t.played(&m, 300, 100).iter().map(|n| (n.start, n.len, n.slide)).collect();
+        assert_eq!(got, [(0, 36, false), (36, 64, true)]);
+        // a text whose second pass doesn't fit names the song bar it lands on, old save or not
+        let t = Text::read("1 | 1 2 3 4 5 6 7 8 9").unwrap();
+        let e = "bar 2 has 9 steps, 1 more than 8; it lands on bar 6, which is 4/4 and takes 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps. The bar: 1 2 3 4 5 6 7 8 9";
+        assert_eq!(t.fit(&m, 4, Fit::Exact).unwrap_err(), e);
+        assert_eq!(t.fit(&m, 4, Fit::Loaded).unwrap_err(), e);
+        t.fit(&m, 3, Fit::Exact).unwrap();
+        // writing follows the bars too
+        let r = Text::read("1 . 2 . | 3 . 4 . | 1 . 2 . | 3 . 4 . | 1 . 2 .").unwrap().roll(&m);
+        assert_eq!(write_on(&m, 5, &r.notes, &[]), "1 2 | 3 4 | 1 2 | 3 4 | 1 2");
+        // the same meter seen from bar 2 of the clip
+        assert_eq!(m.from_bar(1).len(0), 144);
+        assert_eq!(m.from_bar(1).start(2), 288);
+    }
+
+    #[test]
+    fn four_four_unchanged() {
+        // a 4/4 song meter is the plain one, to the tick
+        let m = song(5, &[(1, 4, 4)]);
+        for t in ["1 . 2 . | 3 4 5 6 7 8", "1 2 3 | 1 . . . . . . . . . . . 2 . . . . . . . . . . ."] {
+            assert_eq!(parse_on(t, &m, Fit::Exact).unwrap(), parse(t).unwrap());
+            let tx = Text::read(t).unwrap();
+            assert_eq!(tx.played(&m, 0, 192 * 7), tx.played(&Meter::common(), 0, 192 * 7));
+        }
+        assert_eq!(m.start(3), 576);
+        assert_eq!(m.bar_at(1000), (5, 40));
+        // a song with no signatures at all is the plain meter
+        assert!(song(1, &[]).is_common());
+        assert!(!song(1, &[(2, 3, 4)]).is_common());
+    }
+
+    #[test]
+    fn feel_follows_the_bars() {
+        let m = song(1, &[(2, 3, 4)]);
+        let cells = [4, 6];
+        let feel = Feel { swing: 75.0, accent: vec![1.0, 0.5] };
+        // bar 1 is 4/4 with 4 steps (48 ticks), bar 2 is 3/4 with 6 steps (24 ticks)
+        assert_eq!(feel.delay(&m, &cells, 48), 0.5);
+        assert_eq!(feel.delay(&m, &cells, 192 + 24), 0.25);
+        assert_eq!(feel.delay(&m, &cells, 192 + 48), 0.0);
+        // the third bar is 3/4 too and plays the text's first bar again: 4 steps of 36 ticks
+        assert_eq!(feel.delay(&m, &cells, 336 + 36), 0.375);
+        let n = Note::plain(336 + 36, 36, key("C major").spell(60, 4));
+        assert_eq!(feel.velocity(&m, &cells, &n), 64);
+    }
+
+    #[test]
+    fn played_matches_the_old_unroll() {
+        let r = Text::read("1 . 2 . | 3 . . .").unwrap();
+        // from beat 1 of the first bar for 2 bars: 1 is cut, then 2, 3, then the text again
+        let got: Vec<(i64, i64, i64)> = r.played(&Meter::common(), 48, 384).iter().map(|n| (n.start, n.len, n.pitch.degree)).collect();
+        assert_eq!(got, [(0, 48, 1), (48, 96, 2), (144, 192, 3), (336, 48, 1)]);
         assert!(is_plain("1 . . - | 1 . 5, ."));
         assert!(!is_plain("1v90 . . -"));
         assert!(!is_plain("1 ; 3"));
-        let r = parse("1 . 2 . | 3 . . .").unwrap();
-        // from beat 1 of the first bar for 2 bars: 1 is cut, then 2, 3, then the text again
-        let u = unroll(&r, 48, 384);
-        let got: Vec<(i64, i64, i64)> = u.notes.iter().map(|n| (n.start, n.len, n.pitch.degree)).collect();
-        assert_eq!(got, [(0, 48, 1), (48, 96, 2), (144, 192, 3), (336, 48, 1)]);
-        assert_eq!(u.bars, 2);
     }
 }

@@ -3,7 +3,7 @@
 //! back, so the song file keeps one format.
 
 use super::*;
-use crate::roll::{self, Key, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
+use crate::roll::{self, Key, Meter, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
 use crate::song::Clip;
 
 mod tools;
@@ -22,25 +22,34 @@ fn ticks(text: &str, what: &str) -> CR<i64> {
     Ok(k.round() as i64)
 }
 
-/// `bar:beat` in the clip (1:1 is its start) -> ticks from the start of the clip.
-fn clip_at(text: &str, what: &str) -> CR<i64> {
+/// `bar:beat` in the clip (1:1 is its start) -> ticks from the start of the clip. Each bar of
+/// the clip is as long as the song bar it lands on (`meter`).
+fn clip_at(text: &str, what: &str, meter: &Meter) -> CR<i64> {
     let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
     let Some(m) = r.captures(py::strip(text)) else {
         return bad(format!("{what} '{text}': write bar:beat in the clip, like 1:1 or 2:3.5"));
     };
     let bar: i64 = m[1].parse().unwrap_or(i64::MAX / 1024);
     let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
-    if bar < 1 || !(1.0..5.0).contains(&beat) {
+    if bar < 1 {
         return bad(format!("{what} '{text}': bars start at 1 and beats run 1 to 4.99"));
     }
-    let k = (bar - 1) as f64 * TICKS_PER_BAR as f64 + (beat - 1.0) * TICKS_PER_BEAT as f64;
+    let len = meter.len(bar - 1);
+    let beats = len as f64 / TICKS_PER_BEAT as f64;
+    if !(1.0..1.0 + beats).contains(&beat) {
+        if len == TICKS_PER_BAR {
+            return bad(format!("{what} '{text}': bars start at 1 and beats run 1 to 4.99"));
+        }
+        let (n, d) = meter.sig(bar - 1);
+        return bad(format!("{what} '{text}': bar {bar} of the clip is {n}/{d}, so its beats run 1 to {}", py::g(py::round(beats + 0.99, 4))));
+    }
+    let k = meter.start(bar - 1) as f64 + (beat - 1.0) * TICKS_PER_BEAT as f64;
     if (k - k.round()).abs() > 0.05 {
         return bad(format!("{what} '{text}': notes fall on a 1/48-beat grid"));
     }
     Ok(k.round() as i64)
 }
 
-use crate::roll::at_text;
 
 fn beats_text(t: i64) -> String {
     let b = py::g(py::round(t as f64 / TICKS_PER_BEAT as f64, 4));
@@ -130,11 +139,12 @@ fn pitch_of(t: &str, key: &Key, octave: i64) -> CR<i64> {
     }
 }
 
-/// Quantize grid: a note value (1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar) or beats (0.5b).
-fn grid_of(t: &str) -> CR<i64> {
+/// Quantize grid: a note value (1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar) or beats (0.5b). `bar`
+/// is the clip's bar, which `bar` gives when every bar of the clip is as long.
+fn grid_of(t: &str, bar: Option<i64>) -> CR<i64> {
     let s = py::lower(py::strip(t));
     if s == "bar" {
-        return Ok(TICKS_PER_BAR);
+        return bar.ok_or_else(|| CmdError::Bad("grid=bar: the clip's bars change length at a time signature change; give beats instead, like 3b".into()));
     }
     if let Some(b) = s.strip_suffix('b') {
         let k = ticks(b, "grid")?;
@@ -194,7 +204,6 @@ pub(super) fn find_clip(song: &Song, track: &str, where_: &str, pick: Option<&st
     }
 }
 
-/// Clip length in ticks.
 /// The pattern and part `roll <track> pattern:<name>` edits.
 fn pattern_part(song: &Song, track: &str, name: &str) -> CR<(usize, usize)> {
     let Some(pi) = song.patterns.iter().position(|p| p.name == name) else { return bad(format!("no pattern '{name}'")) };
@@ -214,29 +223,30 @@ fn stand_in(p: &crate::song::Pattern, ni: usize) -> Clip {
     c
 }
 
-fn clip_ticks(c: &Clip) -> i64 {
+/// Clip length in ticks.
+fn clip_ticks(song: &Song, c: &Clip) -> i64 {
     let beats = match c.beats {
         Some(b) => b.v,
-        None => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
+        None => song.timing().span_beats(c.bars[0], c.bars[1]) - (c.beat.v - 1.0),
     };
     (beats * TICKS_PER_BEAT as f64).round() as i64
 }
 
-/// The text repeated to `bars` bars (cut when shorter).
-fn tile(r: &Roll, bars: i64) -> Roll {
-    roll::unroll(r, 0, bars * TICKS_PER_BAR)
+/// The text repeated to `bars` bars (cut when shorter), each pass on the bars it lands on.
+fn tile(meter: &Meter, r: &Roll, bars: i64) -> Roll {
+    let text = roll::write_on(meter, r.bars, &r.notes, &[]);
+    let notes = roll::played(&text, meter, 0, meter.start(bars)).unwrap_or_default();
+    Roll { bars, notes }
 }
 
-/// The text long enough for notes up to `end` ticks: the next multiple of its bars, so the clip
-/// sounds the same where nothing was changed.
-fn grow_for(r: Roll, end: i64) -> Roll {
-    let have = r.bars * TICKS_PER_BAR;
-    if end <= have {
-        return r;
+/// The number of bars the text needs for notes up to `end` ticks: the next multiple of its bars,
+/// so the clip sounds the same where nothing was changed.
+fn grow_for(meter: &Meter, bars: i64, end: i64) -> i64 {
+    if end <= meter.start(bars) {
+        return bars;
     }
-    let need = (end + TICKS_PER_BAR - 1) / TICKS_PER_BAR;
-    let bars = ((need + r.bars - 1) / r.bars) * r.bars;
-    tile(&r, bars)
+    let need = meter.bars_for(end);
+    ((need + bars - 1) / bars) * bars
 }
 
 pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -286,14 +296,19 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let floors = if part.is_none() && !song.clip_feel(&c).is_plain() { c.notes.as_deref().map(roll::bar_floors).unwrap_or_default() } else { vec![] };
     let oct = c.octave;
     let text = c.notes.clone().unwrap_or_default();
-    let r = roll::parse(&text).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
+    // a clip's text spans the song bars it lands on; a pattern's notes are 4/4
+    let meter = if part.is_some() { Meter::common() } else { song.clip_meter(&c) };
+    let at_text = |t: i64| roll::at_text_on(&meter, t);
+    let r = roll::parse_on(&text, &meter, roll::Fit::Loaded).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
     let list = roll::sorted(&r.notes, &key, oct);
     let head = match part {
         Some((pi, _)) => format!("pattern {} notes on {track}", song.patterns[pi].name),
         None => format!("clip [{idx}] on {track}"),
     };
     let action = x.pos.get(2).map(|s| py::lower(s));
-    let limit = clip_ticks(&c);
+    let limit = clip_ticks(song, &c);
+    // the clip's bar for grid=bar, when all its bars are as long
+    let bar_grid = (0..meter.bars_for(limit)).all(|k| meter.len(k) == meter.len(0)).then(|| meter.len(0));
     let check_place = |n: &Note| -> CR<()> {
         if n.start < 0 {
             return bad("a note would start before the clip");
@@ -373,7 +388,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             if pos.len() != 2 {
                 return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [pan=] [fine=] [release=] [mute] [slide]");
             }
-            let start = clip_at(&pos[0], "at")?;
+            let start = clip_at(&pos[0], "at", &meter)?;
             let len = match x.kv.get("len") {
                 Some(l) => ticks(l, "len")?,
                 None => TICKS_PER_BEAT / 4,
@@ -454,7 +469,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             let w = which(&pos[0], notes.len())?;
             let k = w.len();
-            let ats = x.kv.get("at").map(|v| per_note(v, k, "at", |t| clip_at(t, "at"))).transpose()?;
+            let ats = x.kv.get("at").map(|v| per_note(v, k, "at", |t| clip_at(t, "at", &meter))).transpose()?;
             let lens = x.kv.get("len").map(|v| per_note(v, k, "len", |t| ticks(t, "len"))).transpose()?;
             let vels = x.kv.get("vel").map(|v| per_note(v, k, "vel", vel_of)).transpose()?;
             let pans = x.kv.get("pan").map(|v| per_note(v, k, "pan", pan_of)).transpose()?;
@@ -512,7 +527,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad("roll <track> <bar> slice <notes> <bar:beat>");
             }
             let w = which(&pos[0], notes.len())?;
-            let t = clip_at(&pos[1], "at")?;
+            let t = clip_at(&pos[1], "at", &meter)?;
             let mut cut = 0;
             for &i in &w {
                 let n = notes[i];
@@ -533,7 +548,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad("roll <track> <bar> quantize <notes|all> [grid=1/16] [strength=100%] [len]");
             }
             let w = which(&pos[0], notes.len())?;
-            let g = x.kv.get("grid").map(|v| grid_of(v)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
+            let g = x.kv.get("grid").map(|v| grid_of(v, bar_grid)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
             let k = x.kv.get("strength").map(|v| pct(v)).transpose()?.unwrap_or(1.0);
             let snap = |t: i64| -> i64 {
                 let q = ((t as f64 / g as f64).round() as i64) * g;
@@ -592,12 +607,12 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let o = match action.as_str() {
                 "chop" => {
                     let parts = x.kv.get("parts").map(|t| whole(t, "parts", 2, 64)).transpose()?;
-                    let grid = x.kv.get("grid").map(|t| grid_of(t)).transpose()?;
+                    let grid = x.kv.get("grid").map(|t| grid_of(t, bar_grid)).transpose()?;
                     tools::chop(&notes, &w, parts, grid)?
                 }
                 "arp" => {
                     let dir = tools::dir_of(x.kv.get("dir"), true)?;
-                    let rate = x.kv.get("rate").map(|t| grid_of(t)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
+                    let rate = x.kv.get("rate").map(|t| grid_of(t, bar_grid)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
                     tools::arp(&notes, &w, &mid, dir, rate, tools::seed_of(x.kv.get("seed"))?)?
                 }
                 "strum" => {
@@ -653,10 +668,10 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let Some(n) = n.filter(|_| pos.len() == 1) else {
                 return bad("roll <track> <bar> bars <n>: the note text's length in bars, 1 or more");
             };
-            if n * TICKS_PER_BAR > limit + TICKS_PER_BAR - 1 {
+            if meter.start(n - 1) >= limit {
                 return bad(format!("the clip is {} long; the note text can't be longer", beats_text(limit)));
             }
-            let t = tile(&Roll { bars, notes }, n);
+            let t = tile(&meter, &Roll { bars, notes }, n);
             notes = roll::sorted(&t.notes, &key, oct);
             bars = n;
             what = format!("note text is {n} bar{} long", if n == 1 { "" } else { "s" });
@@ -664,22 +679,21 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip or bars")),
     }
     let end = notes.iter().map(|n| n.start + n.len).max().unwrap_or(0);
-    let grown = grow_for(Roll { bars, notes: vec![] }, end).bars;
+    let grown = grow_for(&meter, bars, end);
     if grown != bars {
         // keep the clip sounding the same where nothing changed: repeat the old text first
-        let old = tile(&Roll { bars, notes: list.clone() }, grown);
-        let mut extra: Vec<Note> = old.notes.into_iter().filter(|n| n.start >= bars * TICKS_PER_BAR).collect();
-        let changed_start = bars * TICKS_PER_BAR;
-        extra.retain(|n| n.start >= changed_start);
+        let old = tile(&meter, &Roll { bars, notes: list.clone() }, grown);
+        let changed_start = meter.start(bars);
+        let mut extra: Vec<Note> = old.notes.into_iter().filter(|n| n.start >= changed_start).collect();
         // a repeat of an old note where the action already put the same note is left out
         extra.retain(|e| !notes.iter().any(|n| n.start == e.start && key.midi(&n.pitch, oct) == key.midi(&e.pitch, oct)));
         notes.extend(extra);
         bars = grown;
     }
     let sorted = roll::sorted(&notes, &key, oct);
-    let new_text = roll::write_on(bars, &sorted, &floors);
-    let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
-    let outside = if pitched && pitches_matter { roll::outside_line(&new_text, &key_text, oct) } else { None };
+    let new_text = roll::write_on(&meter, bars, &sorted, &floors);
+    let count = sorted.iter().filter(|n| n.start < meter.start(bars)).count();
+    let outside = if pitched && pitches_matter { roll::outside_line_on(&new_text, &meter, &key_text, oct) } else { None };
     if new_text != text {
         match part {
             Some((pi, ni)) => {

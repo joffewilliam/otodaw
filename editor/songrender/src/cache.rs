@@ -264,6 +264,11 @@ fn tempo_marks_key(song: &Song) -> String {
     for g in &song.sigs {
         s.push_str(&format!(" s{}={}/{}", g.bar, g.num, g.den));
     }
+    // note text follows the signatures since this mark; renders cached before it laid every text
+    // bar as 4 beats. Songs with no signatures keep their keys.
+    if !song.sigs.is_empty() {
+        s.push_str(" notes-follow-bars");
+    }
     s
 }
 

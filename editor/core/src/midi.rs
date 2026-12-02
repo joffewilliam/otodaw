@@ -714,9 +714,22 @@ pub fn take_notes(take: &MidiTake, tempo: &Tempo) -> Vec<BeatNote> {
 }
 
 /// The key a clip starting at a bar (1-based) reads its scale degrees against: one key for the
-/// whole song, or a song with keys on its sections.
+/// whole song, or a song with keys on its sections. Also the song's bars, which a key alone
+/// gives as 4/4 throughout.
 pub trait KeyAt {
     fn key_at(&self, bar: i64) -> String;
+    /// The bar (1-based) that holds a beat (beats from the song start).
+    fn bar_of(&self, beat: f64) -> i64 {
+        (beat / 4.0 + 1e-9).floor() as i64 + 1
+    }
+    /// The beat a bar (1-based) starts at.
+    fn bar_beat(&self, bar: i64) -> f64 {
+        (bar - 1) as f64 * 4.0
+    }
+    /// The bars a note clip that starts at `bar` lands on.
+    fn meter_at(&self, _bar: i64) -> roll::Meter {
+        roll::Meter::common()
+    }
 }
 
 impl KeyAt for str {
@@ -729,22 +742,37 @@ impl KeyAt for music_model::song::Song {
     fn key_at(&self, bar: i64) -> String {
         self.key_at_bar(bar).to_string()
     }
+    fn bar_of(&self, beat: f64) -> i64 {
+        if self.sigs.is_empty() {
+            return (beat / 4.0 + 1e-9).floor() as i64 + 1;
+        }
+        (self.timing().bar_at_beat(beat) + 1e-9).floor() as i64
+    }
+    fn bar_beat(&self, bar: i64) -> f64 {
+        if self.sigs.is_empty() {
+            return (bar - 1) as f64 * 4.0;
+        }
+        self.timing().beat_at(bar as f64)
+    }
+    fn meter_at(&self, bar: i64) -> roll::Meter {
+        roll::Meter::new(bar, self.sigs.iter().map(|s| (s.bar, s.num, s.den)).collect())
+    }
 }
 
 /// The `clip` command for notes: a note clip from the bar that holds the first note, as long as
 /// the bars the notes reach, with the notes at 1/48 beat. None when there are no notes.
 pub fn clip_line<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], mute: bool) -> Result<Option<String>, String> {
-    Ok(clip_line_at(track, song_key, notes, mute)?.map(|(l, _)| l))
+    Ok(clip_line_at(track, song_key, notes, mute)?.map(|(l, _, _)| l))
 }
 
-/// `clip_line` and the beat the clip starts at.
-fn clip_line_at<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], mute: bool) -> Result<Option<(String, f64)>, String> {
+/// `clip_line`, the beat the clip starts at and its bar.
+fn clip_line_at<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], mute: bool) -> Result<Option<(String, f64, i64)>, String> {
     let first = notes.iter().filter(|n| n.len > 0.0 && n.start >= 0.0).map(|n| n.start).fold(f64::INFINITY, f64::min);
     if !first.is_finite() {
         return Ok(None);
     }
-    let from = (first / 4.0 + 1e-9).floor() * 4.0;
-    clip_line_from(track, song_key, notes, from, mute).map(|l| Some((l, from)))
+    let bar = song_key.bar_of(first);
+    clip_line_from(track, song_key, notes, bar, mute).map(|l| Some((l, song_key.bar_beat(bar), bar)))
 }
 
 /// Pitch wheel moves closer than this (semitones, at the default bend range of 2) to the thinned
@@ -779,13 +807,13 @@ pub fn take_bend(take: &MidiTake, tempo: &Tempo, from: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// The `roll ... bend points` line for the clip at `index` that starts at beat `from`, or None
+/// The `roll ... bend points` line for the clip at `index` that starts at bar `bar`, or None
 /// when the wheel never moved from rest.
-fn bend_line(track: &str, from: f64, index: usize, pts: &[(f64, f64)]) -> Option<String> {
+fn bend_line(track: &str, bar: i64, index: usize, pts: &[(f64, f64)]) -> Option<String> {
     if pts.iter().all(|p| p.1 == 0.0) {
         return None;
     }
-    let mut line = format!("roll {} {} clip={index} bend points", word(track), (from / 4.0).round() as i64 + 1);
+    let mut line = format!("roll {} {bar} clip={index} bend points", word(track));
     let mut last = -1.0;
     for &(b, v) in pts {
         let b = (b * 1e6).round() / 1e6;
@@ -841,11 +869,11 @@ pub fn take_lanes(take: &MidiTake, tempo: &Tempo, from: f64) -> Vec<(String, Vec
 pub const LANE_TOL: f64 = 1.0;
 
 /// The `roll ... lane <name> points` line for one recorded lane, or None when it never left 0.
-fn lane_line(track: &str, from: f64, index: usize, name: &str, pts: &[(f64, f64)]) -> Option<String> {
+fn lane_line(track: &str, bar: i64, index: usize, name: &str, pts: &[(f64, f64)]) -> Option<String> {
     if pts.iter().all(|p| p.1 == 0.0) {
         return None;
     }
-    let mut line = format!("roll {} {} clip={index} lane {name} points", word(track), (from / 4.0).round() as i64 + 1);
+    let mut line = format!("roll {} {bar} clip={index} lane {name} points", word(track));
     let mut last = -1.0;
     for &(b, v) in pts {
         let b = (b * 1e6).round() / 1e6;
@@ -856,19 +884,21 @@ fn lane_line(track: &str, from: f64, index: usize, name: &str, pts: &[(f64, f64)
     Some(line)
 }
 
-/// The same with the clip starting at beat `from` (a bar line at or before the first note).
-fn clip_line_from<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], from: f64, mute: bool) -> Result<String, String> {
+/// The same with the clip starting at bar `bar` (at or before the first note). Its note text
+/// follows the song's bars from there (`roll::Meter`).
+fn clip_line_from<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], bar: i64, mute: bool) -> Result<String, String> {
+    let from = song_key.bar_beat(bar);
+    let meter = song_key.meter_at(bar);
     let notes: Vec<&BeatNote> = notes.iter().filter(|n| n.len > 0.0 && n.start >= from).collect();
     if notes.is_empty() {
         return Err("There are no notes.".into());
     }
-    let song_key = song_key.key_at((from / 4.0).round() as i64 + 1);
+    let song_key = song_key.key_at(bar);
     if song_key.trim().is_empty() {
         return Err("the song has no key yet; set it first: song key=\"C minor\"".into());
     }
     let key = Key::parse(&song_key)?;
     let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
-    let bars = (((end - from) / 4.0 - 1e-9).ceil() as i64).max(1);
     let low = notes.iter().map(|n| n.key as i64).min().unwrap();
     let octave = low.div_euclid(12) - 1;
     let tick = |beat: f64| ((beat - from) * TICKS_PER_BEAT as f64).round() as i64;
@@ -882,8 +912,11 @@ fn clip_line_from<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNot
             r
         })
         .collect();
-    let text = roll::write(bars, &roll::sorted(&rn, &key, octave));
-    let mut line = format!("clip {} {} notes {} beats={}", crate::daw::quote(track), (from / 4.0).round() as i64 + 1, crate::daw::quote(&text), bars * 4);
+    // the fewest whole bars that hold the notes (a billionth of a bar over a bar line adds none)
+    let bars = meter.bars_for(((end - from) * TICKS_PER_BEAT as f64 - 1.92e-7).ceil() as i64);
+    let text = roll::write_on(&meter, bars, &roll::sorted(&rn, &key, octave), &[]);
+    let beats = meter.start(bars) as f64 / TICKS_PER_BEAT as f64;
+    let mut line = format!("clip {} {bar} notes {} beats={}", crate::daw::quote(track), crate::daw::quote(&text), num(beats));
     if octave != 1 {
         line.push_str(&format!(" octave={octave}"));
     }
@@ -901,28 +934,28 @@ fn clip_line_from<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNot
 /// bend points` line after its clip line. The song has `clips` clips before the lines run (a new
 /// clip goes at the end), so the line names its clip by index: loop passes start at one bar.
 pub fn take_lines<K: KeyAt + ?Sized>(track: &str, song_key: &K, tempo: &Tempo, takes: &[MidiTake], clips: usize, group: &str) -> Result<Vec<String>, String> {
-    let mut made: Vec<(String, Vec<(f64, f64)>, f64, Vec<(String, Vec<(f64, f64)>)>)> = vec![];
+    let mut made: Vec<(String, Vec<(f64, f64)>, i64, Vec<(String, Vec<(f64, f64)>)>)> = vec![];
     let last = takes.len().saturating_sub(1);
     for (k, t) in takes.iter().enumerate() {
-        if let Some((l, from)) = clip_line_at(track, song_key, &take_notes(t, tempo), k != last)? {
+        if let Some((l, from, bar)) = clip_line_at(track, song_key, &take_notes(t, tempo), k != last)? {
             let bend = take_bend(t, tempo, from);
             let lanes = take_lanes(t, tempo, from);
-            made.push((l, bend, from, lanes));
+            made.push((l, bend, bar, lanes));
         }
     }
     // several passes are takes of one group, numbered in the order they were played
     let several = made.len() > 1;
     let mut out = vec![];
-    for (n, (mut l, bend, from, lanes)) in made.into_iter().enumerate() {
+    for (n, (mut l, bend, bar, lanes)) in made.into_iter().enumerate() {
         if several {
             l.push_str(&format!(" take={group}:{}", n + 1));
         }
         out.push(l);
-        if let Some(b) = bend_line(track, from, clips + n, &bend) {
+        if let Some(b) = bend_line(track, bar, clips + n, &bend) {
             out.push(b);
         }
         for (name, pts) in &lanes {
-            if let Some(b) = lane_line(track, from, clips + n, name, pts) {
+            if let Some(b) = lane_line(track, bar, clips + n, name, pts) {
                 out.push(b);
             }
         }
@@ -1038,12 +1071,13 @@ fn read_track(b: &[u8], ppq: f64, out: &mut Vec<BeatNote>) -> Result<(), String>
 /// The command that adds a MIDI file's notes to `track` from bar `at_bar` (1-based). The file's
 /// beat 0 lands on that bar, so a file that starts with a rest keeps it.
 pub fn import_line<K: KeyAt + ?Sized>(track: &str, song_key: &K, notes: &[BeatNote], at_bar: i64) -> Result<String, String> {
-    let shift = (at_bar.max(1) - 1) as f64 * 4.0;
+    let at_bar = at_bar.max(1);
+    let shift = song_key.bar_beat(at_bar);
     let moved: Vec<BeatNote> = notes.iter().map(|n| BeatNote { start: n.start + shift, ..*n }).collect();
     if !moved.iter().any(|n| n.len > 0.0) {
         return Err("The MIDI file has no notes.".into());
     }
-    clip_line_from(track, song_key, &moved, shift, false)
+    clip_line_from(track, song_key, &moved, at_bar, false)
 }
 
 /// The track plays an instrument (built-in or plugin): its note clips need no sample.
@@ -1113,10 +1147,10 @@ mod tests {
         }
         assert!((pts.last().unwrap().1).abs() < 1e-9, "ends at rest");
         // the line names the clip by index, beats from the clip start, semitones
-        let line = bend_line("keys", 4.0, 3, &pts).unwrap();
+        let line = bend_line("keys", 2, 3, &pts).unwrap();
         assert!(line.starts_with("roll keys 2 clip=3 bend points 0,0 1,0 "), "{line}");
         // a wheel that never left rest makes no line; one moved before the clip starts holds there
-        assert!(bend_line("keys", 4.0, 0, &take_bend(&bend_take(&[(0, 0), (500, 0)]), &tempo, 4.0)).is_none());
+        assert!(bend_line("keys", 2, 0, &take_bend(&bend_take(&[(0, 0), (500, 0)]), &tempo, 4.0)).is_none());
         let early = take_bend(&bend_take(&[(0, 4096)]), &tempo, 4.0);
         assert_eq!(early, vec![(0.0, 1.0)]);
     }
@@ -1144,10 +1178,10 @@ mod tests {
         assert_eq!(lanes[2].1.last().copied(), Some((2.0, 90.0)));
         assert_eq!(lanes[3].1.last().copied(), Some((2.5, 12.0)));
         // the line names the clip by index, beats from the clip start, values 0 to 127
-        let line = lane_line("keys", 4.0, 3, "pressure:60", &lanes[3].1).unwrap();
+        let line = lane_line("keys", 2, 3, "pressure:60", &lanes[3].1).unwrap();
         assert_eq!(line, "roll keys 2 clip=3 lane pressure:60 points 0,0 2.5,12");
         // a controller that never left 0 makes no line
-        assert!(lane_line("keys", 4.0, 3, "cc1", &[(0.0, 0.0), (1.0, 0.0)]).is_none());
+        assert!(lane_line("keys", 2, 3, "cc1", &[(0.0, 0.0), (1.0, 0.0)]).is_none());
     }
 
     #[test]

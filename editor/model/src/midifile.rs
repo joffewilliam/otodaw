@@ -123,27 +123,35 @@ fn clip_notes(song: &Song, track: &str, chan: u8, win0: f64, win1: f64) -> Resul
         }
         let key = roll::Key::parse(song.clip_key(c))?;
         let feel = song.clip_feel(c);
-        let voices = roll::voices(c.notes.as_deref().unwrap_or(""))?;
+        let text = roll::Text::read(c.notes.as_deref().unwrap_or(""))?;
+        let meter = song.clip_meter(c);
         let c0 = tm.beat_at(c.bars[0] as f64) + c.beat.v - 1.0;
         let clip_beats = match c.beats {
             Some(b) => b.v,
             None => tm.beat_at((c.bars[1] + 1) as f64) - c0,
         };
-        let pat = voices[0].cells.len() as f64 * 4.0;
+        let nb = text.bars();
         let tpb = roll::TICKS_PER_BEAT as f64;
-        for r in &voices {
+        for vi in 0..text.voice_count() {
+            let cells = text.cells(vi);
             let mut line: Vec<N> = vec![];
-            let mut rep = 0usize;
-            while (rep as f64) * pat < clip_beats - 1e-9 {
-                for e in &r.notes {
-                    let b0 = rep as f64 * pat + e.start as f64 / tpb;
+            let mut rep = 0i64;
+            loop {
+                // each pass of the text on the bars it lands on (in 4/4, rep * bars * 4 beats)
+                let p0 = meter.start(rep * nb);
+                let pat0 = p0 as f64 / tpb;
+                if pat0 >= clip_beats - 1e-9 {
+                    break;
+                }
+                for e in &text.lay(vi, &meter, rep * nb) {
+                    let b0 = pat0 + (e.start - p0) as f64 / tpb;
                     if b0 >= clip_beats - 1e-9 {
                         break;
                     }
                     if e.mute {
                         continue;
                     }
-                    let (b1, d) = feel.place(&r.cells, e, b0, clip_beats);
+                    let (b1, d) = feel.place(&meter, &cells, e, b0, clip_beats);
                     if b1 >= clip_beats - 1e-9 {
                         break;
                     }
@@ -158,7 +166,7 @@ fn clip_notes(song: &Song, track: &str, chan: u8, win0: f64, win1: f64) -> Resul
                             }
                         }
                     }
-                    let vel = (c.velocity as f64 / 127.0 * feel.velocity(&r.cells, e) as f64).round().clamp(1.0, 127.0) as u8;
+                    let vel = (c.velocity as f64 / 127.0 * feel.velocity(&meter, &cells, e) as f64).round().clamp(1.0, 127.0) as u8;
                     line.push(N { start: c0 + b1 - win0, len: d, key: pitch as u8, vel, rel: e.rel, chan });
                 }
                 rep += 1;

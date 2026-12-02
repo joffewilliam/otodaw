@@ -4,28 +4,41 @@
 
 use super::roll::{find_clip, which};
 use super::*;
+use crate::roll::{Meter, TICKS_PER_BEAT};
 use crate::song::{Bend, BendPoint, Num, BEND_RANGE_MAX};
 
 const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] bend [add|set|remove|clear|points] ... [range=<semitones>]";
 
-/// `bar:beat` in the clip (1:1 is its start) -> beats from the clip start, any fraction.
-pub(super) fn at_of(text: &str) -> CR<f64> {
+/// `bar:beat` in the clip (1:1 is its start) -> beats from the clip start, any fraction. Each bar
+/// of the clip is as long as the song bar it lands on (`meter`), as for the notes.
+pub(super) fn at_of(text: &str, meter: &Meter) -> CR<f64> {
     let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
     let Some(m) = r.captures(py::strip(text)) else {
         return bad(format!("at '{text}': write bar:beat in the clip, like 1:1 or 2:3.5"));
     };
     let bar: i64 = m[1].parse().unwrap_or(i64::MAX / 1024);
     let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
-    if bar < 1 || !(1.0..5.0).contains(&beat) {
+    if bar < 1 {
         return bad(format!("at '{text}': bars start at 1 and beats run 1 to 4.99"));
     }
-    Ok(py::round((bar - 1) as f64 * 4.0 + beat - 1.0, 6))
+    let tpb = TICKS_PER_BEAT as f64;
+    let beats = meter.len(bar - 1) as f64 / tpb;
+    if !(1.0..1.0 + beats).contains(&beat) {
+        if beats == 4.0 {
+            return bad(format!("at '{text}': bars start at 1 and beats run 1 to 4.99"));
+        }
+        let (n, d) = meter.sig(bar - 1);
+        return bad(format!("at '{text}': bar {bar} of the clip is {n}/{d}, so its beats run 1 to {}", py::g(py::round(beats + 0.99, 4))));
+    }
+    Ok(py::round(meter.start(bar - 1) as f64 / tpb + beat - 1.0, 6))
 }
 
-/// Beats from the clip start -> `bar:beat`.
-pub(super) fn at_text(b: f64) -> String {
-    let bar = (b / 4.0).floor();
-    format!("{}:{}", bar as i64 + 1, py::g(py::round(b - bar * 4.0 + 1.0, 4)))
+/// Beats from the clip start -> `bar:beat` on the clip's bars.
+pub(super) fn at_text(b: f64, meter: &Meter) -> String {
+    let tpb = TICKS_PER_BEAT as f64;
+    let (k, _) = meter.bar_at((b.max(0.0) * tpb).floor() as i64);
+    let start = meter.start(k) as f64 / tpb;
+    format!("{}:{}", k + 1, py::g(py::round(b - start + 1.0, 4)))
 }
 
 /// Semitones within the clip's bend range; `st` may follow.
@@ -114,6 +127,7 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let (track, where_) = (x.pos[0].clone(), x.pos[1].clone());
     let idx = find_clip(song, &track, &where_, x.kv.get("clip").map(|s| s.as_str()))?;
     let c = song.clips[idx].clone();
+    let meter = song.clip_meter(&c);
     let head = format!("clip [{idx}] on {track}");
     let sub = x.pos.get(3).map(|s| py::lower(s));
     let pos: &[String] = if x.pos.len() > 4 { &x.pos[4..] } else { &[] };
@@ -153,7 +167,7 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     c.bend_range
                 )];
                 for (i, p) in pts.iter().enumerate() {
-                    lines.push(format!("  {:>3} {:<8} {}{}", i + 1, at_text(p.beat.v), semis_text(p.semis.v), shape_text(p.shape)));
+                    lines.push(format!("  {:>3} {:<8} {}{}", i + 1, at_text(p.beat.v, &meter), semis_text(p.semis.v), shape_text(p.shape)));
                 }
                 return Ok(lines);
             }
@@ -164,11 +178,11 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             if pos.len() != 2 {
                 return bad("roll <track> <bar> bend add <bar:beat> <semitones> [curve=-1..1|hold]");
             }
-            let beat = at_of(&pos[0])?;
+            let beat = at_of(&pos[0], &meter)?;
             let semis = semis_of(&pos[1], range)?;
             let shape = shape_of(&x)?.unwrap_or(Bend::Line);
             insert(&mut pts, BendPoint { beat: Num::f(beat), semis: Num::f(semis), shape });
-            what = format!("bend point at {} ({})", at_text(beat), semis_text(semis));
+            what = format!("bend point at {} ({})", at_text(beat, &meter), semis_text(semis));
         }
         Some("set") => {
             only(&["curve", "at", "to"], &["hold", "line"], "set")?;
@@ -185,7 +199,7 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             let mut p = pts.remove(n);
             if let Some(t) = x.kv.get("at") {
-                p.beat = Num::f(at_of(t)?);
+                p.beat = Num::f(at_of(t, &meter)?);
             }
             if let Some(v) = x.kv.get("to") {
                 p.semis = Num::f(semis_of(v, range)?);
@@ -194,7 +208,7 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 p.shape = b;
             }
             insert(&mut pts, p);
-            what = format!("bend point at {} ({}{})", at_text(p.beat.v), semis_text(p.semis.v), shape_text(p.shape));
+            what = format!("bend point at {} ({}{})", at_text(p.beat.v, &meter), semis_text(p.semis.v), shape_text(p.shape));
         }
         Some("remove") => {
             only(&[], &[], "remove")?;

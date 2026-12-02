@@ -57,6 +57,7 @@ pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let (track, where_) = (x.pos[0].clone(), x.pos[1].clone());
     let idx = find_clip(song, &track, &where_, x.kv.get("clip").map(|s| s.as_str()))?;
     let c = song.clips[idx].clone();
+    let meter = song.clip_meter(&c);
     if !c.is_note() {
         return bad("controller lanes are for note clips");
     }
@@ -101,7 +102,7 @@ pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             only(&[], &[], "")?;
             let mut lines = vec![format!("{head}: {name}, {} point{}", pts.len(), plural(pts.len()))];
             for (i, p) in pts.iter().enumerate() {
-                lines.push(format!("  {:>3} {:<8} {}{}", i + 1, at_text(p.beat.v), py::g(p.semis.v), shape_text(p.shape)));
+                lines.push(format!("  {:>3} {:<8} {}{}", i + 1, at_text(p.beat.v, &meter), py::g(p.semis.v), shape_text(p.shape)));
             }
             return Ok(lines);
         }
@@ -110,11 +111,11 @@ pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             if pos.len() != 2 {
                 return bad("roll <track> <bar> lane <name> add <bar:beat> <value> [curve=-1..1|hold]");
             }
-            let beat = at_of(&pos[0])?;
+            let beat = at_of(&pos[0], &meter)?;
             let value = value_of(&pos[1])?;
             let shape = shape_of(&x)?.unwrap_or(Bend::Line);
             insert(&mut pts, BendPoint { beat: Num::f(beat), semis: Num::f(value), shape });
-            what = format!("{name} point at {} ({}{})", at_text(beat), py::g(value), shape_text(shape));
+            what = format!("{name} point at {} ({}{})", at_text(beat, &meter), py::g(value), shape_text(shape));
         }
         Some("set") => {
             only(&["curve", "at", "to"], &["hold", "line"], "set")?;
@@ -131,7 +132,7 @@ pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             let mut p = pts.remove(n);
             if let Some(t) = x.kv.get("at") {
-                p.beat = Num::f(at_of(t)?);
+                p.beat = Num::f(at_of(t, &meter)?);
             }
             if let Some(v) = x.kv.get("to") {
                 p.semis = Num::f(value_of(v)?);
@@ -140,7 +141,7 @@ pub(super) fn c_lane(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 p.shape = b;
             }
             insert(&mut pts, p);
-            what = format!("{name} point at {} ({}{})", at_text(p.beat.v), py::g(p.semis.v), shape_text(p.shape));
+            what = format!("{name} point at {} ({}{})", at_text(p.beat.v, &meter), py::g(p.semis.v), shape_text(p.shape));
         }
         Some("remove") => {
             only(&[], &[], "remove")?;

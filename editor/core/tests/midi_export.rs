@@ -84,16 +84,16 @@ name = "verse"
 /// (beat, length, key, velocity), the notes the song should give.
 fn expected() -> Vec<(f64, f64, u8, u8)> {
     // C minor, base octave 1: degree 1 is MIDI 24, 3 is 27, 5 is 31; a "," is an octave down.
-    // Four steps a bar, a beat each; bar 7 starts at beat 23 (bars 1-5 are 4/4, bar 6 is 3/4).
+    // Four steps a bar, a beat each in 4/4; bar 7 starts at beat 23 (bars 1-5 are 4/4, bar 6 is 3/4).
     let mut v = vec![
         (0.0, 1.0, 24, 127), (1.0, 1.0, 27, 127), (2.0, 1.0, 31, 127), (3.0, 1.0, 27, 127),
         (4.0, 2.0, 24, 127), (6.0, 2.0, 31, 127),
         // the pattern in bar 3 (beat 8): two hits of a kick, the first until the second
         (8.0, 2.0, 36, 127), (10.0, 2.0, 36, 80),
     ];
-    // the bar-7 clip is 3 beats long, so its fourth note is cut off; velocity 64 of 127
-    for (b, k) in [(23.0, 31), (24.0, 31), (25.0, 19)] {
-        v.push((b, 1.0, k, 64));
+    // the bar-7 clip is a 3/4 bar, so its four steps are 0.75 beat each; velocity 64 of 127
+    for (b, k) in [(23.0, 31), (23.75, 31), (24.5, 19), (25.25, 19)] {
+        v.push((b, 0.75, k, 64));
     }
     v
 }
@@ -211,7 +211,7 @@ fn a_range_starts_at_tick_zero_and_keeps_its_tempo_and_signature() {
     assert_eq!(sigs, vec![(0, 3, 2)]);
     // bar 7 starts 3 beats in
     let n = notes_of(&m.bytes);
-    assert_eq!(n.len(), 3);
+    assert_eq!(n.len(), 4);
     assert!((n[0].0 - 3.0).abs() < 1e-9, "{n:?}");
     // a range outside the song is refused
     assert!(midifile::export(&song, 5, 9).unwrap_err().contains("not in the song"));

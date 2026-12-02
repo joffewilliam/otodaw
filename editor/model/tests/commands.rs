@@ -5293,8 +5293,8 @@ fn repeats_in_note_text_and_step_lines_are_written_out() {
     assert_eq!(e.clips("pad")[2].notes.as_deref(), Some("1 .  3 ."));
     e.fails("clip pad 8 bass notes \"(1 -)*\"", "notes: '(1 -)' needs *<times> after it");
     // a wrong count says how far off it is, and shows the bar
-    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "bar 1 has 17 steps, 1 more than 16; a bar needs one of");
-    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "so they fall on the grid. The bar: 1 - 1 - 1 - 1 - 1 - 1 - 1 - 1 - 5");
+    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "bar 1 has 17 steps, 1 more than 16; it lands on bar 8, which is 4/4 and takes 1, 2, 3, 4, 6");
+    e.fails("clip pad 8 bass notes \"(1 -)*8 5\"", "or 192 steps. The bar: 1 - 1 - 1 - 1 - 1 - 1 - 1 - 1 - 5");
     // a group with no count is there once; a repeat around every voice repeats each
     e.run("clip pad 7-8 bass notes \"(1 - | 5 -)\"");
     assert_eq!(e.clips("pad").last().unwrap().notes.as_deref(), Some("1 - | 5 -"));
@@ -5517,4 +5517,116 @@ fn a_tool_named_in_a_batch_says_the_tool_call_to_make() {
     let mut e = T::new("tool_in_batch").basic(4);
     e.fails("guide tracks", "call the guide tool with {\"topic\": \"tracks\"}");
     e.fails("levels", "call the levels tool with no arguments");
+}
+
+/// The notes a note clip plays from its start: (tick, length in ticks), 48 ticks a beat.
+fn played_ticks(song: &Song, c: &Clip) -> Vec<(i64, i64)> {
+    let text = music_model::roll::Text::read(c.notes.as_deref().unwrap()).unwrap();
+    let (t0, t1) = song.clip_span(c);
+    let t = song.timing();
+    let beats = t.time_beat(t1) - t.time_beat(t0);
+    let ticks = (beats * 48.0).round() as i64;
+    text.played(&song.clip_meter(c), 0, ticks).iter().map(|n| (n.start, n.len)).collect()
+}
+
+#[test]
+fn note_text_follows_time_signatures() {
+    let mut e = T::new("note_sigs").basic(16);
+    for t in ["lead", "keys", "mid", "rep"] {
+        e.run(&format!("track add {t}"));
+    }
+    // 4/4 to bar 4, 3/4 in bars 5-8, 5/4 in 9-10, 7/8 in 11-12, 4/4 from 13
+    e.run("signature 5 3/4");
+    e.run("signature 9 5/4");
+    e.run("signature 11 7/8");
+    e.run("signature 13 4/4");
+
+    // 3/4: 9 and 3 steps fit; 5 and 32 don't, and the error names the bar's signature and counts
+    e.run("clip lead 5-6 bass notes \"1 2 3 4 5 6 7 8 9 | 1 . .\"");
+    let c = e.clips("lead")[0].clone();
+    let s = e.song();
+    assert_eq!(played_ticks(&s, &c)[..3], [(0, 16), (16, 16), (32, 16)]);
+    assert_eq!(played_ticks(&s, &c)[9], (144, 144));
+    let err = e.fails("clip lead 7 bass notes \"1 2 3 4 5\"", "notes: bar 1 has 5 steps");
+    assert!(err.contains("it lands on bar 7, which is 3/4 and takes 1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, 36, 48, 72 or 144 steps"), "{err}");
+    let t32 = (0..32).map(|i| if i == 0 { "1" } else { "-" }).collect::<Vec<_>>().join(" ");
+    e.fails(&format!("clip set lead 5 notes=\"{t32}\""), "notes: bar 1 has 32 steps");
+
+    // 5/4 takes 5 and 10 steps
+    e.run("clip lead 9-10 bass notes \"1 2 3 4 5 | 1 - 2 - 3 - 4 - 5 -\"");
+    let c = e.clips("lead")[1].clone();
+    let starts: Vec<i64> = played_ticks(&e.song(), &c).iter().map(|n| n.0).collect();
+    assert_eq!(starts, [0, 48, 96, 144, 192, 240, 288, 336, 384, 432]);
+
+    // 7/8 takes 7
+    e.run("clip keys 11 bass notes \"1 2 3 4 5 6 7\"");
+    let c = e.clips("keys")[0].clone();
+    assert_eq!(played_ticks(&e.song(), &c), [(0, 24), (24, 24), (48, 24), (72, 24), (96, 24), (120, 24), (144, 24)]);
+
+    // a change in the middle of a clip: bars 3-4 are 4/4, bars 5-6 3/4
+    e.run("clip mid 3-6 bass notes \"1 . . . | 2 . . . | 3 . . | 4 . .\"");
+    let c = e.clips("mid")[0].clone();
+    assert_eq!(played_ticks(&e.song(), &c), [(0, 192), (192, 192), (384, 144), (528, 144)]);
+    let err = e.fails("clip mid 3-6 bass notes \"1 . . . | 2 . . . | 3 2 1 2 3 | 4 . .\"", "notes: bar 3 has 5 steps");
+    assert!(err.contains("it lands on bar 5, which is 3/4"), "{err}");
+
+    // repeats across the change: the first pass lands on bars 3-4 (4/4), the second on bars 5-6
+    // (3/4), each note at its share of its bar
+    e.run("clip rep 3-6 bass notes \"1 . 2 . | 3 . . 4\"");
+    let c = e.clips("rep")[0].clone();
+    assert_eq!(
+        played_ticks(&e.song(), &c),
+        [(0, 96), (96, 96), (192, 144), (336, 48), (384, 72), (456, 72), (528, 108), (636, 36)]
+    );
+    // a split plays the same: the second part writes out the pass it plays on its own bars
+    let before = played_ticks(&e.song(), &c);
+    e.run("clip split rep 5:1");
+    let parts = e.clips("rep");
+    assert_eq!(parts.len(), 2);
+    let s = e.song();
+    let mut after = played_ticks(&s, &parts[0]);
+    after.extend(played_ticks(&s, &parts[1]).into_iter().map(|(a, l)| (a + 384, l)));
+    assert_eq!(after, before);
+    assert_eq!(parts[1].notes.as_deref(), Some("1 2 | 3 . . 4"));
+
+    // roll places are bar:beat in the clip's own bars
+    e.run("clip keys 5 bass notes \"1 - -\"");
+    e.run("roll keys 5 add 1:3.5 5 len=0.5");
+    let at5 = e.clips("keys").into_iter().find(|c| c.bars[0] == 5).unwrap();
+    assert_eq!(at5.notes.as_deref(), Some("1 . - . . 5"));
+    e.fails("roll keys 5 add 1:4.5 5", "bar 1 of the clip is 3/4, so its beats run 1 to 3.99");
+    e.run("roll mid 3 add 3:2 5 len=1");
+    let c = e.clips("mid")[0].clone();
+    assert!(played_ticks(&e.song(), &c).contains(&(384 + 48, 48)), "{:?}", c.notes);
+    e.fails("roll mid 3 quantize all grid=bar", "the clip's bars change length");
+
+    // a signature change that leaves a note clip's bar with a count that doesn't fit is refused
+    let err = e.fails("signature 9 4/4", "lands on bar 9, which is 4/4");
+    assert!(err.contains("5 steps"), "{err}");
+}
+
+#[test]
+fn note_text_saved_in_4_4_bars_still_loads_under_a_signature() {
+    let mut e = T::new("note_sigs_old").basic(8);
+    e.run("track add lead");
+    // written while bar 5 was 4/4: 32 steps, a note on step 16
+    let text = (0..32).map(|i| if i == 0 { "1" } else if i == 16 { "5" } else { "-" }).collect::<Vec<_>>().join(" ");
+    e.run(&format!("clip lead 5 bass notes \"{text}\""));
+    // 32 doesn't divide a 3/4 bar (144 ticks), but a 4/4 count still loads: each step on the
+    // nearest tick
+    e.run("signature 5 3/4");
+    let s = e.song();
+    let c = e.clips("lead")[0].clone();
+    assert_eq!(c.notes.as_deref(), Some(text.as_str()));
+    assert_eq!(played_ticks(&s, &c), [(0, 5), (72, 5)]);
+    assert!(Song::loads(&e.text().unwrap(), None).is_ok());
+    // typed text needs a count that fits; roll writes the bar again with one
+    e.fails(&format!("clip set lead 5 notes=\"{text}\""), "notes: bar 1 has 32 steps");
+    e.run("roll lead 5 set 2 vel=100");
+    let c = e.clips("lead")[0].clone();
+    let t = music_model::roll::Text::read(c.notes.as_deref().unwrap()).unwrap();
+    assert!(t.fit(&e.song().clip_meter(&c), 1, music_model::roll::Fit::Exact).is_ok(), "{:?}", c.notes);
+    // a change that leaves a bar with a count that is neither is refused: the 144 steps on a
+    // 4/4 bar
+    e.fails("signature 5 off", "bar 1 has 144 steps, 48 fewer than 192; it lands on bar 5, which is 4/4");
 }
