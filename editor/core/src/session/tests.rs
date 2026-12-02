@@ -144,6 +144,37 @@ impl Renderer for GatedMeasure {
     }
 }
 
+/// Audio seams whose `render` holds at the gate until the test opens it, then fails as a test
+/// with no renderer does. Every other audio call fails.
+pub(crate) struct GatedRender(pub Arc<Gate>);
+
+impl Renderer for GatedRender {
+    fn render(&mut self, _: &Song, _: i64, _: i64, _: &Path, _: bool, _: bool) -> SR<RenderReport> {
+        if !self.0.pass() {
+            return Err(SeamError::User("the test never opened the gate".into()));
+        }
+        Err(SeamError::User("no render in this test".into()))
+    }
+    fn sounding(&mut self, _: &Song, _: i64, _: i64, _: f64) -> SR<IndexMap<String, Vec<bool>>> {
+        Err(SeamError::User("no render in this test".into()))
+    }
+    fn measure(&mut self, _: &Song, _: i64, _: i64) -> SR<Vec<String>> {
+        Err(SeamError::User("no measure in this test".into()))
+    }
+}
+
+/// Sessions whose `render` holds at `gate`.
+pub(crate) fn gated_render_sessions_on(settings: music_model::settings::Settings, gate: Arc<Gate>) -> Sessions {
+    let make: MakeAudio = Box::new(move || {
+        Audio::of(Backends {
+            samples: Box::new(NoSound("no samples in this test".into())),
+            render: Box::new(GatedRender(gate.clone())),
+            library: Box::new(NoSound("no library in this test".into())),
+        })
+    });
+    Sessions::start(settings, make, None).unwrap()
+}
+
 /// Sessions whose `measure` holds at `gate`.
 pub(crate) fn gated_sessions_on(settings: music_model::settings::Settings, gate: Arc<Gate>) -> Sessions {
     let make: MakeAudio = Box::new(move || {

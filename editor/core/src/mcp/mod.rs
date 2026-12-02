@@ -98,6 +98,19 @@ impl Tokens {
         Ok(Grant { tokens: self.clone(), token, name, told })
     }
 
+    /// Like `issue`, with a token the caller already has: 64 hex characters, as `issue` makes.
+    /// For a server an agent was connected to by hand, so a restart keeps the agent's header.
+    pub fn issue_given(&self, name: &str, token: &str) -> Result<Grant, String> {
+        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("The token must be 64 hex characters.".into());
+        }
+        let token = token.to_ascii_lowercase();
+        let name = clean_name(name);
+        let told = Told::default();
+        self.lock().push((token.clone(), name.clone(), told.clone()));
+        Ok(Grant { tokens: self.clone(), token, name, told })
+    }
+
     /// Stop accepting every token.
     pub fn revoke_all(&self) {
         self.lock().clear();
@@ -338,13 +351,14 @@ pub struct McpConfig {
     /// The song commands the window uses too (session.rs): `run`, `changes` and `picks` go
     /// through them.
     pub sessions: Arc<Sessions>,
-    /// How long `run` waits for its batch before it returns and the batch goes on in the
-    /// background (Codex gives a tool call 300 seconds).
+    /// How long `run` and a `levels` render wait for their batch before they return and the
+    /// batch goes on in the background. Claude Code gives a tool call 60 seconds, Codex 300.
     pub run_wait: Duration,
 }
 
-/// `run`'s wait before a batch goes on in the background.
-pub const RUN_WAIT: Duration = Duration::from_secs(240);
+/// The wait of `run` and of a `levels` render before the batch goes on in the background: under
+/// the shortest client limit (Claude Code's 60 seconds), with room for the reply.
+pub const RUN_WAIT: Duration = Duration::from_secs(50);
 
 impl McpConfig {
     pub fn new(settings: Settings, host: Arc<dyn Host>, sessions: Arc<Sessions>) -> McpConfig {

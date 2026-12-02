@@ -403,7 +403,7 @@ Ctrl+Y) are `edit` with `undo` or `redo`. A simple edit on `riddim_01` (7082 lin
 | Tool | What it does |
 |---|---|
 | `open_song` | Opens a song in the editor by name. Without a name, lists the songs. |
-| `run` | Runs commands on the open song, one per line: the same text as `daw.py <song> -`. Returns the output and the time it took. A failing line comes back as a tool error. A batch still running after 4 minutes goes on in the background (below). |
+| `run` | Runs commands on the open song, one per line: the same text as `daw.py <song> -`. Returns the output and the time it took. A failing line comes back as a tool error. A batch still running after 50 seconds goes on in the background (below). |
 | `changes` | What the user or another agent changed since the agent's last `changes` (part 4). |
 | `picks` | The user's picks since the last `picks`, and the offers still open (part 6). |
 | `status` | The open song, the play position in bars, the loop, whether the render worker is busy, and a batch running in the background with its output. |
@@ -547,7 +547,7 @@ Codex takes `tool_timeout_sec` only from its config, and a session's `mcpServers
 the whole `mcp_servers` config table. A `run` batch that builds several new Surge sounds (about 2
 minutes each) can pass 300 seconds, so long batches go on in the background:
 
-- `run` waits up to 240 seconds. If the batch is still running then, `run` returns the output so
+- `run` waits up to 50 seconds (`RUN_WAIT`; Claude Code gives a tool call 60 seconds). If the batch is still running then, `run` returns the output so
   far and the line `The batch is still running (line i of n: <line>, <time> so far, by
   agent:<name>) and goes on in the background. …`.
 - `status` then shows `batch: still running, …` and the output lines since the last look. Once
@@ -556,8 +556,13 @@ minutes each) can pass 300 seconds, so long batches go on in the background:
   is still running (…). Batches run one at a time: call status to follow it, then send this
   again.` Refusing keeps batches in order and tells the agent where things are. Waiting instead
   would use up the new call's own 300 seconds behind a batch that may take longer.
+- `levels` with `render` runs its render as a batch of one line and waits the same way. A render
+  still running after the wait goes on in the background; once `status` says the batch ended,
+  `levels` with no `render` reads it.
+- A client that sends a progress token with a call gets a progress notification every 10 seconds
+  while the call runs.
 - Hand edits still run while the batch runs.
-- If the agent cancels the call before 240 seconds, the batch stops before its next line. The
+- If the agent cancels the call before 50 seconds, the batch stops before its next line. The
   lines run so far stay.
 
 ### For the chat side

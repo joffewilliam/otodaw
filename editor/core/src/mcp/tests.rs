@@ -637,6 +637,44 @@ async fn changes_and_picks_run_the_commands() {
     c.cancel().await.unwrap();
 }
 
+/// A `levels` render longer than the call's wait goes on in the background as a long `run` does:
+/// the call says so and how to read it, a new run is refused while it renders, and `status`
+/// follows it to its end. The render holds at a gate, so nothing depends on the machine's speed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_levels_render_goes_on_in_the_background() {
+    use crate::session::tests::{gated_render_sessions_on, Gate};
+    let s = Scratch::new("long_levels");
+    let model = crate::session::model_settings(&s.settings, &s.file);
+    let gate = Gate::new();
+    let ss = Arc::new(gated_render_sessions_on(model, gate.clone()));
+    let (srv, _) = start_with(&s, ss.clone(), std::time::Duration::from_millis(300));
+    let (c, _g) = connect_as(&srv, "codex").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+
+    let (t, err) = call(&c, "levels", json!({"render": "1-4"})).await;
+    assert!(!err, "{t}");
+    assert!(t.contains("The render is still running (line 1 of 1: render 1-4") && t.contains("levels with no render"), "{t}");
+    gate.wait_started(1);
+    let (t, err) = call(&c, "run", json!({"commands": "track add never_a"})).await;
+    assert!(err && t.contains("The last batch is still running"), "{t}");
+
+    gate.open(1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut seen = String::new();
+    loop {
+        assert!(std::time::Instant::now() < deadline, "the render never ended: {seen}");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let t = call(&c, "status", json!({})).await.0;
+        seen.push_str(&t);
+        seen.push('\n');
+        if t.contains("batch: ended") {
+            break;
+        }
+    }
+    // the test's renderer fails once the gate opens: the end says so
+    assert!(seen.contains("no render in this test"), "{seen}");
+}
+
 /// A batch longer than the call's wait: `run` returns the output so far and says it goes on,
 /// a new run is refused while it runs, hand edits still go through, and `status` gives its
 /// progress and then the rest of its output, once. The batch's measures hold at a gate, so the

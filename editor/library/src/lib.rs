@@ -462,12 +462,18 @@ pub fn resolve_types(t: &str) -> Result<Option<Vec<String>>, String> {
 
 const NOTE_PC: [(char, i32); 7] = [('C', 0), ('D', 2), ('E', 4), ('F', 5), ('G', 7), ('A', 9), ('B', 11)];
 
-/// `library.parse_key_query`: `F`, `Fm`, `F#min`, `F minor`, `Bb major` -> (pitch class, mode).
+/// `library.parse_key_query`: `F`, `Fm`, `F#min`, `F minor`, `Bb major`, `D dorian` -> (pitch
+/// class, mode). Samples are tagged major or minor, so a church mode searches as the one of the
+/// two with the same third on the same root: dorian, phrygian, aeolian and locrian as minor,
+/// ionian, lydian and mixolydian as major.
 pub fn parse_key_query(k: &str) -> Result<(i32, Option<&'static str>), String> {
     static KEY: OnceLock<Regex> = OnceLock::new();
-    let r = rx(&KEY, r"^([A-Ga-g])([#b]?)\s*(m|min(?:or)?|maj(?:or)?|M)?$");
+    let r = rx(
+        &KEY,
+        r"(?i)^([A-G])([#b]?)\s*(m|min(?:or)?|maj(?:or)?|dorian|phrygian|aeolian|locrian|ionian|lydian|mixolydian)?$",
+    );
     let s = k.trim();
-    let m = r.captures(s).ok_or_else(|| format!("cannot read key '{k}' (examples: F, F#m, Bb major)"))?;
+    let m = r.captures(s).ok_or_else(|| format!("cannot read key '{k}' (examples: F, F#m, Bb major, D dorian)"))?;
     let letter = m[1].chars().next().unwrap().to_ascii_uppercase();
     let base = NOTE_PC.iter().find(|(c, _)| *c == letter).unwrap().1;
     let acc = match &m[2] {
@@ -476,7 +482,15 @@ pub fn parse_key_query(k: &str) -> Result<(i32, Option<&'static str>), String> {
         _ => 0,
     };
     let pc = (base + acc).rem_euclid(12);
-    let mode = m.get(3).map(|x| if x.as_str() == "M" || x.as_str().starts_with("maj") { "major" } else { "minor" });
+    let mode = m.get(3).map(|x| {
+        let w = x.as_str();
+        let lower = w.to_ascii_lowercase();
+        if w == "M" || lower.starts_with("maj") || matches!(lower.as_str(), "ionian" | "lydian" | "mixolydian") {
+            "major"
+        } else {
+            "minor"
+        }
+    });
     Ok((pc, mode))
 }
 
@@ -1533,6 +1547,10 @@ mod tests {
         assert_eq!(parse_key_query("C").unwrap(), (0, None));
         assert_eq!(parse_key_query("CM").unwrap(), (0, Some("major")));
         assert!(parse_key_query("H").is_err());
+        assert_eq!(parse_key_query("D dorian").unwrap(), (2, Some("minor")));
+        assert_eq!(parse_key_query("B Phrygian").unwrap(), (11, Some("minor")));
+        assert_eq!(parse_key_query("G mixolydian").unwrap(), (7, Some("major")));
+        assert_eq!(parse_key_query("F lydian").unwrap(), (5, Some("major")));
         assert_eq!(parse_bpm_query("130-150").unwrap(), (130.0, 150.0));
         let (lo, hi) = parse_bpm_query("100").unwrap();
         assert!((lo - 97.0).abs() < 1e-9 && (hi - 103.0).abs() < 1e-9);

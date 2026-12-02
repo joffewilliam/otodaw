@@ -21,6 +21,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+/// How often a long call tells a client that sent a progress token that it is still working.
+const PROGRESS_EVERY: Duration = Duration::from_secs(10);
+
 /// The instructions every agent gets, whatever the model: how the tools work, how to work, and what
 /// makes music sound played and arranged. `instructions` adds what this computer has and the
 /// guide's index. One text, with no wording for one model.
@@ -35,7 +38,7 @@ would release. A song that only gets past the checks is not the job.
   topic instructions gives this whole text again: read it when you no longer have it.
 - run: command lines, one a line. A batch stops at the first failing line: fix that line, then
   send it and the lines after it. help <command> prints a command's usage. A run still going
-  after 4 minutes returns what it has and goes on in the background: call status until it says
+  after 50 seconds returns what it has and goes on in the background: call status until it says
   the batch ended.
 - changes and picks: start each turn with them. The user's hand edits are direction: carry them
   to similar places. Change one only when you must, and say so in done.
@@ -229,7 +232,7 @@ fn tool_list() -> Vec<Tool> {
             "run",
             "Runs command lines on the song open in the editor, one per line (# starts a comment), and returns \
              their output. It stops at the first failing line; the lines before it are saved. A batch still \
-             running after 4 minutes goes on in the background; status shows the rest. Two tools also work as \
+             running after 50 seconds goes on in the background; status shows the rest. Two tools also work as \
              a line of a batch: guide <topic>, and levels <bars>, levels <section> or levels all. The other \
              tools are tool calls only: as a line they fail the batch, and the error gives the call to make. \
              After a batch that changes the sound, it renders the bars the batch changed and lists their problems.",
@@ -520,13 +523,35 @@ impl Inner {
                 Ok(r) => r,
                 Err(line) => return fail(line),
             };
-            let toks: Vec<String> = ["render", range, "nomp3", "stems", "check"].iter().map(|s| s.to_string()).collect();
-            let (lines, ok) = tokio::select! {
-                r = self.sessions.one(&song, who, &toks) => r,
-                _ = ct.cancelled() => return fail("Stopped."),
-            };
-            if !ok {
-                return fail(lines.join("\n"));
+            // a batch of one line, so a long render goes on in the background as a long run does
+            let ticket = self.sessions.batch(&song, who, &format!("render {range} nomp3 stems check"));
+            let run = ticket.run.clone();
+            let mut done = ticket.done;
+            tokio::select! {
+                _ = &mut done => {}
+                _ = tokio::time::sleep(self.run_wait) => {}
+                _ = ct.cancelled() => {
+                    run.stop();
+                    return fail("Stopped.");
+                }
+            }
+            let st = run.with(|s| {
+                if s.ok.is_none() {
+                    s.background = true;
+                    s.shown = s.out.len();
+                }
+                s.clone()
+            });
+            match st.ok {
+                Some(true) => {}
+                Some(false) => return fail(st.out.join("\n")),
+                None => {
+                    self.sessions.set_background(&run);
+                    return text(format!(
+                        "The render is still running ({}) and goes on in the background. Call status until it says the batch ended, then call levels with no render to read it.",
+                        progress(&st)
+                    ));
+                }
             }
         }
         let settings = self.settings.clone();
@@ -763,7 +788,28 @@ impl ServerHandler for Tools {
 
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let args = request.arguments.clone().unwrap_or_default();
+        // A client that sent a progress token hears from a long call every few seconds, so one
+        // that restarts its time limit on progress doesn't give up on a long render.
+        let ticker = context.meta.get_progress_token().map(|token| {
+            let peer = context.peer.clone();
+            let name = request.name.to_string();
+            tokio::spawn(async move {
+                let mut n = 0u32;
+                loop {
+                    tokio::time::sleep(PROGRESS_EVERY).await;
+                    n += 1;
+                    let secs = n * PROGRESS_EVERY.as_secs() as u32;
+                    let p = rmcp::model::ProgressNotificationParam::new(token.clone(), f64::from(n)).with_message(format!("{name}: {secs} s"));
+                    if peer.notify_progress(p).await.is_err() {
+                        break;
+                    }
+                }
+            })
+        });
         let result = self.inner.call(&request.name, &args, &agent_name(&context), &context.ct).await;
+        if let Some(t) = ticker {
+            t.abort();
+        }
         // a session that has not had the instructions gets them with its first result; when
         // that call asks for them by name, the result is already the text
         let asks = request.name == "guide" && args.get("topic").and_then(Value::as_str).map(str::trim) == Some("instructions");
