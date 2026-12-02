@@ -52,6 +52,21 @@ def test_hold_extends_across_bars():
     assert [(e.start, e.dur) for e in ev] == [(0.0, 7.0), (7.0, 1.0)]
 
 
+def test_bars_follow_the_song_bars_they_land_on():
+    # 3/4 then 5/4: 9 steps fit a 3/4 bar, 5 a 5/4 bar; 5 doesn't fit 3/4
+    lands = lambda k: (3.0, 5.0)[k]  # noqa: E731
+    ev, bars = P.parse_note_text("1 . . 2 . . 3 . . | 4 5 6 7 1", bar_beats=lands)
+    assert bars == 2
+    assert [(e.start, e.dur) for e in ev] == [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0), (4.0, 1.0), (5.0, 1.0), (6.0, 1.0), (7.0, 1.0)]
+    raises(lambda: P.parse_note_text("1 2 3 4 5", bar_beats=lambda k: 3.0), match="bar 1 has 5 steps; it lands on a bar of 3 beats")
+    # a 4/4 count in a bar it doesn't divide still reads: each step on the nearest tick
+    ev, _ = P.parse_note_text(" ".join("1" if i == 16 else "-" for i in range(32)), bar_beats=lambda k: 3.0)
+    assert [(round(e.start * 48, 9), round(e.dur * 48, 9)) for e in ev] == [(72.0, 5.0)]
+    # 4 beats a bar reads as without bar_beats
+    text = "1 . 3 - | 5 2 3 . . . . 4 ; 1 . . . | 3 . 2 ."
+    assert [(e.start, e.dur) for e in P.parse_note_text(text, bar_beats=lambda k: 4.0)[0]] == [(e.start, e.dur) for e in P.parse_note_text(text)[0]]
+
+
 def test_dot_after_rest_stays_rest():
     ev, _ = P.parse_note_text("- . 1 . ")
     assert [(e.start, e.dur) for e in ev] == [(2.0, 2.0)]

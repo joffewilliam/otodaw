@@ -129,9 +129,14 @@ def parse_note_token(tok: str):
     return deg, alter, octave, bool(acc), vel, bool(m.group(9)), bool(m.group(1)), pan, fine, rel
 
 
-def parse_note_text(text: str, beats_per_bar: float = 4.0) -> tuple[list[NoteEvent], int]:
+def parse_note_text(text: str, beats_per_bar: float = 4.0, bar_beats=None) -> tuple[list[NoteEvent], int]:
     """Note text -> (events, bars). Times are in beats from the start of the text. Voices (';') come
-    one after the other in the list, each in time order; every voice has the same bars."""
+    one after the other in the list, each in time order; every voice has the same bars.
+
+    `bar_beats(k)`, when given, is the length in beats of the song bar that bar k (from 0) of the
+    text lands on (a song with time signatures; the Rust model's roll::Meter). A bar then takes any
+    step count that divides its 48-a-beat ticks, or one of NOTE_STEPS, which a text saved before
+    bars followed the signature can have; such a step starts on the nearest tick."""
     if not isinstance(text, str) or not text.strip():
         raise PlanError("note text is empty")
     voices = text.split(";")
@@ -146,16 +151,32 @@ def parse_note_text(text: str, beats_per_bar: float = 4.0) -> tuple[list[NoteEve
         if bars and not bars[-1].strip():          # a trailing '|' closes the last bar
             bars = bars[:-1]
         cur: NoteEvent | None = None               # the note a '.' extends (None after a rest)
+        b0 = 0                                     # ticks (48 a beat) to the bar's start
         for bi, bar in enumerate(bars):
             toks = bar.split()
             if not toks:
                 raise PlanError(f"{pre}bar {bi + 1} of the note text is empty (use '-' for a rest bar)")
-            if len(toks) not in NOTE_STEPS:
-                raise PlanError(f"{pre}bar {bi + 1} has {len(toks)} steps; a bar needs one of {', '.join(map(str, NOTE_STEPS))} "
-                                "steps so they fall on the grid")
-            step = beats_per_bar / len(toks)
+            n = len(toks)
+            if bar_beats is None:
+                if n not in NOTE_STEPS:
+                    raise PlanError(f"{pre}bar {bi + 1} has {n} steps; a bar needs one of {', '.join(map(str, NOTE_STEPS))} "
+                                    "steps so they fall on the grid")
+                place = None
+            else:
+                ln = round(bar_beats(bi) * 48)
+                if ln % n and n not in NOTE_STEPS:
+                    fits = ", ".join(str(k) for k in range(1, ln + 1) if ln % k == 0)
+                    raise PlanError(f"{pre}bar {bi + 1} has {n} steps; it lands on a bar of {bar_beats(bi):g} beats, "
+                                    f"which takes {fits} steps")
+                place = lambda s, b0=b0, ln=ln, n=n: (b0 + (s * ln // n if ln % n == 0 else (2 * s * ln + n) // (2 * n))) / 48  # noqa: E731
+                b0 += ln
             for si, tok in enumerate(toks):
-                t = bi * beats_per_bar + si * step
+                if place is None:
+                    step = beats_per_bar / n
+                    t = bi * beats_per_bar + si * step
+                else:
+                    t = place(si)
+                    step = place(si + 1) - t
                 if tok == ".":
                     if cur is not None:
                         cur.dur += step

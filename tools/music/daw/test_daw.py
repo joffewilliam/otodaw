@@ -689,6 +689,22 @@ def test_tempo_marks():
     assert "ramp" not in Song.loads(ramped.replace("ramp = true", "ramp = false")).dumps()
 
 
+def test_note_text_follows_the_time_signature():
+    """With [[signature]], each bar of a note clip's text spans the song bar it lands on, in every
+    pass (the Rust model's roll::Meter): 9 steps load in a 3/4 bar, not in a 4/4 one."""
+    s = make_song()
+    plain = s.dumps()
+    at = plain.index("\n[samples.")
+    # bar 3 is 3/4, the others 4/4
+    text = plain[:at] + "\n[[signature]]\nbar = 3\nnum = 3\nden = 4\n\n[[signature]]\nbar = 4\nnum = 4\nden = 4\n" + plain[at:]
+    clip = '\n[[clips]]\ntrack = "pad"\nbars = [%d, %d]\nsample = "tone"\nnotes = "%s"\n'
+    Song.loads(text + clip % (2, 3, "1 . . . | 1 2 3 4 5 6 7 8 9"), s.path).validate()
+    Song.loads(text + clip % (3, 3, "1 2 3 4 5 6 7 8 9"), s.path).validate()
+    raises(lambda: Song.loads(text + clip % (2, 3, "1 . . . | 1 2 3 4 5"), s.path).validate(), "bar 2 has 5 steps")
+    # the second pass lands on bar 4 (4/4), which 9 steps don't fit
+    raises(lambda: Song.loads(text + clip % (3, 4, "1 2 3 4 5 6 7 8 9"), s.path).validate(), "bar 1 has 9 steps; it lands on a bar of 4 beats")
+
+
 def test_note_clip_bend():
     """A note clip's bend and bend_range read, check and write back as the Rust model writes them;
     the renderer refuses a song with bend; a clip without bend writes as before."""

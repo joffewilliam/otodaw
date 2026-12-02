@@ -1283,7 +1283,14 @@ class Song:
             if c.is_note:
                 from framework import plan
                 try:
-                    plan.parse_note_text(c.notes)
+                    if not self.signatures:
+                        plan.parse_note_text(c.notes)
+                    else:
+                        # each bar of the text spans the song bar it lands on, in every pass
+                        off = 0
+                        while c.bars[0] + off <= c.bars[1]:
+                            _, nb = plan.parse_note_text(c.notes, bar_beats=lambda k, b=c.bars[0] + off: self.bar_beats(b + k))
+                            off += nb
                 except plan.PlanError as e:
                     _fail(w, f"notes: {e}")
                 _num(c.octave, f"{w} octave", -1, 8, integer=True)
