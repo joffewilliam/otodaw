@@ -361,9 +361,11 @@ pub fn plays_pitches(song: &Song, track: &str) -> bool {
 }
 
 /// Whether the instrument a track loads plays drums, when the instrument says: Some(true) for the
-/// drum sampler, a drum kit file, a generated percussion instrument and a synth preset of the
-/// Drums group; Some(false) for an instrument file or a generated instrument that plays pitches.
-/// None for the rest (a plugin, the synth with another preset or none, no instrument).
+/// drum sampler, a drum kit file, a generated percussion instrument, a synth preset of the
+/// Drums group and a plugin preset in a percussion or drums folder (`Discover Percussion/Timpani
+/// - Short Hits`); Some(false) for an instrument file or a generated instrument that plays
+/// pitches. None for the rest (a plugin with another preset or none, the synth with another
+/// preset or none, no instrument).
 pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
     let p = song.instrument(track)?;
     if p.id == "builtin:drums" {
@@ -379,7 +381,20 @@ pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
     if p.id == "builtin:synth" && instruments::synth::presets::info(&p.preset).is_some_and(|i| i.group == "Drums") {
         return Some(true);
     }
+    if preset_folder_is_drums(&p.preset) {
+        return Some(true);
+    }
     None
+}
+
+/// A preset filed in a folder that names percussion or drums: the folder is the part of the
+/// preset's path before its last `/`, cut into words at anything that is not a letter.
+fn preset_folder_is_drums(preset: &str) -> bool {
+    let Some((folder, _)) = preset.rsplit_once('/') else { return false };
+    folder
+        .split(|c: char| !c.is_alphabetic())
+        .map(str::to_lowercase)
+        .any(|w| matches!(w.as_str(), "percussion" | "perc" | "drum" | "drums"))
 }
 
 /// The notes of a track's note clips that are outside the key they read against.
