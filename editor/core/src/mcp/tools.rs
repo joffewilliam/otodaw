@@ -434,6 +434,21 @@ pub(super) fn progress(st: &RunState) -> String {
 }
 
 impl Inner {
+    /// Wait while the editor is still opening a song (`Status::opening`), up to the run wait.
+    async fn opened(&self, ct: &CancellationToken) -> Result<(), String> {
+        let end = tokio::time::Instant::now() + self.run_wait;
+        loop {
+            let Some(p) = self.host.status().opening else { return Ok(()) };
+            if tokio::time::Instant::now() >= end {
+                return Err(format!("The editor is still opening {}. Call status until it shows that song, then call again.", crate::project::name_of(&p)));
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                _ = ct.cancelled() => return Err("Stopped.".into()),
+            }
+        }
+    }
+
     fn open_song_path(&self) -> Result<PathBuf, String> {
         self.host.status().song_path.ok_or_else(|| "No song is open. Call open_song with a song name first.".to_string())
     }
@@ -636,6 +651,13 @@ impl Inner {
         if !matches!(name, "status" | "guide") && !TRANSPORT_TOOLS.contains(&name) && self.transports.user_recording(&*self.host) {
             return fail("The user is recording. Nothing runs until they stop; try again then.");
         }
+        // a song the editor is still opening: wait for it, so this call acts on that song and not
+        // on the one before (open_song waits on its own)
+        if !matches!(name, "status" | "guide" | "open_song") {
+            if let Err(e) = self.opened(ct).await {
+                return fail(e);
+            }
+        }
         match name {
             n if TRANSPORT_TOOLS.contains(&n) => {
                 let (host, tr, args) = (self.host.clone(), self.transports.clone(), args.clone());
@@ -680,17 +702,33 @@ impl Inner {
                     Err(e) => return fail(e),
                 };
                 self.sessions.warm(&path);
-                // The editor opens on its own thread: wait until it shows the song, so the next
-                // run goes to it.
-                for _ in 0..200 {
+                // The editor opens on its own thread, after what it is doing (a song with many
+                // plugins can keep it a while): wait until it shows the song, so the next run goes
+                // to it. Past the wait, the calls after this one wait for it themselves.
+                let end = tokio::time::Instant::now() + self.run_wait;
+                let mut asked = false;
+                loop {
                     let st = self.host.status();
-                    if st.song_path.as_deref() == Some(path.as_path()) {
+                    let pending = st.opening.as_deref() == Some(path.as_path());
+                    asked |= pending;
+                    if st.song_path.as_deref() == Some(path.as_path()) && !pending {
                         return text(format!("Opened {song}.\n{}", status_text(&st)));
                     }
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    // asked for and no longer pending, yet not open: the open failed
+                    if (asked && !pending) || tokio::time::Instant::now() >= end {
+                        break;
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                        _ = ct.cancelled() => return fail("Stopped."),
+                    }
                 }
-                let e = self.host.status().error;
-                fail(format!("The editor did not open {song} in 10 seconds{}", if e.is_empty() { ".".into() } else { format!(": {e}") }))
+                let st = self.host.status();
+                if st.opening.as_deref() == Some(path.as_path()) {
+                    return text(format!("The editor is still opening {song}. The next calls wait for it; status shows when it is open."));
+                }
+                let e = st.error;
+                fail(format!("The editor did not open {song}{}", if e.is_empty() { ".".into() } else { format!(": {e}") }))
             }
             "run" => {
                 // A tool error, not a protocol error: the agent reads it and calls again.

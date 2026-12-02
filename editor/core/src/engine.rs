@@ -109,6 +109,9 @@ pub struct Engine {
     pub listen: Arc<Mutex<Listen>>,
     /// The live engine (playback = "rust"); None: the render worker and the file mixer play.
     pub player_live: Option<Arc<Player>>,
+    /// The song asked for by `open` that the control thread hasn't opened yet. A caller that acts
+    /// on the open song waits for it, or it would act on the song before.
+    pub opening: Arc<Mutex<Option<PathBuf>>>,
     no_sound: Option<String>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -160,7 +163,9 @@ impl Engine {
             _ => None,
         };
         let no_sound_c = no_sound.clone();
+        let opening = Arc::new(Mutex::new(None));
         let mut ctl = Control {
+            opening: opening.clone(),
             settings,
             out_dir,
             worker,
@@ -205,7 +210,7 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, player_live: player, no_sound: no_sound_c, thread: Some(thread) }, MixerPort { mixer, rx: prx, live: live_port }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, player_live: player, opening, no_sound: no_sound_c, thread: Some(thread) }, MixerPort { mixer, rx: prx, live: live_port }))
     }
 
     /// Why the song can't play (no Python for the render worker), or None.
@@ -214,6 +219,7 @@ impl Engine {
     }
 
     pub fn open(&self, path: &Path) {
+        *self.opening.lock().unwrap() = Some(path.to_path_buf());
         let _ = self.cmd.send(Cmd::Open(path.to_path_buf()));
     }
 
@@ -385,6 +391,8 @@ impl Drop for Engine {
 }
 
 struct Control {
+    /// Engine::opening: cleared once the song it names is opened or failed to open.
+    opening: Arc<Mutex<Option<PathBuf>>>,
     settings: Settings,
     out_dir: Option<PathBuf>,
     /// The render worker; None when there is no Python (no sound).
@@ -492,7 +500,13 @@ impl Control {
         loop {
             while let Ok(c) = cmds.try_recv() {
                 match c {
-                    Cmd::Open(p) => self.open(p),
+                    Cmd::Open(p) => {
+                        self.open(p.clone());
+                        let mut o = self.opening.lock().unwrap();
+                        if o.as_ref() == Some(&p) {
+                            *o = None;
+                        }
+                    }
                     Cmd::Close => self.close(),
                     Cmd::Quit => return,
                 }

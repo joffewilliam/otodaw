@@ -42,16 +42,25 @@ impl EngineHost {
     fn settings_now_or_start(&self) -> Settings {
         Settings::load_from(&self.file, &code_folder()).unwrap_or_else(|_| self.settings.clone())
     }
-    /// Open `song` and wait until the engine shows it, as the app's open does.
+    /// Open `song` and wait until the engine shows it, as the app's open does. The engine opens
+    /// it after what it is doing, which a song with many plugins can make long.
     fn open_and_wait(&self, song: &Path) -> Result<(), String> {
         self.engine.open(song);
-        for _ in 0..200 {
-            if mcp::status_of(&self.engine).song_path.as_deref() == Some(song) {
-                return Ok(());
+        let end = std::time::Instant::now() + Duration::from_secs(180);
+        loop {
+            let st = mcp::status_of(&self.engine);
+            if st.opening.as_deref() != Some(song) {
+                return if st.song_path.as_deref() == Some(song) {
+                    Ok(())
+                } else {
+                    Err(format!("The editor did not open {}: {}", song.display(), st.error))
+                };
+            }
+            if std::time::Instant::now() >= end {
+                return Err(format!("The editor is still opening {} after 3 minutes.", song.display()));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        Err(format!("The editor did not open {} in 10 seconds.", song.display()))
     }
 }
 

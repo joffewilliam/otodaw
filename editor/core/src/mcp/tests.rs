@@ -97,6 +97,8 @@ pub(crate) struct FakeHost {
     file: PathBuf,
     /// The presets the stand-in plugin host reports.
     presets: Mutex<Vec<String>>,
+    /// A song the stand-in editor was asked to open and hasn't opened yet.
+    opening: Mutex<Option<PathBuf>>,
     /// The sample folder scan: where it is, and whether the next one fails.
     scan: Arc<Mutex<Scan>>,
     scan_fails: std::sync::atomic::AtomicBool,
@@ -107,6 +109,7 @@ impl FakeHost {
         FakeHost {
             file,
             presets: Mutex::new(vec!["Pad/Warm".into(), "Lead".into()]),
+            opening: Mutex::new(None),
             scan: Arc::new(Mutex::new(Scan::Idle)),
             scan_fails: Default::default(),
             settings,
@@ -152,6 +155,7 @@ impl Host for FakeHost {
             grid: Some(g.clone()),
             rendering: false,
             error: String::new(),
+            opening: self.opening.lock().unwrap().clone(),
         }
     }
     fn agent_transport(&self) -> AgentTransport {
@@ -635,6 +639,36 @@ async fn changes_and_picks_run_the_commands() {
     let log = s.log();
     assert!(log.iter().filter(|r| r[3] == "changes" || r[3] == "picks").all(|r| r[1] == "agent:claude"), "{log:?}");
     c.cancel().await.unwrap();
+}
+
+/// A call made while the editor is still opening a song (a song with many plugins can keep it
+/// busy) waits for it, so it acts on that song and not on the one open before.
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_wait_for_a_song_the_editor_is_still_opening() {
+    let s = Scratch::new("open_wait");
+    let (srv, host) = start_with(&s, sessions(&s), std::time::Duration::from_secs(2));
+    let (c, _g) = connect_as(&srv, "claude").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let song = s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1;
+    // status says which song is still opening
+    *host.opening.lock().unwrap() = Some(song.clone());
+    let (t, err) = call(&c, "status", json!({})).await;
+    assert!(!err && t.starts_with(&format!("opening: {SONG} (the editor is still opening it")), "{t}");
+    // a run waits until it is open, so it goes to that song and not to the one before
+    let h = host.clone();
+    let t0 = std::time::Instant::now();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        *h.opening.lock().unwrap() = None;
+    });
+    let (t, err) = call(&c, "run", json!({"commands": "track add opened_a"})).await;
+    assert!(!err && t0.elapsed() >= std::time::Duration::from_millis(350), "{t}");
+    // still opening past the wait: the call says so and runs nothing
+    *host.opening.lock().unwrap() = Some(song.clone());
+    let (t, err) = call(&c, "run", json!({"commands": "track add never_a"})).await;
+    assert!(err && t.starts_with(&format!("The editor is still opening {SONG}.")), "{t}");
+    *host.opening.lock().unwrap() = None;
+    assert!(!std::fs::read_to_string(&song).unwrap().contains("never_a"));
 }
 
 /// A `levels` render longer than the call's wait goes on in the background as a long `run` does:

@@ -313,6 +313,8 @@ pub struct Status {
     pub rendering: bool,
     /// The last render or open error, or why there is no engine.
     pub error: String,
+    /// A song the editor was asked to open and hasn't opened yet.
+    pub opening: Option<PathBuf>,
 }
 
 /// The status of a running engine.
@@ -329,6 +331,7 @@ pub fn status_of(e: &Engine) -> Status {
         sr: crate::engine::SR,
         rendering: v.rendering,
         error: v.error.clone(),
+        opening: e.opening.lock().unwrap().clone(),
         ..Status::default()
     };
     if let Some(song) = song {
@@ -547,6 +550,9 @@ fn trim_num(x: f64) -> String {
 /// The `status` tool's text.
 pub(crate) fn status_text(s: &Status) -> String {
     let mut out = vec![];
+    if let Some(p) = &s.opening {
+        out.push(format!("opening: {} (the editor is still opening it; the song below is the one before)", crate::project::name_of(p)));
+    }
     if s.song_path.is_none() {
         out.push("song: none open (open_song opens one)".to_string());
     } else {
