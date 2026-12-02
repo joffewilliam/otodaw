@@ -1450,6 +1450,10 @@ async fn gap_save_as_copies_inside_the_projects_folder_and_never_overwrites() {
     let copy = proj.join("copy_a").join("copy_a.song.toml");
     assert!(copy.is_file() && open_file(&host) == copy, "the copy is the open song");
     assert!(s.dir.join("songs").join(format!("{SONG}.song.toml")).is_file(), "the old song stays");
+    // the copy's name is part of making it, not a hand edit the agent is told of
+    assert!(std::fs::read_to_string(&copy).unwrap().contains("name = \"copy_a\""));
+    let (t, err) = call(&c, "changes", json!({})).await;
+    assert!(!err && !t.contains("song name"), "{t}");
     // an existing name is refused and the existing project is not touched
     let before = std::fs::read(&copy).unwrap();
     let (t, err) = call(&c, "save_as", json!({"name": "copy_a"})).await;

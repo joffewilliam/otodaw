@@ -440,6 +440,15 @@ pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) 
     copy_project(settings, song, parent, new_name)
 }
 
+/// Write a fresh copy's name into its song file. The name is part of making the copy, not an
+/// edit: going through the command layer would log it as a change by the user (an agent that
+/// called save_as was told of a hand edit) and leave an undo step that renames the copy back.
+fn name_the_copy(song: &Path, name: &str) -> Result<(), String> {
+    let mut s = music_model::song::Song::load(song)?;
+    s.set_song(Some(name.to_string()), None, None, None, None)?;
+    s.save(song)
+}
+
 /// Copy `song`'s project to `parent\new_name` and give it the new name (save as and the demo
 /// song). `song` is only read.
 fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str) -> Result<PathBuf, String> {
@@ -469,7 +478,7 @@ fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str)
         return Err(e);
     }
     if new_name != lay.name {
-        if let Err(e) = rename_song_name(settings, &new_song, new_name) {
+        if let Err(e) = name_the_copy(&new_song, new_name) {
             let _ = std::fs::remove_dir_all(&folder);
             return Err(e);
         }
