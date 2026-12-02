@@ -116,6 +116,28 @@ impl Layout {
     pub fn song_files(&self) -> Vec<PathBuf> {
         ["song", "notes", "options"].iter().map(|k| self.folder.join(format!("{}.{k}.toml", self.name))).collect()
     }
+
+    /// The folder of the song's plugin sounds, `<name>.plugins` beside the song: the saved state
+    /// of each hosted plugin. Without it a plugin track plays nothing.
+    pub fn plugins(&self) -> PathBuf {
+        music_model::song::plugins_dir(&self.song)
+    }
+}
+
+/// The files in `dir` and its folders; none when it doesn't exist.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut out = vec![];
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(files_in(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The projects in a projects folder: (name, song file), sorted by name.
@@ -351,7 +373,7 @@ fn rename_song_name(settings: &Settings, song: &Path, name: &str) -> Result<(), 
     }
 }
 
-/// Rename a project: its folder, its song, notes and options files, and the song's name. Waits
+/// Rename a project: its folder, its song, notes and options files, its plugin sounds and the song's name. Waits
 /// for the song lock so no command runs during the rename. Returns the new song file.
 pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBuf, String> {
     check_name(new_name)?;
@@ -367,6 +389,7 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
     if new_folder.exists() && !same_file(&new_folder, &lay.folder) {
         return Err(format!("{new_name} already exists."));
     }
+    let old_plugin_files = files_in(&lay.plugins());
     let new_song = {
         let _lock = wait_lock(song, Duration::from_secs(30))?;
         for (old, new) in lay.song_files().iter().zip(Layout::with(&new_folder.join(format!("{new_name}{SONG_EXT}")), &settings.reports, &crate::settings::cache_folder()).song_files()) {
@@ -374,6 +397,12 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
                 let target = lay.folder.join(new.file_name().unwrap());
                 std::fs::rename(old, &target).map_err(|e| format!("{}: {e}", old.display()))?;
             }
+        }
+        // the plugin sounds' folder is named after the song too
+        let plugins = lay.plugins();
+        let moved_plugins = lay.folder.join(format!("{new_name}.plugins"));
+        if plugins.is_dir() {
+            std::fs::rename(&plugins, &moved_plugins).map_err(|e| format!("{}: {e}", plugins.display()))?;
         }
         // the lock file moves with the song name: drop it under its old name first
         drop(_lock);
@@ -384,6 +413,9 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
                 if moved.exists() {
                     let _ = std::fs::rename(&moved, old);
                 }
+            }
+            if moved_plugins.is_dir() {
+                let _ = std::fs::rename(&moved_plugins, &plugins);
             }
             format!("{}: {e}", lay.folder.display())
         })?;
@@ -400,8 +432,11 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
         }
     }
     if let Some(repo) = repo_for(&new_folder) {
+        let new_lay = Layout::of(&new_song, settings);
         let mut files = lay.song_files();
-        files.extend(Layout::of(&new_song, settings).song_files());
+        files.extend(old_plugin_files);
+        files.extend(new_lay.song_files());
+        files.extend(files_in(&new_lay.plugins()));
         commit_paths(&repo, &files, &format!("Renamed from {}", lay.name))?;
     }
     Ok(new_song)
@@ -428,7 +463,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Save as: copy the project (song, notes, options and samples; not its renders, undo steps, logs
+/// Save as: copy the project (song, notes, options, plugin sounds and samples; not its renders, undo steps, logs
 /// or chats) to `parent\new_name`, with the new name. A flat song becomes a project this way. In
 /// a Git repository the copy's first version is `Copied from <old name>`. Returns the copy's song.
 pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) -> Result<PathBuf, String> {
@@ -469,6 +504,10 @@ fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str)
                 copy_dir(s, &folder.join("samples"))?;
             }
         }
+        let plugins = lay.plugins();
+        if plugins.is_dir() {
+            copy_dir(&plugins, &Layout::of(&new_song, settings).plugins())?;
+        }
         let _ = std::fs::create_dir_all(folder.join("samples"));
         let _ = std::fs::create_dir_all(folder.join("renders"));
         Ok::<(), String>(())
@@ -484,7 +523,9 @@ fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str)
         }
     }
     if let Some(repo) = repo_for(&folder) {
-        let mut files = Layout::of(&new_song, settings).song_files();
+        let new_lay = Layout::of(&new_song, settings);
+        let mut files = new_lay.song_files();
+        files.extend(files_in(&new_lay.plugins()));
         files.extend(ensure_gitignore(&repo, parent));
         commit_paths(&repo, &files, &format!("Copied from {}", lay.name))?;
     }
@@ -949,20 +990,28 @@ mod tests {
         assert_eq!(names, ["scream_1"]);
         assert!(d.join("untitled_1/samples/Scream 1.wav").is_file());
         assert!(std::fs::read_to_string(&song).unwrap().contains("from = \"samples/Scream 1.wav\""));
-        // rename: folder, files and the song's name; the version records it
+        // a hosted plugin's sound, in the folder named after the song
+        std::fs::create_dir_all(d.join("untitled_1/untitled_1.plugins")).unwrap();
+        std::fs::write(d.join("untitled_1/untitled_1.plugins/p1.abc.state"), b"sound").unwrap();
+        // rename: folder, files, plugin sounds and the song's name; the version records it
         let renamed = rename(&s, &song, "dub_one").unwrap();
         assert_eq!(renamed, d.join("dub_one").join("dub_one.song.toml"));
         assert!(!d.join("untitled_1").exists());
         assert!(std::fs::read_to_string(&renamed).unwrap().contains("name = \"dub_one\""));
+        assert_eq!(std::fs::read(d.join("dub_one/dub_one.plugins/p1.abc.state")).unwrap(), b"sound");
         assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().message(), Some("Renamed from untitled_1"));
         let files = head_files(&repo);
         assert!(files.contains(&"dub_one/dub_one.song.toml".to_string()) && !files.iter().any(|f| f.starts_with("untitled_1/")), "{files:?}");
+        assert!(files.contains(&"dub_one/dub_one.plugins/p1.abc.state".to_string()), "{files:?}");
         // save as: a copy with its samples, a new name and a first version
         std::fs::write(renamed.parent().unwrap().join("renders").join("mix.wav"), b"RIFF").unwrap();
         let copy = save_as(&s, &renamed, &d, "dub_two").unwrap();
         assert_eq!(std::fs::read_dir(copy.parent().unwrap().join("renders")).unwrap().count(), 0, "renders aren't copied");
         assert!(std::fs::read_to_string(&copy).unwrap().contains("name = \"dub_two\""));
         assert!(d.join("dub_two/samples/Scream 1.wav").is_file());
+        // its plugin sounds come along, or every plugin track of the copy would play nothing
+        assert_eq!(std::fs::read(d.join("dub_two/dub_two.plugins/p1.abc.state")).unwrap(), b"sound");
+        assert!(head_files(&repo).contains(&"dub_two/dub_two.plugins/p1.abc.state".to_string()));
         assert!(!d.join("dub_two/commands.log").exists() || std::fs::read_to_string(d.join("dub_two/commands.log")).unwrap().lines().count() == 1, "the copy starts its own log");
         assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().message(), Some("Copied from dub_one"));
         assert!(save_as(&s, &renamed, &d, "dub_two").unwrap_err().contains("already exists"));
