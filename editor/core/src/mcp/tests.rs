@@ -827,6 +827,33 @@ async fn status_can_wait_for_a_background_batch() {
     c.cancel().await.unwrap();
 }
 
+/// A song can't be opened under a batch that still runs: the batch's later lines would go on in
+/// the song opened under it. The call says so, and once the batch has ended the song opens.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_song_does_not_open_under_a_running_batch() {
+    use crate::session::tests::{gated_sessions_on, Gate};
+    let s = Scratch::new("openbusy");
+    let model = crate::session::model_settings(&s.settings, &s.file);
+    let gate = Gate::new();
+    let ss = Arc::new(gated_sessions_on(model, gate.clone()));
+    let (srv, _) = start_with(&s, ss.clone(), std::time::Duration::from_millis(600));
+    let (c, _g) = connect_as(&srv, "codex").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+
+    let (t, err) = call(&c, "run", json!({"commands": "track add busy_a\nmeasure 1-4\ntrack add busy_b"})).await;
+    assert!(!err && t.contains("The batch is still running (line "), "{t}");
+    gate.wait_started(1);
+    let (t, err) = call(&c, "open_song", json!({"name": SONG})).await;
+    assert!(err && t.contains("The last batch is still running"), "{t}");
+
+    gate.open(1);
+    let (t, err) = call(&c, "status", json!({"wait": true})).await;
+    assert!(!err && t.contains("batch: ended after") && t.contains("added busy_b"), "{t}");
+    let (t, err) = call(&c, "open_song", json!({"name": SONG})).await;
+    assert!(!err && t.contains("Opened"), "{t}");
+    c.cancel().await.unwrap();
+}
+
 /// The app's own audio (the Rust renderer, no Python bridge) behind the real server, with no
 /// Python on PATH: `status`, then `run` with `render 1 nomp3` and `measure 1`. Renders with the
 /// real plugins and samples of the tools folder, so it is opt-in:

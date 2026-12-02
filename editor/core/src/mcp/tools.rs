@@ -689,8 +689,9 @@ impl Inner {
             }
             "levels" => self.levels(args, &who, ct).await,
             n if gaps::TOOLS.contains(&n) => {
-                // opening another project under a batch that still runs would pull the song away from it
-                if matches!(n, "save_as" | "rename_project") {
+                // opening another project or another state of this one under a batch that still
+                // runs would pull the song away from it
+                if matches!(n, "save_as" | "rename_project" | "open_backup" | "restore_version") {
                     if let Some(busy) = self.busy() {
                         return fail(busy);
                     }
@@ -712,6 +713,10 @@ impl Inner {
                     let lines: Vec<String> = names.iter().map(|n| if *n == open { format!("{n} (open)") } else { n.clone() }).collect();
                     return text(lines.join("\n"));
                 };
+                // the lines of a batch still running would go on in the song opened under it
+                if let Some(busy) = self.busy() {
+                    return fail(busy);
+                }
                 let song = song.to_string();
                 let host = self.host.clone();
                 let opened = tokio::task::spawn_blocking(move || host.open_song(&song).map(|p| (song, p)))
