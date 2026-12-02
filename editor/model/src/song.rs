@@ -2300,7 +2300,7 @@ impl Song {
         self.track(name)?;
         let n = self.clips_on(name).len();
         if n > 0 && !with_clips {
-            return fail(&format!("track {name}"), &format!("has {n} clips; remove them or pass with_clips"));
+            return fail(&format!("track {name}"), &format!("has {n} clips; remove them, or remove the track with them: track remove {name} clips"));
         }
         let users: Vec<&str> = self
             .tracks
