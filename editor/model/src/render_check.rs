@@ -362,10 +362,10 @@ pub fn plays_pitches(song: &Song, track: &str) -> bool {
 
 /// Whether the instrument a track loads plays drums, when the instrument says: Some(true) for the
 /// drum sampler, a drum kit file, a generated percussion instrument, a synth preset of the
-/// Drums group and a plugin preset in a percussion or drums folder (`Discover Percussion/Timpani
-/// - Short Hits`); Some(false) for an instrument file or a generated instrument that plays
-/// pitches. None for the rest (a plugin with another preset or none, the synth with another
-/// preset or none, no instrument).
+/// Drums group and a plugin preset whose own name names a drum (`Discover Percussion/Timpani -
+/// Short Hits`, `Percussion/Kick 909ish`); Some(false) for an instrument file or a generated
+/// instrument that plays pitches. None for the rest (a plugin with another preset or none, the
+/// synth with another preset or none, no instrument).
 pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
     let p = song.instrument(track)?;
     if p.id == "builtin:drums" {
@@ -381,20 +381,24 @@ pub fn loads_drums(song: &Song, track: &str) -> Option<bool> {
     if p.id == "builtin:synth" && instruments::synth::presets::info(&p.preset).is_some_and(|i| i.group == "Drums") {
         return Some(true);
     }
-    if preset_folder_is_drums(&p.preset) {
+    if preset_names_drum(&p.preset) {
         return Some(true);
     }
     None
 }
 
-/// A preset filed in a folder that names percussion or drums: the folder is the part of the
-/// preset's path before its last `/`, cut into words at anything that is not a letter.
-fn preset_folder_is_drums(preset: &str) -> bool {
-    let Some((folder, _)) = preset.rsplit_once('/') else { return false };
-    folder
-        .split(|c: char| !c.is_alphabetic())
-        .map(str::to_lowercase)
-        .any(|w| matches!(w.as_str(), "percussion" | "perc" | "drum" | "drums"))
+/// A preset whose own name (the part after its folders) names a drum: `Timpani - Short Hits`,
+/// `Untuned Percussion - Hits`, `Kick 909ish`. The folder says nothing, because libraries file
+/// pitched sounds under percussion too (`Discover Percussion/Celeste - Short Sustained`). A name
+/// is cut into words at anything that is not a letter, and a plural `s` is dropped.
+fn preset_names_drum(preset: &str) -> bool {
+    const DRUMS: [&str; 16] =
+        ["drum", "kick", "snare", "hat", "hihat", "cymbal", "tom", "clap", "timpani", "tympani", "taiko", "percussion", "perc", "tambourine", "shaker", "gong"];
+    let name = preset.rsplit_once('/').map_or(preset, |(_, n)| n);
+    name.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase).any(|w| {
+        let one = w.strip_suffix('s').unwrap_or(&w);
+        DRUMS.contains(&w.as_str()) || DRUMS.contains(&one)
+    })
 }
 
 /// The notes of a track's note clips that are outside the key they read against.

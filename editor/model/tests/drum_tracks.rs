@@ -33,6 +33,7 @@ fn song() -> Song {
         plugin("sampler", "builtin:drums", ""),
         vst3("bbc_timp", "Discover Percussion/Timpani - Short Hits"),
         vst3("bbc_celli", "Discover Strings/Celli - Long"),
+        vst3("bbc_celeste", "Discover Percussion/Celeste - Short Sustained Discover"),
     ] {
         text.push_str(&p);
     }
@@ -46,9 +47,11 @@ fn song() -> Song {
         ("drums", "piano"),
         ("perc", "timp"),
         ("organ", "organ"),
-        // a plugin preset in a percussion folder plays drums; one in another folder says nothing
+        // a plugin preset named as a drum plays drums; a pitched one in a percussion folder and one
+        // with another name say nothing
         ("rumble", "bbc_timp"),
         ("low_celli", "bbc_celli"),
+        ("glints", "bbc_celeste"),
         // the synth with another preset, and no instrument: the name decides
         ("hats", "pad"),
         ("lead", "pad2"),
@@ -63,7 +66,7 @@ fn song() -> Song {
 fn the_instrument_says_whether_a_track_plays_drums_and_the_name_is_the_fallback() {
     instruments();
     let s = song();
-    for (track, drums) in [("kit", true), ("low", true), ("bell", true), ("pads16", true), ("drums", false), ("perc", false), ("organ", false), ("rumble", true), ("low_celli", false), ("hats", true), ("lead", false), ("snare", true)] {
+    for (track, drums) in [("kit", true), ("low", true), ("bell", true), ("pads16", true), ("drums", false), ("perc", false), ("organ", false), ("rumble", true), ("low_celli", false), ("glints", false), ("hats", true), ("lead", false), ("snare", true)] {
         assert_eq!(plays_pitches(&s, track), !drums, "{track}");
     }
     assert_eq!(loads_drums(&s, "kit"), Some(true));
@@ -72,4 +75,5 @@ fn the_instrument_says_whether_a_track_plays_drums_and_the_name_is_the_fallback(
     assert_eq!(loads_drums(&s, "snare"), None);
     assert_eq!(loads_drums(&s, "rumble"), Some(true));
     assert_eq!(loads_drums(&s, "low_celli"), None);
+    assert_eq!(loads_drums(&s, "glints"), None);
 }
