@@ -2498,6 +2498,8 @@ fn changes_and_hand_edits() {
     assert!(lines.last().unwrap().starts_with("ok:"));
     let out = e.run("track set kick vol=-4");
     assert!(out.iter().any(|l| l.starts_with("you changed kick volume at ") && l.contains("(0 dB -> -6 dB)")), "{out:?}");
+    let out = e.run("track set kick vol=-3");
+    assert!(!out.iter().any(|l| l.contains("you changed")), "said once, not on every touch: {out:?}");
     let out = e.run("track set pad vol=-4");
     assert!(!out.iter().any(|l| l.contains("you changed")), "{out:?}");
     e.run("done \"kick back up a little: the drop needs the punch\"");

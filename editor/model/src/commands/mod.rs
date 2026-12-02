@@ -533,6 +533,8 @@ pub struct Session {
     pub host_tools: Option<HostTools>,
     /// The waiting line this session last gave (`waiting_line`): the same line is not given again.
     told_waiting: RefCell<Option<String>>,
+    /// The lines about others' changes this session has already given (`record`): each is said once.
+    told_changes: RefCell<BTreeSet<String>>,
 }
 
 /// A program's tools for a batch line that names one: None when it has no such tool here (the
@@ -616,6 +618,7 @@ impl Session {
             stamp: None,
             host_tools: None,
             told_waiting: RefCell::new(None),
+            told_changes: RefCell::new(BTreeSet::new()),
         })
     }
 
@@ -665,6 +668,7 @@ impl Session {
             stamp: None,
             host_tools: self.host_tools.clone(),
             told_waiting: RefCell::new(None),
+            told_changes: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -931,7 +935,7 @@ impl Session {
     }
 
     /// Log what the command changed, and tell an agent when it touched what someone else changed
-    /// since the agent's last turn (`done`).
+    /// since the agent's last turn (`done`). Each such line is said once in a session.
     fn record(&self, toks: &[String], old_song: Option<&Song>) -> Vec<String> {
         let items = changes::diff(old_song, self.song.as_ref());
         if items.is_empty() {
@@ -952,7 +956,8 @@ impl Session {
                 if c.touched.iter().any(|t| touched.contains(t)) {
                     let who = if r.who == USER { "you".to_string() } else { r.who.clone() };
                     let ln = format!("{who} changed {} at {} ({})", c.subject, py::slice(&r.time, 11, 16), c.detail);
-                    if !lines.contains(&ln) {
+                    // once is enough: the next command that touches it is not told again
+                    if !lines.contains(&ln) && self.told_changes.borrow_mut().insert(ln.clone()) {
                         lines.push(ln);
                     }
                 }
