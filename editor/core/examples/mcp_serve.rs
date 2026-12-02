@@ -11,29 +11,131 @@
 //!   restarted server takes the agent's saved header again.
 //! - An agent connected by hand has no chat turns, so one turn is held for as long as the server
 //!   runs: the tools that change the project (`save_file`, the transport) work at any time.
+//! - The project tools work as in the app: `save_as`, `rename_project`, `import_audio`,
+//!   `open_backup`, `restore_version` and `rescan_samples`.
 
 use editor_core::engine::Engine;
-use editor_core::mcp::{self, Host, McpConfig, McpServer};
+use editor_core::mcp::{self, Host, McpConfig, McpServer, Scan};
+use editor_core::project;
+use editor_core::session::Sessions;
 use editor_core::settings::{code_folder, settings_file, Settings};
-use std::path::PathBuf;
-use std::sync::Arc;
+use editor_core::versions::Restored;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 struct EngineHost {
     settings: Settings,
+    /// The settings file, read again for each call that needs the settings as they are now.
+    file: PathBuf,
     engine: Engine,
+    /// The sample folder scan: running, and the last one's end.
+    scanning: Arc<AtomicBool>,
+    last_scan: Arc<Mutex<Option<(bool, String)>>>,
+}
+
+impl EngineHost {
+    fn open_path(&self) -> Result<PathBuf, String> {
+        mcp::status_of(&self.engine).song_path.ok_or_else(|| "No song is open.".to_string())
+    }
+    fn settings_now_or_start(&self) -> Settings {
+        Settings::load_from(&self.file, &code_folder()).unwrap_or_else(|_| self.settings.clone())
+    }
+    /// Open `song` and wait until the engine shows it, as the app's open does.
+    fn open_and_wait(&self, song: &Path) -> Result<(), String> {
+        self.engine.open(song);
+        for _ in 0..200 {
+            if mcp::status_of(&self.engine).song_path.as_deref() == Some(song) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Err(format!("The editor did not open {} in 10 seconds.", song.display()))
+    }
 }
 
 impl Host for EngineHost {
     fn songs(&self) -> Vec<String> {
-        self.settings.songs().into_iter().map(|(n, _)| n).collect()
+        self.settings_now_or_start().songs().into_iter().map(|(n, _)| n).collect()
     }
     fn open_song(&self, name: &str) -> Result<PathBuf, String> {
-        let p = self.settings.songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p).ok_or_else(|| format!("No song {name}"))?;
+        let p = self.settings_now_or_start().songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p).ok_or_else(|| format!("No song {name}"))?;
         self.engine.open(&p);
         Ok(p)
     }
     fn status(&self) -> mcp::Status {
         mcp::status_of(&self.engine)
+    }
+    fn settings_now(&self) -> Option<Settings> {
+        Settings::load_from(&self.file, &code_folder()).ok()
+    }
+    fn settings_file(&self) -> PathBuf {
+        self.file.clone()
+    }
+    fn save_as(&self, name: &str, parent: &Path) -> Result<PathBuf, String> {
+        let song = self.open_path()?;
+        let copy = project::save_as(&self.settings_now_or_start(), &song, parent, name)?;
+        self.open_and_wait(&copy)?;
+        Ok(copy)
+    }
+    fn rename(&self, name: &str) -> Result<PathBuf, String> {
+        let song = self.open_path()?;
+        // the player lets go of the song while its folder and files are renamed
+        self.engine.close();
+        match project::rename(&self.settings_now_or_start(), &song, name) {
+            Ok(new_song) => {
+                self.open_and_wait(&new_song)?;
+                Ok(new_song)
+            }
+            Err(e) => {
+                self.engine.open(&song);
+                Err(e)
+            }
+        }
+    }
+    fn import_audio(&self, files: Vec<PathBuf>) -> Result<Vec<String>, String> {
+        project::import_audio(&self.settings_now_or_start(), &self.open_path()?, &files)
+    }
+    fn open_backup(&self, sessions: &Sessions, name: &str, who: &str) -> Result<(Option<String>, bool), String> {
+        let song = self.open_path()?;
+        let keep = self.settings_now_or_start().versions.backups;
+        tokio::runtime::Handle::current().block_on(editor_core::backups::open_after_version(sessions, &song, name, keep, who))
+    }
+    fn restore_version(&self, sessions: &Sessions, hash: &str, who: &str) -> Result<Restored, String> {
+        let song = self.open_path()?;
+        tokio::runtime::Handle::current().block_on(editor_core::versions::restore_as(sessions, &song, hash, who))
+    }
+    fn samples_rescan(&self) -> Result<(), String> {
+        if self.scanning.swap(true, Ordering::SeqCst) {
+            return Err("A scan is running.".into());
+        }
+        *self.last_scan.lock().unwrap() = None;
+        let (s, scanning, last) = (self.settings_now_or_start(), self.scanning.clone(), self.last_scan.clone());
+        let scan = move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| editor_core::samples_scan::run(&s, &|_| {})))
+                .unwrap_or_else(|_| Err("The scan failed.".to_string()));
+            // the sessions' library reads the index again when the file changes
+            *last.lock().unwrap() = Some(match result {
+                Ok(_) => (true, String::new()),
+                Err(e) => (false, e),
+            });
+            scanning.store(false, Ordering::SeqCst);
+        };
+        if let Err(e) = std::thread::Builder::new().name("samples-scan".into()).spawn(scan) {
+            self.scanning.store(false, Ordering::SeqCst);
+            return Err(format!("The scan could not start: {e}"));
+        }
+        Ok(())
+    }
+    fn samples_scan(&self) -> Scan {
+        if self.scanning.load(Ordering::SeqCst) {
+            return Scan::Running;
+        }
+        match self.last_scan.lock().unwrap().clone() {
+            Some((ok, error)) => Scan::Done { ok, error },
+            None => Scan::Idle,
+        }
     }
 }
 
@@ -55,7 +157,7 @@ fn main() -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     });
-    let host = Arc::new(EngineHost { settings: settings.clone(), engine });
+    let host = Arc::new(EngineHost { settings: settings.clone(), file: file.clone(), engine, scanning: Default::default(), last_scan: Default::default() });
     // done and pick commit through libgit2, as in the editor
     editor_core::versions::install();
     let audio = editor_core::session::Audio::rust(&settings);
