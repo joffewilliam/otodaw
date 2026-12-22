@@ -67,13 +67,13 @@ const ORIGINAL: readonly PanelId[] = ["timeline", "piano", "changes", "chat", "o
 export function defaultLayout(): Layout {
   return {
     main: "timeline",
-    bottom: ["piano", "changes", "chat"],
+    bottom: ["piano", "chat"],
     right: ["browser", "options"],
-    bottomWidths: [0.26, 0.3, 0.44],
+    bottomWidths: [0.26 / 0.7, 0.44 / 0.7],
     rightHeights: [0.6, 0.4],
     bottomHeight: 290,
     rightWidth: 330,
-    home: {},
+    home: { changes: DEFAULT_HOME.changes },
   };
 }
 

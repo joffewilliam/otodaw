@@ -3,6 +3,7 @@
 // menu. The layout logic is in layout_model.ts; the file is %APPDATA%\music-editor\layout.toml
 // (src-tauri/src/layout.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { POP } from "./popmode";
 import {
   PANELS, defaultLayout, dragDivider, fromFile, geometry, hide, show, shown, swap, toFile, toggle,
@@ -22,6 +23,7 @@ document.body.append(ghost);
 let L: Layout = defaultLayout();
 let g: Geometry;
 const dividers = new Map<string, HTMLElement>();
+const closeButtons = new Map<PanelId, HTMLButtonElement>();
 
 /** Who wants to know when a panel appears or goes (a panel that polls only while it is on screen). */
 const watchers = new Map<PanelId, Set<(on: boolean) => void>>();
@@ -49,6 +51,8 @@ function apply() {
   for (const id of PANELS) {
     const r = g.rects[id];
     panel[id].hidden = !r;
+    const close = closeButtons.get(id);
+    if (close) close.disabled = !POP && id === L.main && ![...L.bottom, ...L.right].some((other) => !popped.has(other));
     if (!r) continue;
     now.add(id);
     Object.assign(panel[id].style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
@@ -168,6 +172,26 @@ function startPanelDrag(e: PointerEvent, id: PanelId, handle: HTMLElement) {
 for (const id of PANELS) {
   const handle = panel[id].querySelector(id === "timeline" ? ".grip" : ".ptitle") as HTMLElement;
   handle.addEventListener("pointerdown", (e) => startPanelDrag(e, id, handle));
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "panel-close";
+  close.textContent = "×";
+  close.title = "Hide panel";
+  close.setAttribute("aria-label", "Hide " + title(id));
+  close.addEventListener("click", () => {
+    if (POP) {
+      void getCurrentWindow().close();
+      return;
+    }
+    if (L.main === id) {
+      const replacement = [...L.bottom, ...L.right].find((other) => !popped.has(other));
+      if (!replacement) return;
+      L = swap(L, id, replacement);
+    }
+    togglePanel(id);
+  });
+  closeButtons.set(id, close);
+  panel[id].append(close);
 }
 
 /** Put `el` in the panel `id` (`.pbody`), in place of what is there. This is how a feature fills
@@ -251,6 +275,16 @@ export const layoutReady: Promise<void> = invoke<LayoutFile | null>("layout_load
   .then((f) => {
     const saved = f && fromFile(f);
     if (saved) L = saved;
+    // Older releases showed Changes by default. Apply the new default once for existing layouts.
+    const key = "layout.changes-default-off";
+    if (!POP && !localStorage.getItem(key)) {
+      const next = hide(L, "changes");
+      if (next !== L) {
+        L = next;
+        save();
+      }
+      localStorage.setItem(key, "1");
+    }
   })
   .catch((err) => console.error(err))
   .then(() => {

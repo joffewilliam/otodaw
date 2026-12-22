@@ -225,7 +225,7 @@ function clampView() {
   ppb = Math.min(2000, Math.max(minPpb, ppb));
   const vis = lanesW() / ppb;
   x0 = Math.max(1, Math.min(x0, Math.max(1, songEnd() - vis + 0.5)));
-  const maxY = Math.max(0, totalH() + 40 - (cv.clientHeight - TOP));
+  const maxY = Math.max(0, trackContentHeight() - trackViewportHeight());
   yScroll = Math.max(0, Math.min(yScroll, maxY));
 }
 
@@ -698,16 +698,17 @@ export function draw() {
   ctx.fillRect(0, 0, w, h);
   shown = [];
   warpBoxes = [];
-  if (!song) return;
+  if (!song) { paintTrackScroll(); return; }
   const lw = lanesW();
   if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= songEnd() - 1) ppb = lw / songEnd();
   if (lw > 0) lastLanesW = lw;
   clampView();
   paintScroll();
+  paintTrackScroll();
   const d = live();
   const last = barAt(w);
-  const loop = st.loop ? [barOfFrame(st.loop[0]), barOfFrame(st.loop[1])] : [1, songEnd()];
-  const wholeLoop = !st.loop || (st.loop[0] === 0 && Math.abs(loop[1] - songEnd()) < BAR_EPS);
+  const loop = st.loop && st.loop[1] > st.loop[0] ? [barOfFrame(st.loop[0]), barOfFrame(st.loop[1])] : [1, songEnd()];
+  const wholeLoop = !st.loop || st.loop[1] <= st.loop[0];
 
   // lanes
   ctx.save();
@@ -2000,6 +2001,25 @@ foot.innerHTML = [
 panel.append(foot);
 const scrollTrack = foot.querySelector("#plscroll") as HTMLElement;
 const scrollThumb = foot.querySelector("#plthumb") as HTMLElement;
+const trackScroll = document.createElement("div");
+trackScroll.id = "plvscroll";
+trackScroll.tabIndex = 0;
+trackScroll.setAttribute("aria-label", "Scroll playlist tracks");
+trackScroll.style.top = TOP + "px";
+const scrollHeight = document.createElement("div");
+trackScroll.append(scrollHeight);
+panel.append(trackScroll);
+const trackViewportHeight = () => Math.max(1, cv.clientHeight - TOP);
+const trackContentHeight = () => song ? totalH() + 40 : 0;
+trackScroll.addEventListener("scroll", () => {
+  // Native scroll positions snap to pixels. Preserve fractional wheel/pan offsets.
+  if (Math.abs(trackScroll.scrollTop - yScroll) > 0.5) yScroll = trackScroll.scrollTop;
+});
+function paintTrackScroll() {
+  const height = trackContentHeight() + "px";
+  if (scrollHeight.style.height !== height) scrollHeight.style.height = height;
+  if (Math.abs(trackScroll.scrollTop - yScroll) > 0.5) trackScroll.scrollTop = yScroll;
+}
 foot.addEventListener("mousedown", (e) => {
   active = true;
   e.stopPropagation();

@@ -23,17 +23,20 @@ const oldFile = () => ({
   bottom_widths: [0.26, 0.3, 0.44], right_heights: [1.0], bottom_height: 290.0, right_width: 330.0,
 });
 
-test("default layout: timeline main, piano roll, Changes and chat in the bottom row, browser over Sound options", () => {
+test("default layout hides Changes and the View toggle can restore it", () => {
   const L = defaultLayout();
   assert.equal(L.main, "timeline");
-  assert.deepEqual(L.bottom, ["piano", "changes", "chat"]);
+  assert.deepEqual(L.bottom, ["piano", "chat"]);
   assert.deepEqual(L.right, ["browser", "options"]);
-  assert.deepEqual(shownIds(L), ["timeline", "piano", "changes", "chat", "options", "browser"]);
+  assert.deepEqual(shownIds(L), ["timeline", "piano", "chat", "options", "browser"]);
+  assert.deepEqual(toggle(L, "changes").bottom, ["piano", "changes", "chat"]);
   assert.ok(!shown(L, "mixer") && !shown(L, "rack"), "the mixer and the channel rack start hidden");
 });
 
+const withChanges = () => show(defaultLayout(), "changes");
+
 test("geometry fills the workspace with no gaps but the dividers", () => {
-  const g = geometry(defaultLayout(), W, H);
+  const g = geometry(withChanges(), W, H);
   const r = g.rects;
   assert.equal(r.timeline!.x, 0);
   assert.equal(r.timeline!.w + DIV + r.options!.w, W);
@@ -53,7 +56,7 @@ test("geometry fills the workspace with no gaps but the dividers", () => {
 });
 
 test("swap trades places, including with the main area, and swaps back", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const s = swap(L, "chat", "timeline");
   assert.equal(s.main, "chat");
   assert.deepEqual(s.bottom, ["piano", "changes", "timeline"]);
@@ -68,20 +71,20 @@ test("swap trades places, including with the main area, and swaps back", () => {
 });
 
 test("swap keeps the sizes with the places", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const s = swap(L, "piano", "chat");
   assert.deepEqual(s.bottomWidths, L.bottomWidths);
   assert.equal(geometry(s, W, H).rects.chat!.w, geometry(L, W, H).rects.piano!.w);
 });
 
 test("a hidden panel doesn't swap", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   assert.deepEqual(swap(L, "mixer", "timeline"), L);
   assert.deepEqual(swap(L, "chat", "rack"), L);
 });
 
 test("right column divider stops at the panel minimum and at the main area / bottom row minimum", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const g = geometry(L, W, H);
   const wide = geometry(dragDivider(L, g, W, H, "rightWidth", 0, -5000, 0), W, H);
   // the left side keeps room for three bottom panels side by side
@@ -94,7 +97,7 @@ test("right column divider stops at the panel minimum and at the main area / bot
 });
 
 test("bottom row divider stops at the panel minimum and the main area minimum", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const g = geometry(L, W, H);
   const tall = geometry(dragDivider(L, g, W, H, "bottomHeight", 0, 0, -5000), W, H);
   assert.equal(tall.mainH, MAIN_MIN_H);
@@ -103,7 +106,7 @@ test("bottom row divider stops at the panel minimum and the main area minimum", 
 });
 
 test("a divider inside the bottom row moves only its two panels and stops at the minimum", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const g = geometry(L, W, H);
   const moved = geometry(dragDivider(L, g, W, H, "bottom", 0, 40, 0), W, H);
   assert.equal(moved.rects.piano!.w, g.rects.piano!.w + 40);
@@ -119,7 +122,7 @@ test("a divider inside the bottom row moves only its two panels and stops at the
 });
 
 test("the divider between the browser and Sound options moves only those two", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const g = geometry(L, W, H);
   const moved = geometry(dragDivider(L, g, W, H, "right", 0, 0, 60), W, H);
   assert.equal(moved.rects.browser!.h, g.rects.browser!.h + 60);
@@ -129,7 +132,7 @@ test("the divider between the browser and Sound options moves only those two", (
 });
 
 test("a small window shows sizes smaller but keeps what was set", () => {
-  const L = { ...defaultLayout(), bottomHeight: 500, rightWidth: 600 };
+  const L = { ...withChanges(), bottomHeight: 500, rightWidth: 600 };
   const g = geometry(L, 900, 400);
   assert.equal(g.mainH, MAIN_MIN_H);
   assert.equal(g.bottomH, 400 - DIV - MAIN_MIN_H);
@@ -150,7 +153,7 @@ test("split keeps every piece at the minimum when there is room", () => {
 // ------------------------------------------------------------------ hide and show
 
 test("hiding a panel takes it out of its row and the others fill the room", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const h = hide(L, "changes");
   assert.deepEqual(h.bottom, ["piano", "chat"]);
   assert.ok(!shown(h, "changes"));
@@ -163,7 +166,7 @@ test("hiding a panel takes it out of its row and the others fill the room", () =
 });
 
 test("showing a panel puts it back where it was, at the size it had", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   for (const id of ["piano", "changes", "chat"] as const) {
     const back = show(hide(L, id), id);
     assert.deepEqual(back.bottom, L.bottom, id);
@@ -178,7 +181,7 @@ test("showing a panel puts it back where it was, at the size it had", () => {
 });
 
 test("a panel shown after others moved goes back to its place in the row, kept inside the row", () => {
-  let L = hide(defaultLayout(), "chat");
+  let L = hide(withChanges(), "chat");
   L = hide(L, "changes");
   assert.deepEqual(L.bottom, ["piano"]);
   L = show(L, "chat"); // its place was 2; the row has one panel
@@ -191,7 +194,7 @@ test("a panel shown after others moved goes back to its place in the row, kept i
 });
 
 test("the panel in the main area can't be hidden; hide and show of one that is already so do nothing", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   assert.deepEqual(hide(L, "timeline"), L);
   assert.deepEqual(show(L, "chat"), L);
   assert.deepEqual(hide(L, "mixer"), L);
@@ -201,7 +204,7 @@ test("the panel in the main area can't be hidden; hide and show of one that is a
 });
 
 test("the mixer shows in the bottom row's first place and raises the row to a usable height once", () => {
-  const L = defaultLayout();
+  const L = withChanges();
   const m = show(L, "mixer");
   assert.deepEqual(m.bottom, ["mixer", "piano", "changes", "chat"]);
   assert.equal(m.bottomHeight, 400);
@@ -217,16 +220,16 @@ test("the mixer shows in the bottom row's first place and raises the row to a us
 });
 
 test("the channel rack and the browser show in their default places", () => {
-  const r = show(defaultLayout(), "rack");
+  const r = show(withChanges(), "rack");
   assert.deepEqual(r.bottom, ["rack", "piano", "changes", "chat"]);
-  const b = show(hide(defaultLayout(), "browser"), "browser");
+  const b = show(hide(withChanges(), "browser"), "browser");
   assert.deepEqual(b.right, ["browser", "options"]);
-  assert.deepEqual(toggle(defaultLayout(), "browser").right, ["options"]);
-  assert.deepEqual(toggle(toggle(defaultLayout(), "mixer"), "mixer").bottom, ["piano", "changes", "chat"]);
+  assert.deepEqual(toggle(withChanges(), "browser").right, ["options"]);
+  assert.deepEqual(toggle(toggle(withChanges(), "mixer"), "mixer").bottom, ["piano", "changes", "chat"]);
 });
 
 test("a row or column with no panel takes no room and has no divider", () => {
-  let L = defaultLayout();
+  let L = withChanges();
   for (const id of ["piano", "changes", "chat"] as const) L = hide(L, id);
   let g = geometry(L, W, H);
   assert.equal(g.bottomH, 0);
@@ -247,7 +250,7 @@ test("a row or column with no panel takes no room and has no divider", () => {
 });
 
 test("the left side keeps room for the shown bottom panels, and fewer panels need less", () => {
-  let L = show(show(defaultLayout(), "mixer"), "rack");
+  let L = show(show(withChanges(), "mixer"), "rack");
   assert.equal(L.bottom.length, 5);
   const wide = geometry(dragDivider(L, geometry(L, W, H), W, H, "rightWidth", 0, -5000, 0), W, H);
   assert.equal(wide.leftW, 5 * MIN_W + 4 * DIV);
@@ -259,7 +262,7 @@ test("the left side keeps room for the shown bottom panels, and fewer panels nee
 // ------------------------------------------------------------------ files
 
 test("save and restore give back the same layout", () => {
-  let L = defaultLayout();
+  let L = withChanges();
   L = swap(L, "chat", "timeline");
   L = dragDivider(L, geometry(L, W, H), W, H, "bottom", 1, -30, 0);
   L = dragDivider(L, geometry(L, W, H), W, H, "rightWidth", 0, 50, 0);
@@ -272,7 +275,7 @@ test("save and restore give back the same layout", () => {
 });
 
 test("hidden and shown panels survive a restart", () => {
-  let L = show(defaultLayout(), "mixer");
+  let L = show(withChanges(), "mixer");
   L = hide(L, "browser");
   L = hide(L, "changes");
   const f = JSON.parse(JSON.stringify(toFile(L)));
@@ -290,7 +293,7 @@ test("hidden and shown panels survive a restart", () => {
 });
 
 test("a panel that was never shown stays out of the file and hidden", () => {
-  const f = toFile(defaultLayout());
+  const f = toFile(withChanges());
   assert.deepEqual(f.hidden, []);
   const back = fromFile(f)!;
   assert.ok(!shown(back, "mixer") && !shown(back, "rack"));
@@ -347,7 +350,7 @@ test("hidden entries that don't read, or name a panel that is shown, are ignored
 });
 
 test("bad or old files fall back (fromFile gives null)", () => {
-  const good = toFile(defaultLayout());
+  const good = toFile(withChanges());
   assert.ok(fromFile(good));
   const bad: unknown[] = [
     null, undefined, 3, "x", [],
@@ -372,15 +375,15 @@ test("bad or old files fall back (fromFile gives null)", () => {
 });
 
 test("shares from a file are normalised", () => {
-  const f = { ...toFile(defaultLayout()), bottom_widths: [1, 1, 2] };
+  const f = { ...toFile(withChanges()), bottom_widths: [1, 1, 2] };
   assert.deepEqual(fromFile(f)!.bottomWidths, [0.25, 0.25, 0.5]);
 });
 
 test("the main area stays at least its minimum at the window's smallest size", () => {
   // the window's minimum inner size is 900 x 480; the bars above the workspace take up to 80 px
-  const g = geometry(defaultLayout(), 900, 400);
+  const g = geometry(withChanges(), 900, 400);
   assert.ok(g.rects.timeline!.w >= MAIN_MIN_W && g.rects.timeline!.h >= MAIN_MIN_H);
-  let L = defaultLayout();
+  let L = withChanges();
   for (const id of ["mixer", "rack"] as PanelId[]) L = show(L, id);
   const g2 = geometry(L, 900, 400);
   assert.ok(g2.rects.timeline!.w >= MAIN_MIN_W && g2.rects.timeline!.h >= MAIN_MIN_H);
