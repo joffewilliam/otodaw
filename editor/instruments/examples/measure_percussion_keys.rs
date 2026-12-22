@@ -8,14 +8,17 @@
 //!   ... -- all            every instrument
 //!   ... -- file a.wav     measure any files
 //!   ... -- reference      print the numbers the tests store (tests/generated_percussion_keys.rs)
-//! The library folder comes from MUSIC_REFERENCE_DIR (default `D:\New folder\tools\music`).
+//! The library folder comes from MUSIC_REFERENCE_DIR, else the tools folder (editor/test_support/tools.rs).
 
 use instruments::generated::percussion_keys::measure::{measure, Measurement};
 use instruments::generated::percussion_keys::reference::{cases, render_case};
 use std::path::{Path, PathBuf};
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
+
 fn root() -> PathBuf {
-    std::env::var_os("MUSIC_REFERENCE_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"D:\New folder\tools\music"))
+    std::env::var_os("MUSIC_REFERENCE_DIR").map(PathBuf::from).unwrap_or_else(tools::tools_dir)
 }
 
 /// Mono samples (channels averaged) and the rate.

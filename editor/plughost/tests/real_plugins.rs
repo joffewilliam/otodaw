@@ -14,12 +14,20 @@ use plughost::*;
 
 const SR: f64 = 48000.0;
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
+
+/// A plugin file in the tools folder, unless the variable names another.
+fn in_tools(var: &str, rel: &str) -> String {
+    std::env::var(var).unwrap_or_else(|_| tools::tools_dir().join(rel).to_string_lossy().into_owned())
+}
+
 fn surge_vst3() -> String {
-    std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into())
+    in_tools("SURGE_VST3", r"surge-xt\Surge Synth Team\Surge XT.vst3")
 }
 
 fn surge_clap() -> String {
-    std::env::var("SURGE_CLAP").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.clap".into())
+    in_tools("SURGE_CLAP", r"surge-xt\Surge Synth Team\Surge XT.clap")
 }
 
 fn surge(format: Format) -> PluginRef {
@@ -34,7 +42,7 @@ fn tag(format: Format) -> &'static str {
 }
 
 fn sfizz_vst3() -> String {
-    std::env::var("SFIZZ_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\sfizz_x\commoncf\VST3\sfizz.vst3".into())
+    in_tools("SFIZZ_VST3", r"sfizz_x\commoncf\VST3\sfizz.vst3")
 }
 
 fn launch(r: PluginRef, offline: bool) -> Plugin {

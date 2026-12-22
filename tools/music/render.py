@@ -1,7 +1,7 @@
 """Render songs end to end and check them. No window opens.
 
-    D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe tools/music/render.py demo
-    D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe tools/music/render.py --all
+    <tools>\\venv\\Scripts\\python.exe tools/music/render.py demo
+    <tools>\\venv\\Scripts\\python.exe tools/music/render.py --all
 
 A song is tools/music/songs/<name>.py with a build() -> compose.Song function. Output goes to
 reports/music/<name>/ : <name>_loop.wav/.ogg, <name>_intro.*, <name>_full.* (intro + loop, use

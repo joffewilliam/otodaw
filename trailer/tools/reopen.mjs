@@ -1,7 +1,8 @@
+import { fileURLToPath } from "node:url";
 // Closes and reopens the trailer's song, which clears a playback error left in the status bar.
 import { connect } from "./cdp.mjs";
 
-const path = "D:/music/trailer/work/projects/anthem/anthem.song.toml";
+const path = fileURLToPath(new URL("../work/projects/anthem/anthem.song.toml", import.meta.url)).replace(/\\/g, "/");
 let c = await connect();
 if ((await c.invoke("project_state")).open) await c.invoke("project_close");
 await c.sleep(1500);

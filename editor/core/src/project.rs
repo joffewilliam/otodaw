@@ -325,7 +325,7 @@ pub fn commit_paths(repo: &git2::Repository, files: &[PathBuf], message: &str) -
         return Ok(None);
     }
     let tree = repo.find_tree(tree_id).map_err(err)?;
-    let sig = repo.signature().or_else(|_| git2::Signature::now("Music editor", "music-editor@localhost")).map_err(err)?;
+    let sig = repo.signature().or_else(|_| git2::Signature::now("otodaw", "music-editor@localhost")).map_err(err)?;
     let parents: Vec<&git2::Commit> = head.iter().collect();
     let id = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents).map_err(err)?;
     Ok(Some(id.to_string()[..7].to_string()))

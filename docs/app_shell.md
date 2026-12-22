@@ -1,4 +1,4 @@
-# Music editor: app shell
+# otodaw: app shell
 
 Status: approved 2026-11-06. Built: the panels (part 6); projects on disk, the title bar and
 menus, the start screen and the new project dialog (parts 1 to 4, branch `feat/projects-menus`).
@@ -145,7 +145,7 @@ write, and the undo list skips it.
   2 seconds when the kill came between making the lock and filling it.
 - While the app runs it keeps `%APPDATA%\music-editor\running\<process id>.toml` with the open
   song. A clean exit removes it. At the next start, a file whose process is gone means that run
-  didn't exit: the start screen shows **Music editor didn't close properly** with
+  didn't exit: the start screen shows **otodaw didn't close properly** with
   **Reopen riddim_01**, once. Another open window of the app doesn't count. Code:
   `editor/src-tauri/src/recovery.rs`, `offerRecovery` in `editor/src/shell.ts`.
 - Kept, because it's on disk already: every finished edit, undo and redo, versions, notes, sound
@@ -333,7 +333,7 @@ section under the playhead, or 4 bars from it when the song has no sections).
 
 **Demo song**, **Keyboard shortcuts** (Ctrl+/), **Agent command guide** (`docs/guide/index.md`),
 **Open log folder**, **Check for updates**, **Licences**, and **About**. **Licences** lists every
-third-party licence; GPL and LGPL parts need it before sale.
+third-party licence; GPL and LGPL parts need it.
 
 **Keyboard shortcuts** shows a dialog with every shortcut from the menus. **About** shows the app
 name and version. **Open log folder** opens the open song's log folder, or the settings folder
@@ -342,7 +342,7 @@ with no song open.
 ## 2. What a project is on disk
 
 A project is one folder in the projects folder. The default projects folder is
-`Documents\Music editor`; it follows the product name once there is one. You pick in onboarding
+`Documents\Music editor`; the folder keeps this name. You pick in onboarding
 (part 7) whether the projects folder is one Git repository or a plain folder. You set it up once.
 
 ```
@@ -394,10 +394,10 @@ Documents\Music editor\
   `.toml`, so the app can't own double-click without claiming every `.toml` file. Open from the app,
   the recent list, or by dropping the file on the window.
 
-### Git for buyers
+### Git for users
 
-- Buyers mostly don't have Git. The app commits with a built-in Git library: `git2` (the crate is
-  MIT or Apache 2.0; libgit2 is GPL 2 with a linking exception, which allows a closed app).
+- Users mostly don't have Git. The app commits with a built-in Git library: `git2` (the crate is
+  MIT or Apache 2.0; libgit2 is GPL 2 with a linking exception, which allows linking it into any program).
   `gix` (gitoxide, MIT or Apache 2.0) was the other choice; `git2` won because it can build a commit
   that holds only the listed files.
 - Pushing needs a remote and a sign-in. With GitHub connected (part 7), the app pushes after each
@@ -914,8 +914,8 @@ The recent projects list goes in `%APPDATA%\music-editor\recent.toml`, and the p
 
 ## 9. Installer
 
-`npm run installer` in `editor` makes `editor\target\release\bundle\nsis\Music editor_<version>_x64-setup.exe`
-(NSIS, per-user: no admin prompt, default folder `%LOCALAPPDATA%\Music editor`). It builds the page,
+`npm run installer` in `editor` makes `editor\target\release\bundle\nsis\otodaw_<version>_x64-setup.exe`
+(NSIS, per-user: no admin prompt, default folder `%LOCALAPPDATA%\otodaw`). It builds the page,
 `music-plughost.exe` and the app, then packs `editor/src-tauri/tauri.installer.conf.json`'s
 resources beside the app. The extra config keeps the resources out of `tauri dev` and debug builds,
 which would otherwise copy them beside the debug exe.
@@ -950,7 +950,10 @@ tools\music\instruments.d\, tools\music\assets.lock.json, tools\music\CREDITS.md
   **Help > Licences** shows the bundled `docs\licences.txt` (806,227 characters), plugin scans run
   `<install>\music-plughost.exe`, and uninstalling removes the install folder and its uninstall
   entry and keeps the projects folder and settings. The uninstaller leaves
-  `HKCU\Software\dragginremix\Music editor` (the last install folder, Tauri's default).
+  `HKCU\Software\dragginremix\otodaw` (the last install folder, Tauri's default).
+- The data folders keep their old names: `%APPDATA%\music-editor`, `%LOCALAPPDATA%\music-editor` and
+  `Documents\Music editor`. The program file is still `music-editor.exe`. A build from before the
+  rename to otodaw installs separately in `%LOCALAPPDATA%\Music editor`; uninstall it by hand.
   Screenshots in `reports/release/`; `editor/tests/release_app.mjs` drives the installed window.
 
 ### Demo song
@@ -986,7 +989,7 @@ version.
   an address. It takes `https://` addresses, or `http://` to 127.0.0.1, localhost or [::1] for a
   local test server. The signature check applies either way.
 - The updater's signing key is ed25519 (minisign), separate from Windows code signing. The private
-  key and its password are in `C:\Users\dragg\.music-editor-release\` (`updater.key`,
+  key and its password are in `%USERPROFILE%\.music-editor-release\` (`updater.key`,
   `updater.key.password`, `updater.key.pub`), never in the repository. Without the private key,
   installed copies can't take updates any more: back up that folder.
 - Release build, in Git Bash from `editor`:
@@ -998,7 +1001,7 @@ version.
   ```
 
   `bundle.createUpdaterArtifacts` in `tauri.installer.conf.json` writes
-  `Music editor_<version>_x64-setup.exe.sig` beside the installer; without the key the build
+  `otodaw_<version>_x64-setup.exe.sig` beside the installer; without the key the build
   fails at that step. Raise `version` in `tauri.conf.json`, `editor/src-tauri/Cargo.toml` and
   `editor/package.json` first.
 - The update file the host serves (`latest.json`; the address may use `{{target}}`, `{{arch}}`
@@ -1011,15 +1014,15 @@ version.
     "pub_date": "2026-11-08T00:00:00Z",
     "platforms": {
       "windows-x86_64": {
-        "signature": "<the text of Music editor_0.1.1_x64-setup.exe.sig>",
-        "url": "https://<host>/Music%20editor_0.1.1_x64-setup.exe"
+        "signature": "<the text of otodaw_0.1.1_x64-setup.exe.sig>",
+        "url": "https://<host>/otodaw_0.1.1_x64-setup.exe"
       }
     }
   }
   ```
 
 - Needs the user: a host for `latest.json` and the installers (any static HTTPS host, for
-  example GitHub Releases or an S3 bucket), and the address to give buyers or to build in as the
+  example GitHub Releases or an S3 bucket), and the address to give users or to build in as the
   default. Nothing is published.
 - **Check** (2026-11-08): an installed 0.1.0 pointed at a local server on 127.0.0.1 serving
   a signed 0.1.1 found it, installed it in the same folder and started 0.1.1 (Help > About shows
@@ -1058,7 +1061,6 @@ With none of these set, `npm run installer` builds unsigned, as now.
 
 ## 10. Not in this proposal
 
-- The product name. "Music editor" stands in for it in folder names and titles.
 - Licence keys and payment.
 
 ## 11. Pick pages
@@ -1066,7 +1068,7 @@ With none of these set, `npm run installer` builds unsigned, as now.
 To serve the round 2 page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/app_shell2" 8853
+python <pickserve.py> docs/pages/app_shell2 8853
 ```
 
 Then open `http://127.0.0.1:8853/index.html`. Picks save to

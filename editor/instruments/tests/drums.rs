@@ -156,7 +156,8 @@ fn voice_limit_fades_the_oldest() {
 
 #[test]
 fn real_kit_plays_a_pattern() {
-    let dir = libs().join(r"edmprod\edm_starter\1. Samples\1. Drums");
+    let Some(libs) = libs() else { return };
+    let dir = libs.join(r"edmprod\edm_starter\1. Samples\1. Drums");
     let mut d = Drums::new();
     for (i, name) in ["Kick 1.wav", "Clap 1.wav", "Hat 1.wav"].iter().enumerate() {
         let s = SampleBuf::read_wav(&dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e} (needs the sample library)"));

@@ -1,7 +1,7 @@
 """Builds names_expected.json: Python reference output for editor/library/src/names.rs.
 
 Run with the music venv python:
-    "D:/New folder/tools/music/venv/Scripts/python.exe" editor/library/tests/make_names_fixture.py
+    "<tools>/venv/Scripts/python.exe" editor/library/tests/make_names_fixture.py
 
 Reads the real index (read-only), re-runs library.make_record on a deterministic sample of its files,
 and records the Python output of slug, norm, parse_key, parse_bpm, type_from_text, finish_tags and the

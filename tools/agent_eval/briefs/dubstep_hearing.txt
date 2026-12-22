@@ -2,11 +2,11 @@ make a dubstep track with a heavy growl bass drop
 
 You can't hear audio. To check your sounds, look at them with this tool. Run it with the Bash tool, then open the picture file it names with the Read tool.
 
-python D:/music/tools/music/hearing_test/hear/hear.py real
+python tools/music/hearing_test/hear/hear.py real
   Lists real dubstep bass sounds and real dubstep drops made by people.
-python D:/music/tools/music/hearing_test/hear/hear.py look "<wav file or real name>" --bpm <song bpm> [--bars 9-12]
+python tools/music/hearing_test/hear/hear.py look "<wav file or real name>" --bpm <song bpm> [--bars 9-12]
   Draws a spectrogram of the sound and describes it. A real name needs no --bpm.
-python D:/music/tools/music/hearing_test/hear/hear.py against "<your wav file>" "<real name>" --bpm <song bpm> [--bars 9-12]
+python tools/music/hearing_test/hear/hear.py against "<your wav file>" "<real name>" --bpm <song bpm> [--bars 9-12]
   Draws the real sound and yours in one picture and lists the differences.
 
 Your wav files: `render <bars> stems` in the editor writes the mix and one wav per track, and prints both paths.

@@ -79,7 +79,7 @@ function scratch() {
   const file = path.join(proj, "pc.song.toml");
   fs.writeFileSync(file, SONG);
   const settings = path.join(dir, "settings.toml");
-  fs.writeFileSync(settings, `tools = "D:/New folder/tools/music"\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
+  fs.writeFileSync(settings, `tools = ${JSON.stringify(path.join(dir, "tools").replace(/\\/g, "/"))}\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
   const run = (lines: (string | null)[]) => {
     const list = lines.filter((l): l is string => l != null);
     assert.ok(list.length, "the gesture wrote no line");

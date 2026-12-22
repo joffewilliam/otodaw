@@ -869,7 +869,7 @@ async fn run(
             let init: InitializeRequest = serde_json::from_value(json!({
                 "protocolVersion": 1,
                 "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "auth": { "terminal": true } },
-                "clientInfo": { "name": "music-editor", "title": "Music editor", "version": env!("CARGO_PKG_VERSION") }
+                "clientInfo": { "name": "music-editor", "title": "otodaw", "version": env!("CARGO_PKG_VERSION") }
             }))
             .map_err(agent_client_protocol::Error::into_internal_error)?;
             let _ = ProtocolVersion::V1;
@@ -1019,7 +1019,7 @@ async fn run(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1348,6 +1348,19 @@ mod tests {
         (Arc::new(move |e| g.lock().unwrap().push(e)), got)
     }
 
+    /// Whether these agents' adapters and CLIs are installed here; says why not when one isn't.
+    pub(crate) fn installed(kinds: &[Kind]) -> bool {
+        for &k in kinds {
+            if let Err(m) = find(k, &agents()) {
+                use std::io::Write;
+                let test = std::thread::current().name().unwrap_or("test").to_string();
+                let _ = writeln!(std::io::stderr(), "SKIPPED {test}: {}", m.line(k));
+                return false;
+            }
+        }
+        true
+    }
+
     fn start(kind: Kind) -> Conn {
         let l = find(kind, &agents()).unwrap_or_else(|m| panic!("{}", m.line(kind)));
         let (sink, _) = collect();
@@ -1356,6 +1369,9 @@ mod tests {
 
     #[test]
     fn finds_the_users_own_cli() {
+        if !installed(&[Kind::Claude, Kind::Codex]) {
+            return;
+        }
         for k in [Kind::Claude, Kind::Codex] {
             let l = find(k, &agents()).unwrap_or_else(|m| panic!("{}", m.line(k)));
             let name = l.cli.file_name().unwrap().to_string_lossy().to_lowercase();
@@ -1367,6 +1383,9 @@ mod tests {
 
     #[test]
     fn claude_adapter_initializes() {
+        if !installed(&[Kind::Claude]) {
+            return;
+        }
         let c = start(Kind::Claude);
         assert_eq!(c.info.name, "Claude Agent");
         assert!(c.info.mcp_http, "Claude adapter takes HTTP MCP servers");
@@ -1380,6 +1399,9 @@ mod tests {
 
     #[test]
     fn codex_adapter_initializes() {
+        if !installed(&[Kind::Codex]) {
+            return;
+        }
         let c = start(Kind::Codex);
         assert!(c.info.name.to_lowercase().contains("codex"), "{:?}", c.info);
         let ids: Vec<&str> = c.info.auth_methods.iter().filter_map(|m| m["id"].as_str()).collect();
@@ -1388,6 +1410,9 @@ mod tests {
 
     #[test]
     fn status_commands_answer() {
+        if !installed(&[Kind::Claude, Kind::Codex]) {
+            return;
+        }
         // reads the sign-in state only; changes nothing
         for k in [Kind::Claude, Kind::Codex] {
             let l = find(k, &agents()).unwrap();

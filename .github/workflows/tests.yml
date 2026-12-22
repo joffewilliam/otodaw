@@ -1,0 +1,69 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    name: Type check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - run: npm ci
+        working-directory: editor
+      - run: npx tsc --noEmit
+        working-directory: editor
+
+  interface:
+    name: Interface tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - uses: Swatinem/rust-cache@v2.8.0
+        with:
+          workspaces: editor
+      - run: npm ci
+        working-directory: editor
+      # many of the tests run songs through this program
+      - run: cargo build --release -p music-songrender --bin daw-rs-rust
+        working-directory: editor
+      - run: npm test
+        working-directory: editor
+
+  rust:
+    name: Rust tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - uses: Swatinem/rust-cache@v2.8.0
+        with:
+          workspaces: editor
+      - run: npm ci
+        working-directory: editor
+      # the app crate embeds the built page
+      - run: npm run build
+        working-directory: editor
+      # some tests start the plugin host
+      - run: cargo build -p music-plughost
+        working-directory: editor
+      - run: cargo test --workspace --no-fail-fast
+        working-directory: editor

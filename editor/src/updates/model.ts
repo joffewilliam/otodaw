@@ -7,8 +7,8 @@ export type UpdateCheck = { current: string; version: string | null; notes: stri
 
 /// The dialog for a check: its text, and whether it offers Install.
 export function updateDialog(r: UpdateCheck): { title: string; text: string; install: boolean } {
-  if (r.version) return { title: "Update", text: `Music editor ${r.version} is ready. You have ${r.current}.`, install: true };
-  return { title: "Check for updates", text: `Music editor ${r.current} is the newest version.`, install: false };
+  if (r.version) return { title: "Update", text: `otodaw ${r.version} is ready. You have ${r.current}.`, install: true };
+  return { title: "Check for updates", text: `otodaw ${r.current} is the newest version.`, install: false };
 }
 
 /// The check failed because no address is set: the dialog offers the settings instead.

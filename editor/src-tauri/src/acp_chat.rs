@@ -1310,6 +1310,9 @@ mod tests {
     /// session tokens, and this process's own environment the adapter inherits.
     #[test]
     fn no_token_in_the_adapters_environment_or_command_line() {
+        if !crate::acp::tests::installed(&[Kind::Claude, Kind::Codex]) {
+            return;
+        }
         let srv = crate::acp_mcp::tests::server();
         let agents = editor_core::settings::Settings::load().unwrap().tools.join("agents");
         for k in [Kind::Claude, Kind::Codex] {

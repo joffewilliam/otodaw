@@ -6,7 +6,8 @@
 param([double]$Scale = 2, [int]$Width = 1920, [int]$Height = 1080)
 
 $app = Join-Path $PSScriptRoot "..\work\app" | Resolve-Path
-$exe = "D:\music\editor\target\release\music-editor.exe"
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$exe = Join-Path $repo "editor\target\release\music-editor.exe"
 
 # ask the running copy to close its window first, so it shuts down cleanly
 $old = Join-Path $app "pid.txt"
@@ -35,7 +36,7 @@ $env:MUSIC_EDITOR_OUTPUT_DB = "-90"
 $env:MUSIC_EDITOR_PREVIEW_DB = "-90"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9311 --force-device-scale-factor=$Scale"
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $app "webview"
-$p = Start-Process -FilePath $exe -WorkingDirectory "D:\music\editor" -PassThru `
+$p = Start-Process -FilePath $exe -WorkingDirectory (Join-Path $repo "editor") -PassThru `
     -RedirectStandardOutput (Join-Path $app "out.log") -RedirectStandardError (Join-Path $app "err.log")
 [IO.File]::WriteAllText((Join-Path $app "pid.txt"), "$($p.Id)")
 

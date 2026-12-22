@@ -1,5 +1,5 @@
 {
- "_doc": "Wordless vocal chops from ElevenLabs sound generation. Files live in D:/New folder/tools/music/voice/. Regenerate with tools/music/voice_chops.py.",
+ "_doc": "Wordless vocal chops from ElevenLabs sound generation. Files live in <tools>/voice/. Regenerate with tools/music/voice_chops.py.",
  "chops": {
   "yeah_shout": {
    "prompt": "A single energetic male hype shout 'yeah!', dry studio vocal, no music, no reverb",

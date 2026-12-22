@@ -1,11 +1,14 @@
-Music editor: third-party licences
+otodaw: licences
 
-Music editor includes the parts below. Each licence text is printed once, followed by
+otodaw is free software under the GNU Affero General Public License, version 3. Its text is in
+the LICENSE file, and the source is at https://github.com/joffewilliam/otodaw.
+
+otodaw includes the parts below. Each licence text is printed once, followed by
 the parts it covers.
 
 ==============================================================================
 libgit2 1.9 (C library, linked into music-editor)
-libgit2 is GPL 2.0 with the GCC linking exception, which allows linking it into a closed app.
+libgit2 is GPL 2.0 with the GCC linking exception, which allows linking it into any program.
 Its COPYING file below also holds the notices of the libraries libgit2 bundles.
 ==============================================================================
 

@@ -146,7 +146,7 @@ function setProject(s: ProjectState) {
   if (s.open?.path !== was) editor.closed();
   el("tbname").textContent = s.open?.name ?? "";
   el("versionsbtn").hidden = !s.open?.versions;
-  if (!POP) quiet(win.setTitle(s.open ? `${s.open.name} - Music editor` : "Music editor"));
+  if (!POP) quiet(win.setTitle(s.open ? `${s.open.name} - otodaw` : "otodaw"));
   el("startagentname").textContent = agentName();
   refreshList();
   if (!open) closeMenus();
@@ -956,7 +956,7 @@ const field = (id: string, label: string, value: string, extra = "") =>
 const val = (d: HTMLElement, id: string) => (d.querySelector(`#${id}`) as HTMLInputElement).value.trim();
 
 function alertDialog(text: string) {
-  dialog("Music editor", `<p>${esc(text)}</p>`, null, null);
+  dialog("otodaw", `<p>${esc(text)}</p>`, null, null);
 }
 
 interface TemplateInfo { name: string; factory: boolean }
@@ -1093,7 +1093,7 @@ async function checkUpdates() {
 
 async function aboutDialog() {
   const v = await getVersion().catch(() => "");
-  dialog("About", `<p>Music editor ${esc(v)}</p>`, null, null);
+  dialog("About", `<p>otodaw ${esc(v)}</p>`, null, null);
 }
 
 // ------------------------------------------------------------------ start
@@ -1104,7 +1104,7 @@ async function offerRecovery() {
   const o = await invoke<{ path: string; name: string } | null>("recovery_offer");
   if (!o || proj.open || wizardOpen()) return;
   await invoke("recovery_clear");
-  dialog("Music editor didn't close properly", `<p>Your finished edits to ${esc(o.name)} are saved.</p>`, `Reopen ${o.name}`, async () => {
+  dialog("otodaw didn't close properly", `<p>Your finished edits to ${esc(o.name)} are saved.</p>`, `Reopen ${o.name}`, async () => {
     await invoke("project_open", { path: o.path });
   });
 }

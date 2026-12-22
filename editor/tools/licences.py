@@ -25,7 +25,7 @@ OK = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "ISC", "MPL-2
 
 C_LIBS = [
     ("libgit2-sys", "1.9", "GPL-2.0 WITH GCC-exception-2.0",
-     "libgit2: the linking exception allows a closed app; its COPYING file ships in docs/licences.txt"),
+     "libgit2: the linking exception allows linking it into any program; its COPYING file ships in docs/licences.txt"),
     ("libz-sys", "", "Zlib", "zlib: bundled by libz-sys for libgit2"),
     ("aotuv_lancer_vorbis_sys", "", "BSD-3-Clause", "libvorbis (aoTuV): the Ogg Vorbis encoder behind vorbis_rs"),
     ("ogg_next_sys", "", "BSD-3-Clause", "libogg: the Ogg container behind vorbis_rs"),
@@ -95,7 +95,7 @@ def write_texts(cr, nm):
     for label, path, note in [
         ("libgit2 1.9 (C library, linked into music-editor)",
          os.path.join(registry_dir("libgit2-sys") or "", "libgit2", "COPYING"),
-         "libgit2 is GPL 2.0 with the GCC linking exception, which allows linking it into a closed app.\n"
+         "libgit2 is GPL 2.0 with the GCC linking exception, which allows linking it into any program.\n"
          "Its COPYING file below also holds the notices of the libraries libgit2 bundles."),
         ("zlib (C library, linked into music-editor by libz-sys)",
          os.path.join(registry_dir("libz-sys") or "", "src", "zlib", "LICENSE"), "zlib licence."),
@@ -111,8 +111,10 @@ def write_texts(cr, nm):
 
     lic_of = dict(cr)
     bar = "=" * 78
-    lines = ["Music editor: third-party licences", "",
-             "Music editor includes the parts below. Each licence text is printed once, followed by",
+    lines = ["otodaw: licences", "",
+             "otodaw is free software under the GNU Affero General Public License, version 3. Its text is in",
+             "the LICENSE file, and the source is at https://github.com/joffewilliam/otodaw.", "",
+             "otodaw includes the parts below. Each licence text is printed once, followed by",
              "the parts it covers.", ""]
     for label, note, text in extra:
         lines += [bar, label, note, bar, "", text, ""]
@@ -276,7 +278,7 @@ def main():
         "that the installer bundles and Help > Licences shows. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,",
         "MPL 2.0, Unicode, Unlicense, CC0, 0BSD or Boost is marked **check**.",
         "",
-        "## Needs a decision before sale",
+        "## Licences to know about",
         "",
     ]
     # C libraries that -sys crates compile into the app: the crate's own licence is not theirs
@@ -293,7 +295,7 @@ def main():
     ] + [f"| {n} | {why.split(':')[0]} | {l} |" for n, v, l, why in clibs]
     lines += [
         "",
-        "Outside the code, also before sale:",
+        "Outside the code:",
         "",
         "- **Surge XT** (GPL 3) and **sfizz** (BSD 2-Clause) are not shipped, and no part of the app",
         "  needs them: its own synth and instruments make every sound. A user who has them can load",

@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as M from "../src/playlist/model.ts";
 import type { Clip, Song } from "../src/playlist/model.ts";
+import { NO_LIBRARY, TOOLS } from "./tools_folder.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -66,7 +67,7 @@ function scratch() {
   fs.mkdirSync(proj);
   const file = path.join(proj, "t.song.toml");
   const settings = path.join(dir, "settings.toml");
-  fs.writeFileSync(settings, `tools = "D:/New folder/tools/music"\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
+  fs.writeFileSync(settings, `tools = ${JSON.stringify(TOOLS)}\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
   const run = (lines: string[], ok = true) => {
     const r = spawnSync(exe, ["--who", "user", file, "-"], { input: lines.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings, MUSIC_CODE: repo } });
     if (ok) assert.equal(r.status, 0, `the lines failed:\n${lines.join("\n")}\n---\n${r.stdout}${r.stderr}`);
@@ -97,7 +98,7 @@ function scratch() {
 
 const sel = { a: 5, b: 7 };
 
-test("delete time and insert time go through daw-rs as one undo step each", () => {
+test("delete time and insert time go through daw-rs as one undo step each", { skip: NO_LIBRARY }, () => {
   const s = scratch();
   try {
     const before = s.text();
@@ -123,7 +124,7 @@ test("delete time and insert time go through daw-rs as one undo step each", () =
   }
 });
 
-test("split, clear, and copy then paste a time selection", () => {
+test("split, clear, and copy then paste a time selection", { skip: NO_LIBRARY }, () => {
   const s = scratch();
   try {
     const before = s.text();

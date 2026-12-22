@@ -216,21 +216,17 @@ fn key_ranges_pick_the_nearest_zone() {
 }
 
 fn load(rel: &str) -> Option<Arc<SampleBuf>> {
-    let p = libs().join(rel);
-    match SampleBuf::read_wav(&p) {
-        Ok(b) => Some(Arc::new(b)),
-        Err(e) => {
-            panic!("sample library file missing ({e}); these tests need D:\\New folder\\tools\\music\\libs or PAPERWING_MUSIC_TOOLS")
-        }
-    }
+    let p = libs()?.join(rel);
+    let b = SampleBuf::read_wav(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    Some(Arc::new(b))
 }
 
 #[test]
 fn slice_detection_finds_placed_drum_hits_exactly() {
     // a loop built from real one-shots at known frames, hats quiet under the kick tail
-    let kick = load(r"edmprod\edm_starter\1. Samples\1. Drums\Kick 1.wav").unwrap();
-    let clap = load(r"edmprod\edm_starter\1. Samples\1. Drums\Clap 1.wav").unwrap();
-    let hat = load(r"edmprod\edm_starter\1. Samples\1. Drums\Hat 1.wav").unwrap();
+    let Some(kick) = load(r"edmprod\edm_starter\1. Samples\1. Drums\Kick 1.wav") else { return };
+    let Some(clap) = load(r"edmprod\edm_starter\1. Samples\1. Drums\Clap 1.wav") else { return };
+    let Some(hat) = load(r"edmprod\edm_starter\1. Samples\1. Drums\Hat 1.wav") else { return };
     let sr = kick.rate;
     let beat = (sr * 60.0 / 140.0) as usize;
     let n = beat * 8;
@@ -276,7 +272,7 @@ fn slice_detection_on_a_real_drum_loop_matches_the_python_chop() {
         0.0, 0.21, 0.4, 0.45, 0.6, 0.8, 1.01, 1.2, 1.31, 1.41, 1.6, 1.8, 2.0, 2.08, 2.14, 2.2, 2.4, 2.61, 2.8, 2.94, 3.01, 3.2, 3.41, 3.6, 3.65, 3.8, 4.0, 4.21, 4.4, 4.54, 4.61, 4.8, 5.0, 5.1, 5.2, 5.28,
         5.34, 5.4, 5.6, 5.81, 6.0, 6.14, 6.21,
     ];
-    let loop_ = load(r"edmprod\edm_starter\1. Samples\1. Drums\Lofi Drum Loop 150.wav").unwrap();
+    let Some(loop_) = load(r"edmprod\edm_starter\1. Samples\1. Drums\Lofi Drum Loop 150.wav") else { return };
     let got = instruments::slices::detect(&loop_, &DetectOptions::default());
     let sr = loop_.rate;
     let secs: Vec<f64> = got.iter().map(|&g| g as f64 / sr).collect();
@@ -301,7 +297,7 @@ fn slice_detection_on_a_real_drum_loop_matches_the_python_chop() {
 fn slice_detection_on_a_real_bass_resample() {
     // the bass the riddim guide chops (`3_150_asharp/chorus_saw_bass`); Python finds these
     let py = [0.0, 2.22, 3.55, 5.77, 7.11, 9.33, 10.66, 12.0];
-    let bass = load(r"edmprod\edm_starter\1. Samples\2. Synths\Chorus Saw Bass 150 A#.wav").unwrap();
+    let Some(bass) = load(r"edmprod\edm_starter\1. Samples\2. Synths\Chorus Saw Bass 150 A#.wav") else { return };
     let got = instruments::slices::detect(&bass, &DetectOptions::default());
     let secs: Vec<f64> = got.iter().map(|&g| g as f64 / bass.rate).collect();
     println!("bass resample: python {:?}\n  ours {:?}", py, secs.iter().map(|s| (s * 1000.0).round() / 1000.0).collect::<Vec<_>>());
@@ -313,7 +309,7 @@ fn slice_detection_on_a_real_bass_resample() {
 
 #[test]
 fn slices_played_in_order_rebuild_the_loop() {
-    let loop_ = load(r"edmprod\edm_starter\1. Samples\1. Drums\Lofi Drum Loop 150.wav").unwrap();
+    let Some(loop_) = load(r"edmprod\edm_starter\1. Samples\1. Drums\Lofi Drum Loop 150.wav") else { return };
     let sr = loop_.rate;
     let mut s = Sampler::with_sample(loop_.clone(), 60.0);
     let n = s.slice_by_beats(150.0, 0.5);

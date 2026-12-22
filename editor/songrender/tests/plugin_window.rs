@@ -12,6 +12,8 @@
 
 #![cfg(windows)]
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
 use music_model::commands::{tokenize, Env, Session};
 use music_model::seams::Backends;
 use music_model::settings::{Settings, MCP_PORT};
@@ -205,7 +207,7 @@ fn a_changed_value_is_written_as_its_plain_value() {
 
 /// Surge XT's VST3 bundle: `SURGE_VST3`, or where the tools folder has it.
 fn surge_vst3() -> String {
-    std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into())
+    std::env::var("SURGE_VST3").unwrap_or_else(|_| tools::tools_dir().join(r"surge-xt\Surge Synth Team\Surge XT.vst3").to_string_lossy().into_owned())
 }
 
 mod window {

@@ -295,7 +295,7 @@ Open items reported with the merges:
   part 5), tested with mocks only. Open: OpenRouter, Ollama, LM Studio (the built-in agent loop);
   a cost-based limit for Codex (its adapter reports no cost); a real API-key session that checks
   the model switch and the limit stop.
-- Normal profile tools directory configured to existing `D:/New folder/tools/music`; both user
+- Normal profile tools directory configured to existing `<tools>`; both user
   CLIs report signed in, both adapters initialize, Python venv dependencies import successfully.
   The intentionally isolated QA window was closed. No authentication secrets recorded.
 - Combined frontend on main: 172/172 pass (`reports/integrated_frontend_tests.log`).

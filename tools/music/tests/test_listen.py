@@ -1,7 +1,7 @@
 """Audio analyzer wrapper and key check tests (tools/music/listen.py, check.check_key). Headless,
 about 10 s:
 
-    "D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe" tools/music/tests/test_listen.py
+    "<tools>\\venv\\Scripts\\python.exe" tools/music/tests/test_listen.py
 
 The analyzer test renders a 12 s C major chord to a temp WAV and runs the pinned cli.exe on it; it
 is skipped when the analyzer is not installed.

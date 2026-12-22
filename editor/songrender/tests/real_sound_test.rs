@@ -4,10 +4,12 @@
 //! `cargo test -p music-songrender --test real_sound_test -- --ignored --test-threads 1 --nocapture`
 //!
 //! The settings, plugin list and kept results are in a scratch folder. Its tools folder links to
-//! the real one's sample libraries and plugins (`MUSIC_TOOLS_DIR`, default `D:\New folder\tools\music`)
+//! the real one's sample libraries and plugins (editor/test_support/tools.rs)
 //! but has its own `cache`, so the user's kept results are not read or written.
 #![cfg(windows)]
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
 use music_model::seams::{Plugins, SoundFacts};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -18,7 +20,7 @@ struct Setup {
 }
 
 fn real_tools() -> PathBuf {
-    PathBuf::from(std::env::var("MUSIC_TOOLS_DIR").unwrap_or_else(|_| r"D:\New folder\tools\music".into()))
+    tools::tools_dir()
 }
 
 /// A directory junction `link` to `target`: it needs no rights a test doesn't have.

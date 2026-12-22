@@ -1,5 +1,5 @@
-//! `edit.resolve_source`: a sample's `from` as a file path (absolute, beside the song file, or in
-//! the repository), else as a library id through the library index
+//! `edit.resolve_source`: a sample's `from` as a file path (absolute, beside the song file, in
+//! the repository or in the tools folder), else as a library id through the library index
 //! (`<tools>/cache/library_index.json`, `library.get(id)["path"]`).
 
 use std::collections::HashMap;
@@ -36,7 +36,8 @@ fn index(path: &Path) -> Result<Option<Index>, String> {
     Ok(Some(ix))
 }
 
-/// The file a sample source names. `repo` holds tools/music; `index` is the library index file.
+/// The file a sample source names. `repo` holds tools/music; `index_file` is the library index,
+/// in `<tools>/cache`.
 pub fn resolve_source(src: &str, song_path: Option<&Path>, repo: &Path, index_file: &Path) -> Result<PathBuf, String> {
     let p = music_model::paths::pyp(src);
     let mut cands: Vec<PathBuf> = vec![];
@@ -47,6 +48,10 @@ pub fn resolve_source(src: &str, song_path: Option<&Path>, repo: &Path, index_fi
             cands.push(sp.parent().unwrap_or(Path::new("")).join(&p));
         }
         cands.push(repo.join(&p));
+        // the tools folder, where the sample libraries are: it holds the index's `cache` folder
+        if let Some(tools) = index_file.parent().and_then(Path::parent) {
+            cands.push(tools.join(&p));
+        }
     }
     for c in &cands {
         if c.is_file() {

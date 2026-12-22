@@ -7,7 +7,7 @@ __pycache__/
 reports/
 *.log
 
-# Sample libraries, downloads and caches live in D:\New folder\tools\music (outside the repo).
+# Sample libraries, downloads and caches live in <tools> (outside the repo).
 # These rules keep them out if PAPERWING_MUSIC_TOOLS ever points inside the repo, and keep sample
 # audio and archives out of tools/music. Several libraries forbid redistribution
 # (tools/music/CREDITS.md).

@@ -2,7 +2,7 @@
 //! `reports/instruments/` (git-ignored) as 48 kHz float WAV, peaks at -18 dBFS.
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example render_presets
-//! The sample library is read from PAPERWING_MUSIC_TOOLS or D:\New folder\tools\music.
+//! The sample library is read from the tools folder (editor/test_support/tools.rs).
 
 #[path = "shared/phrases.rs"]
 mod phrases;
@@ -34,6 +34,9 @@ fn write(dir: &Path, name: &str, (l, r): (Vec<f32>, Vec<f32>)) {
     println!("{:<40} {:.1} s, raw peak {:.1} dBFS", path.display(), l.len() as f64 / SR, 20.0 * pk.log10());
 }
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
+
 fn main() {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.parent().and_then(Path::parent).unwrap().to_path_buf();
@@ -44,7 +47,7 @@ fn main() {
         let ph = phrases::phrase(name);
         write(&dir, &format!("synth {name}"), play(&mut s, &ph.notes, ph.bpm, ph.secs));
     }
-    let libs = std::env::var_os("PAPERWING_MUSIC_TOOLS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"D:\New folder\tools\music")).join("libs");
+    let libs = tools::tools_dir().join("libs");
     let drums_dir = libs.join(r"edmprod\edm_starter\1. Samples\1. Drums");
     let load = |name: &str| Arc::new(SampleBuf::read_wav(&drums_dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}")));
     // drums: kick, clap, closed and open hat (choked together)

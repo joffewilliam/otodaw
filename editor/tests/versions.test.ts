@@ -10,7 +10,7 @@ import { commandById } from "../src/shortcuts_model.ts";
 import { keepPicked, restoredNote, rows, step, timeLabel, type Version } from "../src/versions/model.ts";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).getTime() / 1000;
-const v = (hash: string, time: number, message = "Saved"): Version => ({ hash, time, when: "", message, who: "Music editor" });
+const v = (hash: string, time: number, message = "Saved"): Version => ({ hash, time, when: "", message, who: "otodaw" });
 
 test("the list is newest first, and versions of the same second keep their order", () => {
   const list = [v("a", 100), v("c", 300), v("b", 200), v("c2", 300)];

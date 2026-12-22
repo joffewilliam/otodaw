@@ -5,11 +5,11 @@ Run it again after a dependency change; it also writes `docs/licences.txt`, the 
 that the installer bundles and Help > Licences shows. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,
 MPL 2.0, Unicode, Unlicense, CC0, 0BSD or Boost is marked **check**.
 
-## Needs a decision before sale
+## Licences to know about
 
 | Part | Version | Licence |
 |---|---|---|
-| libgit2 (C library in `libgit2-sys`) | 1.9 | GPL-2.0 WITH GCC-exception-2.0 **check**: the linking exception allows a closed app; its COPYING file ships in docs/licences.txt |
+| libgit2 (C library in `libgit2-sys`) | 1.9 | GPL-2.0 WITH GCC-exception-2.0 **check**: the linking exception allows linking it into any program; its COPYING file ships in docs/licences.txt |
 
 C libraries compiled in by `-sys` crates (the crate licence above covers only the Rust side):
 
@@ -20,7 +20,7 @@ C libraries compiled in by `-sys` crates (the crate licence above covers only th
 | aotuv_lancer_vorbis_sys | libvorbis (aoTuV) | BSD-3-Clause |
 | ogg_next_sys | libogg | BSD-3-Clause |
 
-Outside the code, also before sale:
+Outside the code:
 
 - **Surge XT** (GPL 3) and **sfizz** (BSD 2-Clause) are not shipped, and no part of the app
   needs them: its own synth and instruments make every sound. A user who has them can load

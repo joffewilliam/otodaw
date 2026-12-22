@@ -1,6 +1,6 @@
 """Render lock tests (tools/music/renderlock.py). Headless, about 40 s, never touches the real lock:
 
-    "D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe" tools/music/tests/test_renderlock.py
+    "<tools>\\venv\\Scripts\\python.exe" tools/music/tests/test_renderlock.py
 
 Each test uses its own temp lock file (MUSIC_LOCK_PATH) and short MUSIC_LOCK_STUCK_S /
 MUSIC_LOCK_POLL_S, starts its own holder processes (lock_holder.py) and kills any it left behind.

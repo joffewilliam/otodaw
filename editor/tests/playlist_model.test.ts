@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import * as M from "../src/playlist/model.ts";
 import * as A from "../src/playlist/automation.ts";
 import type { Clip, Song } from "../src/playlist/model.ts";
+import { NO_LIBRARY, TOOLS } from "./tools_folder.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -63,7 +64,7 @@ function scratch(): { file: string; run: (lines: string[]) => string; song: () =
   const file = path.join(proj, "riddim_01.song.toml");
   fs.copyFileSync(path.join(repo, "tools/music/songs/riddim_01.song.toml"), file);
   const settings = path.join(dir, "settings.toml");
-  fs.writeFileSync(settings, `tools = "D:/New folder/tools/music"\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
+  fs.writeFileSync(settings, `tools = ${JSON.stringify(TOOLS)}\nreports = ${JSON.stringify(path.join(dir, "reports").replace(/\\/g, "/"))}\n`);
   const run = (lines: string[]) => {
     const r = spawnSync(exe, ["--who", "user", file, "-"], { input: lines.join("\n") + "\n", encoding: "utf8", env: { ...process.env, MUSIC_SETTINGS: settings, MUSIC_CODE: repo } });
     assert.equal(r.status, 0, `the lines failed:\n${lines.join("\n")}\n---\n${r.stdout}${r.stderr}`);
@@ -134,7 +135,7 @@ test("copy, duplicate and remove across tracks", () => {
 /// Each Edit menu action, as the timeline sends it: the lines do what the menu item says, and
 /// `undo <lines>` brings the song back (the app joins a gesture's steps into one; the command
 /// line tool keeps one step per line).
-test("Edit menu actions: copy and paste, duplicate, cut, delete, split, each undone", () => {
+test("Edit menu actions: copy and paste, duplicate, cut, delete, split, each undone", { skip: NO_LIBRARY }, () => {
   const s = scratch();
   const a = s.song();
   const plain = a.tracks.filter((t) => t.kind === "track").map((t) => t.name);

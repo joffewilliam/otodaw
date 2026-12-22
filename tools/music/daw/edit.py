@@ -310,10 +310,11 @@ def _cache_dir() -> Path:
 
 
 def resolve_source(src: str, song_path: Path | None) -> Path:
-    """A file path (absolute, relative to the song file, or relative to the repo), or a library id
-    through daw.library when it can be imported."""
+    """A file path (absolute, or relative to the song file, the repo or the tools folder), or a
+    library id through daw.library when it can be imported."""
+    from paths import TOOLS
     p = Path(src)
-    cands = [p] if p.is_absolute() else ([song_path.parent / p] if song_path else []) + [MUSIC.parents[1] / p]
+    cands = [p] if p.is_absolute() else ([song_path.parent / p] if song_path else []) + [MUSIC.parents[1] / p, TOOLS / p]
     for c in cands:
         if c.is_file():
             return c

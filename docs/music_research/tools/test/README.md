@@ -16,7 +16,7 @@ Results on 2026-11-05 (version 2): click tracks read 90.00-90.01 BPM, 16th swing
 
 ## Tempo against published BPMs (version 4)
 
-The 15 pilot tracks, downloaded and measured with `../measure_local.py`: all 14 with a published
+The 15 pilot tracks, measured from audio files: all 14 with a published
 BPM match it within 2 % (two read half or double). Recorded in the browser with the old
 ScriptProcessor recorder, six of the same tracks read wrong and the rest 1-1.4 % fast: the recorder
 lost 0.3-1.4 % of its blocks, and the splices hid the beat. Version 4 records with MediaRecorder,

@@ -1,6 +1,6 @@
 # Music creator app
 
-Status: approved 2026-11-05 (picks on `D:\New folder\pages\music_daw`). Replaces the plan-to-notes
+Status: approved 2026-11-05 (picks on `music_daw`). Replaces the plan-to-notes
 framework in `docs/framework.md` as the way songs are made; its genre files, checks, sound recipes
 and mix measurements are reused.
 

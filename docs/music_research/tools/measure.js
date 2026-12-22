@@ -26,7 +26,7 @@
 // and 140 BPM (read 140.08, 144.02, 140.09). On dense mixes, swing reads "can't tell" (null)
 // rather than a number when off-beat onsets are scattered, and drum grids pick up other parts in
 // the same band.
-// Version 4 (2026-11-05): the 15 pilot tracks, downloaded and analysed with measure_local.py, match
+// Version 4 (2026-11-05): the 15 pilot tracks, analysed from audio files, match
 // all 14 published BPMs within 2 % (half or double on 2).
 (() => {
   if (window.__meas && window.__meas.version === 4) return "already loaded";

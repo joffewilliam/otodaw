@@ -1,4 +1,4 @@
-# Music editor: front-end spec
+# otodaw: front-end spec
 
 Status: approved 2026-11-05. Building in the order of part 14. The app shell (`docs/app_shell.md`,
 approved 2026-11-06) changes parts 5 and 8 and the layout: the agent chat replaces the notes
@@ -1811,7 +1811,7 @@ The editor has no Paperwing paths or sounds built in.
 - Genres: genre files (`docs/music_research/genres/*.toml`) and reference maps ship as data.
   `new genre=` lists what's installed.
 - Paths come from settings, not code. Today `paths.py` and `TOOLS` point at
-  `D:\New folder\tools\music`; build step 1 moves that into settings.
+  `<tools>`; build step 1 moves that into settings.
 
 ### What can't ship inside the app
 
@@ -1823,8 +1823,8 @@ The editor has no Paperwing paths or sounds built in.
 | Sonniss GDC bundles | No redistribution, no use with AI tools |
 | SampleRadar, Philharmonia, Voxengo | No redistribution |
 | ElevenLabs chops made on the free plan | Not for commercial use |
-| Surge XT | GPL-3: free for buyers to install, not bundled inside a closed app |
-| Pedalboard | GPL-3: replaced before sale (part 10) |
+| Surge XT | GPL-3: free for users to install, not bundled |
+| Pedalboard | GPL-3: replaced in the app (part 10); the old Python renderer still uses it |
 
 Can likely ship: VCSL (CC0), sfizz (BSD), our SFZ mappings, genre files and catalogue. VSCO 2 CE
 is CC0, but Versilian asks people not to resell the raw samples, so offer it as a download link.
@@ -1886,7 +1886,7 @@ None.
 To serve the mockup page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/editor" 8838
+python <pickserve.py> docs/pages/editor 8838
 ```
 
 Then open `http://127.0.0.1:8838/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.

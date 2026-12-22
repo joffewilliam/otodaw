@@ -589,7 +589,7 @@ rounding helpers for every f32 up to 2^24:
 | `tests/rt_alloc.rs` | all instruments, alone and in an engine graph, with expression events |
 
 The sampler and drum tests read real samples from the sample library
-(`PAPERWING_MUSIC_TOOLS`, default `D:\New folder\tools\music`).
+(`PAPERWING_MUSIC_TOOLS`, default `<tools>`).
 
 ## Limits
 

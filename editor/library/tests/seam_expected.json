@@ -852,7 +852,7 @@
           "note": ""
         }
       ],
-      "total": 29,
+      "total": 28,
       "unused": [],
       "table": "id                                       kind  type  bpm  key  len   attack  tail  peak  hz    tags                     \ngamma_vox/drums/kick62_punchy_562        shot  kick  -    -    0.70  0.000   0.10  -1.0  5545  dirty                    \nalpha_kit/field/kick_airy_565            shot  kick  -    -    1.11  0.030   0.20  -1.0  7811  dub bright               \nbeta_loops/field/kick_analog_556         shot  kick  -    -    0.83  0.100   1.00  -1.0  1079  short metal              \nepsilon_fx/hits/claps/kick_dub_544       shot  kick  -    -    0.60  0.010   0.10  -1.0  4351  dirty                    \ngamma_vox/field/kick_metal_532           shot  kick  -    -    1.03  0.010   0.05  -1.0  4987  soft bright punchy       \nalpha_kit/hits/claps/kick_warm_535       shot  kick  -    -    0.63  0.000   0.05  -1.0  8701  dark vinyl               \nbeta_loops/field/kick_gritty_571         shot  kick  -    -    0.86  0.010   0.40  -1.0  684   dirty                    \nepsilon_fx/hits/claps/kick_crunch_559    shot  kick  -    -    0.55  0.000   0.05  -1.0  2142  choir                    \ngamma_vox/drums/kick_bright_547          shot  kick  -    -    0.41  0.030   0.20  -1.0  5805  rave                     \nalpha_kit/drums/kick_dirty_550           shot  kick  -    -    0.42  0.010   1.00  -1.0  3623  gritty tight             \nepsilon_fx/drums/kick_dirty_514          shot  kick  -    -    0.60  0.030   0.05  -1.0  2921  glass dirty              \nalpha_kit/drums/kick20_crunch_520        shot  kick  -    -    5.30  0.000   0.40  -1.0  2003  long choir vinyl         \nalpha_kit/vox/drift_long_260             shot  kick  -    A#   2.61  0.005   0.34  -1.0  7618  short gritty crunch vinyl\ngamma_vox/drums/swell_deep_207           shot  kick  -    C*   1.71  0.030   1.08  -1.0  2886  long bright deep vinyl   \nbeta_loops/hits/claps/bd_heavy_541       shot  kick  -    -    0.47  0.100   0.40  -1.0  8046  rave                     \nepsilon_fx/fx/glow_vinyl_004             shot  kick  -    -    1.66  0.100   0.21  -1.0  2811  analog                   \nalpha_kit/hits/claps/bd_vinyl_505        shot  kick  -    -    1.13  0.100   0.05  -1.0  6166  vinyl                    \ngamma_vox/drums/swell_metal_382          shot  kick  -    -    1.88  0.050   0.16  -1.0  636   tight warm gritty metal  \nalpha_kit/synths/leads/shard_bright_275  shot  kick  -    C#m  0.67  0.200   0.61  -1.0  5793  dub crunch               \nbeta_loops/bass/subs/boom_dark_001       shot  kick  -    -    5.00  0.050   0.17  -1.0  4484  airy soft                \n(* = measured, not from the name)"
     },
@@ -1416,96 +1416,10 @@
         "kind": "instrument",
         "limit": 3
       },
-      "rows": [
-        {
-          "id": "instrument/choir_pad",
-          "name": "choir_pad",
-          "pack": "catalogue",
-          "kind": "instrument",
-          "type": "pad",
-          "type_source": "catalogue",
-          "engine": "sfizz",
-          "pitched": true,
-          "range": [
-            36,
-            82
-          ],
-          "use": "pad, choir ooh",
-          "tags": [
-            "pad",
-            "choir",
-            "ooh"
-          ],
-          "path": null,
-          "bpm": null,
-          "key": null,
-          "length_s": null,
-          "ai_ok": true,
-          "attack_s": null,
-          "score": 0.42,
-          "tune": null,
-          "note": ""
-        },
-        {
-          "id": "instrument/drumkit",
-          "name": "drumkit",
-          "pack": "catalogue",
-          "kind": "instrument",
-          "type": null,
-          "type_source": "catalogue",
-          "engine": "sfizz",
-          "pitched": true,
-          "range": [
-            36,
-            82
-          ],
-          "use": "drums (GM map)",
-          "tags": [
-            "drums",
-            "map"
-          ],
-          "path": null,
-          "bpm": null,
-          "key": null,
-          "length_s": null,
-          "ai_ok": true,
-          "attack_s": null,
-          "score": 0.42,
-          "tune": null,
-          "note": ""
-        },
-        {
-          "id": "instrument/organ",
-          "name": "organ",
-          "pack": "catalogue",
-          "kind": "instrument",
-          "type": "keys",
-          "type_source": "catalogue",
-          "engine": "sfizz",
-          "pitched": true,
-          "range": [
-            36,
-            82
-          ],
-          "use": "organ (sfz)",
-          "tags": [
-            "organ",
-            "sfz"
-          ],
-          "path": null,
-          "bpm": null,
-          "key": null,
-          "length_s": null,
-          "ai_ok": true,
-          "attack_s": null,
-          "score": 0.42,
-          "tune": null,
-          "note": ""
-        }
-      ],
-      "total": 4,
+      "rows": [],
+      "total": 0,
       "unused": [],
-      "table": "id                    kind   type  bpm  key  len  attack  tail  peak  hz  tags                        \ninstrument/choir_pad  instr  pad   -    -    -    -       -     -     -   sfizz [36, 82] pad choir ooh\ninstrument/drumkit    instr  -     -    -    -    -       -     -     -   sfizz [36, 82] drums map    \ninstrument/organ      instr  keys  -    -    -    -       -     -     -   sfizz [36, 82] organ sfz    \n(* = measured, not from the name)"
+      "table": "(no match)"
     },
     {
       "args": [
@@ -2396,7 +2310,7 @@
         "page": 99
       },
       "rows": [],
-      "total": 29,
+      "total": 28,
       "unused": [],
       "table": "(no match)"
     }

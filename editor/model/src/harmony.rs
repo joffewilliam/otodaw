@@ -1157,7 +1157,7 @@ pub fn findings(song: &Song, range: Option<(i64, i64)>) -> Vec<Finding> {
             CLASHING,
             Tier::Once,
             8.6,
-            format!("{CLASHING}: {}{}. Notes a semitone apart that are held together sound wrong unless they are meant: move the note to one that fits, or let it step on within a beat; keep it if the rub is the point (harmony lists the chord of every bar)", shown.join(". "), if more > 0 { format!(", and {more} more pairs of tracks") } else { String::new() }),
+            format!("{}{}. Notes a semitone apart that are held together sound wrong unless they are meant: move the note to one that fits, or let it step on within a beat; keep it if the rub is the point (harmony lists the chord of every bar)", shown.join(". "), if more > 0 { format!(", and {more} more pairs of tracks") } else { String::new() }),
         ));
     }
     let mud = muddy(&h, first, last);
@@ -1169,7 +1169,7 @@ pub fn findings(song: &Song, range: Option<(i64, i64)>) -> Vec<Finding> {
             MUDDY,
             Tier::Once,
             6.0,
-            format!("{MUDDY}: {}: notes closer than a 4th are held low ({} with {}), which blurs into a rumble. Spread them to a 5th or an octave, or move the upper one above C3; keep it if the weight is meant", bar_list(&bars), note_name(x, flats), note_name(y, flats)),
+            format!("{}: notes closer than a 4th are held low ({} with {}), which blurs into a rumble. Spread them to a 5th or an octave, or move the upper one above C3; keep it if the weight is meant", bar_list(&bars), note_name(x, flats), note_name(y, flats)),
         ));
     }
     if let Some((chords, plain)) = range.is_none().then(|| same_chords(song, &spans(song, &h, first, last))).flatten() {
@@ -1178,7 +1178,7 @@ pub fn findings(song: &Song, range: Option<(i64, i64)>) -> Vec<Finding> {
             Tier::Once,
             7.5,
             format!(
-                "{SAME_CHORDS}: the song goes round {} from start to end{}, with no chord from outside {}, so no section moves the harmony and it sounds like many other songs. Give one section its own chords, or change one or two in the hook: a chord borrowed from the other mode, a V7 that leads to the next chord, a bass note held under changing chords (topic theory, \"Leave the key on purpose\"; chords <track> <bars> \"<chords>\" writes them). Keep it when the loop is the point of the style",
+                "the song goes round {} from start to end{}, with no chord from outside {}, so no section moves the harmony and it sounds like many other songs. Give one section its own chords, or change one or two in the hook: a chord borrowed from the other mode, a V7 that leads to the next chord, a bass note held under changing chords (topic theory, \"Leave the key on purpose\"; chords <track> <bars> \"<chords>\" writes them). Keep it when the loop is the point of the style",
                 chords.join(", "),
                 if plain { ", all of them plain triads" } else { "" },
                 song.info.key,
@@ -1193,7 +1193,7 @@ pub fn findings(song: &Song, range: Option<(i64, i64)>) -> Vec<Finding> {
             GROOVES,
             Tier::Once,
             6.2,
-            format!("{GROOVES}: {}: {} swings and {} plays the same steps straight, so their notes land apart. Give both the same swing= (track set {} swing=), or keep it if two feels at once are meant", bar_list(&bars), h.tracks[x], h.tracks[y], h.tracks[y]),
+            format!("{}: {} swings and {} plays the same steps straight, so their notes land apart. Give both the same swing= (track set {} swing=), or keep it if two feels at once are meant", bar_list(&bars), h.tracks[x], h.tracks[y], h.tracks[y]),
         ));
     }
     out

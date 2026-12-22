@@ -1,6 +1,6 @@
 // node analyse_file.js <measure.js> <raw.f32> <sampleRate> <meta.json>
 // Runs measure.js's analysis on interleaved stereo float32 and prints the full result as JSON.
-// measure_local.py calls it; the meta file holds the fields the browser recorder would add.
+// The meta file holds the fields the browser recorder would add.
 const fs = require("fs");
 const [, , measPath, rawPath, srArg, metaPath] = process.argv;
 global.window = {};

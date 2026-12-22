@@ -1,7 +1,6 @@
 """Save one measure.js result as measurements/<subgenre>/<track>.json.
 
     python save_measurement.py < result.json     (the string __meas.results[name] gives, compact)
-    measure_local.py imports save() from here.
 
 YouTube's page metadata goes stale after loadVideoById, so artist, track and URL come from TRACKS
 below, keyed by the result's name ("<subgenre>_<track>"). Add a row before measuring a new track.
