@@ -999,8 +999,9 @@ pub fn clashes(song: &Song, h: &Heard, first: i64, last: i64) -> Vec<Clash> {
                 v.truncate(2);
                 v
             });
-            // both notes can belong to the chord (a maj7 with its root a minor 9th above): name that chord
-            let both = full.filter(|c| belongs(c, a.midi) && belongs(c, b.midi));
+            // both notes can belong to a chord on its root (Dbmaj7 with a Db over the C): name that chord.
+            // Over another bass the note to move is what makes it that chord (an F over Am, Fmaj7/A).
+            let both = full.filter(|c| low.rem_euclid(12) == c.root && belongs(c, a.midi) && belongs(c, b.midi));
             let chord = both.or(chord);
             let beat = 1.0 + from - h.timing.beat_at(bar as f64);
             out.push(Clash { bar, at: format!("{bar}:{}", crate::py::g(crate::py::round(beat, 2))), note: (odd.track, odd.midi), against: (other.track, other.midi), chord: chord.map(|c| c.name).unwrap_or_default(), to: to_notes });
