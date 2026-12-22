@@ -67,6 +67,7 @@ render the bars again with `levels <bars>`, and repeat until the line goes.
 | `pushed loud` | Few tracks play, and the master raised this render 8 dB or more to full loudness, so every level in the report reads that much high. It needs stems. | In a render of part of the song, judge loudness from `levels all`. In a render of the whole song, raise the faders by the dB the line says, or add the parts that are missing. |
 | `silent`, `no change`, `build doesn't rise`, `drop not bigger`, `rumble` | What the render shows over its bars. | The line says the change. Topic `done` lists the limits. |
 | `same rhythm`, `restarts every bar`, `flat velocity`, `slow attack`, `repeating drums`, `drums on top`, `drums too quiet` | How the bars are written and played: read from the notes, and for the two drum level lines from the stems. | Topics `orchestration` and `performance`; topic `done` lists the limits. |
+| `clashing notes`, `muddy low notes`, `two grooves` | Notes of two tracks a semitone apart, close notes held low, one track swung and one straight. | Topic `chords`. Keep one you mean. |
 | `too much low end`, `dull top end` and the other band lines, `mono` | Only on a render of the whole song: its spectrum and width against the genre's reference tracks. | The line names the tracks and the dB. |
 
 A `harsh` or `resonance` line in quiet bars still counts: the fix is the same cut.

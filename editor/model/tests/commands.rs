@@ -5630,3 +5630,113 @@ fn note_text_saved_in_4_4_bars_still_loads_under_a_signature() {
     // 4/4 bar
     e.fails("signature 5 off", "bar 1 has 144 steps, 48 fewer than 192; it lands on bar 5, which is 4/4");
 }
+
+// ---------------------------------------------------------------- chords, harmony and the roll's scale tools
+fn midis(song: &Song, track: &str) -> Vec<(i64, i64, i64)> {
+    use music_model::roll;
+    let c = song.clips_on(track).last().unwrap().1.clone();
+    let key = roll::Key::parse(song.clip_key(&c)).unwrap();
+    let mut v: Vec<(i64, i64, i64)> = roll::parse(c.notes.as_deref().unwrap()).unwrap().notes.iter().map(|n| (n.start, n.len, key.midi(&n.pitch, c.octave))).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn chords_writes_a_part_with_held_notes_and_says_what_it_wrote() {
+    let mut t = T::new("chords").basic(16);
+    let out = t.run("chords pad 1-4 \"i | bVI | III | bVII\" sample=pad voices=3");
+    assert!(out.iter().any(|l| l.starts_with("  bar 1: i (Cm) ")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("  bar 2: bVI (Ab) ")), "{out:?}");
+    let v = midis(&t.song(), "pad");
+    // Cm and Ab share C and Eb: they are held, so bar 2 starts one note
+    assert_eq!(v.iter().filter(|n| n.0 == 192).count(), 1, "{v:?}");
+    assert!(v.iter().any(|n| n.0 == 0 && n.1 >= 384), "{v:?}");
+    assert!(v.iter().all(|n| (48..=74).contains(&n.2)), "{v:?}");
+    // the clip is an ordinary note clip, and one undo takes it back
+    assert_eq!(t.clips("pad").len(), 1);
+    t.run("undo");
+    assert!(t.clips("pad").is_empty());
+}
+
+#[test]
+fn chords_takes_a_rhythm_a_style_and_a_range() {
+    let mut t = T::new("chords_rhythm").basic(16);
+    t.run("chords pad 1-2 \"Cm7 . . G7\" sample=pad style=shell rhythm=\"- x - xv70\" range=C3-G4 vel=80");
+    let v = midis(&t.song(), "pad");
+    assert_eq!(v.iter().map(|n| n.0).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>(), [48, 144, 240, 336]);
+    assert_eq!(v.len(), 12, "three voices, four strikes");
+    let at = |s: i64| v.iter().filter(|n| n.0 == s).map(|n| n.2.rem_euclid(12)).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(at(48), [0, 3, 10].into());
+    assert_eq!(at(144), [7, 11, 5].into());
+    assert!(t.clips("pad")[0].notes.as_deref().unwrap().contains("v70"));
+}
+
+#[test]
+fn chords_reads_numerals_in_the_key_of_each_section() {
+    let mut t = T::new("chords_key").basic(8);
+    t.run("section a 1-2 b 3-4 key=\"E minor\"");
+    let out = t.run("chords pad 1-4 \"i | i | i | i\" sample=pad");
+    assert!(out.iter().any(|l| l.contains("bar 1: i (Cm)")) && out.iter().any(|l| l.contains("bar 3: i (E")), "{out:?}");
+    let v = midis(&t.song(), "pad");
+    assert_eq!(v.iter().filter(|n| n.0 == 384).map(|n| n.2.rem_euclid(12)).collect::<std::collections::BTreeSet<_>>().len(), 2, "G is held, E and B are new: {v:?}");
+}
+
+#[test]
+fn chords_says_what_is_wrong_and_writes_nothing() {
+    let mut t = T::new("chords_bad").basic(8);
+    t.fails("chords pad 1-4 \"Cm | Q\" sample=pad", "chord 'Q': it has no root");
+    t.fails("chords pad 1-4 \"Cm7x\" sample=pad", "can't read 'x'");
+    t.fails("chords pad 1-4 \"Cm\"", "has no instrument");
+    t.fails("chords pad 1-4 \"Cm\" sample=pad range=C4-E4", "an octave or more");
+    t.fails("chords pad 1-4 \"Cm\" sample=pad style=wide", "close, open, root, shell, power");
+    t.fails("chords pad 1-4 \"Cm\" sample=pad voices=9", "from 2 to 6");
+    t.fails("chords pad 1:2 \"Cm\" sample=pad", "bar line");
+    t.fails("chords pad 1-4 \"- | -\" sample=pad", "no chord");
+    t.fails("chords nope 1-4 \"Cm\"", "nope");
+}
+
+#[test]
+fn harmony_names_the_chords_and_the_clash() {
+    let mut t = T::new("harmony").basic(8);
+    assert!(t.run("harmony")[0].contains("no track plays pitched notes"));
+    t.run("chords pad 1-4 \"i7 | iv7 | bVII | i\" sample=pad");
+    let out = t.run("harmony 1-4");
+    assert_eq!(out[0], "key C minor");
+    assert!(out[1].contains("Cm7 (i7)") && out[2].contains("Fm7 (iv7)") && out[3].contains("Bb (VII)"), "{out:?}");
+    assert!(out.iter().any(|l| l == "no clashes between tracks"), "{out:?}");
+    // a B held over Cm7's C and Bb
+    t.run("clip bass_a 1 bass.1 notes \"n7\" octave=5");
+    let out = t.run("harmony 1-4");
+    assert!(out.iter().any(|l| l.contains("clash in bar 1")), "{out:?}");
+    let before = t.text();
+    t.run("harmony");
+    assert_eq!(t.text(), before, "harmony changes nothing");
+}
+
+#[test]
+fn roll_moves_along_the_scale_stretches_and_fits_the_chord() {
+    let mut t = T::new("roll_scale").basic(8);
+    let line = |t: &T| midis(&t.song(), "bass_a").iter().map(|n| n.2 - 60).collect::<Vec<_>>();
+    t.run("clip bass_a 1-2 bass.1 notes \"1 2 3 5 | -\" octave=4");
+    t.run("roll bass_a 1 steps all by=1");
+    assert_eq!(line(&t), [2, 3, 5, 8], "D Eb F Ab");
+    t.run("roll bass_a 1 steps all by=-1");
+    assert_eq!(line(&t), [0, 2, 3, 7]);
+    t.run("roll bass_a 1 stretch all by=2");
+    let v = midis(&t.song(), "bass_a");
+    assert_eq!(v.iter().map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(0, 96), (96, 96), (192, 96), (288, 96)]);
+    t.fails("roll bass_a 1 stretch all by=2", "end after the clip");
+    t.fails("roll bass_a 1 steps all", "scale step");
+    t.fails("roll bass_a 1 fit all", "no other track plays a chord");
+    // over Cm then Fm, D goes to the nearest chord note and the chord notes stay
+    t.run("chords pad 1-2 \"i | iv\" sample=pad");
+    let out = t.run("roll bass_a 1 fit all");
+    let v = midis(&t.song(), "bass_a");
+    let ok = |m: i64, pcs: [i64; 3]| pcs.contains(&m.rem_euclid(12));
+    assert!(ok(v[0].2, [0, 3, 7]) && ok(v[1].2, [0, 3, 7]) && ok(v[2].2, [5, 8, 0]) && ok(v[3].2, [5, 8, 0]), "{v:?} {out:?}");
+    assert!(t.run("roll bass_a 1 fit all")[0].contains("already in its chord"));
+    t.run("clip bass_a 5 bass.1 notes \"1 2 3 4 5 4 3 2 1 2 3 4 5 4 3 2\" octave=4");
+    assert!(t.run("roll bass_a 5 fit all")[0].contains("none was moved"));
+    // a second row of chords on the same bars says that both play
+    assert!(t.run("chords pad 1-2 \"i | iv\" sample=pad").iter().any(|l| l.contains("plays both now")));
+}

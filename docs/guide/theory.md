@@ -1,6 +1,8 @@
 # Theory: chords, progressions, voice leading and melody
 
 Read this before you write notes. Note text is in topic `notes`; the examples are in A minor.
+`chords <track> <bars> "<chords>"` writes chords by name with the voice leading done (topic
+`chords`).
 
 ## Chords from the scale
 
@@ -35,6 +37,10 @@ A progression leaves home, moves away and comes back. Where a phrase ends decide
 | Driving, heroic | 1 4 5 5 | 1 6 7 1, 1 3 7 4 |
 | Dark, dramatic | 6 5 4 5 | 1 7 6 5 (the 5 with `n7`) |
 | Smooth | 2 5 1 6 | 4 7 3 6 |
+
+These are the common ones. A song made only of them sounds like many others: change at least one
+chord of the hook's progression (see "Leave the key on purpose"), or start from the bass line or the
+melody and find the chords that hold it.
 
 - One chord a bar, or one for two bars, is usual. Change faster in the last bar of a phrase.
 - One progression looped for the whole song is a loop. Give another section its own: start it
@@ -75,10 +81,41 @@ every bar.
 | Raised 7th in minor | The 5 chord becomes major | `5 n7 2'` (E major in A minor) |
 | Major 4 in minor | A brighter 4 chord | `4 n6 1'` (D major in A minor) |
 | `b7` chord in major | A rock and film colour | `b7 2 4` |
-| Another mode | The key itself | `song key="D dorian"`, also phrygian, lydian, mixolydian |
 
 Use colour where it means something: one suspension at the end of a phrase is heard, one in
 every bar is not.
+
+## Leave the key on purpose
+
+Each of these takes one or two notes from outside the key and gives them somewhere to go.
+
+| Move | Write | Why it holds |
+|---|---|---|
+| Borrow from the other mode | `chords pad 9-12 "I | iv | bVI | bVII"` in a major key | The b6 and b7 step down or up to `1` and `5` |
+| Pull to a chord that is not home | `V7/iv`, `V7/ii` before that chord | Its raised note rises into the next root |
+| Slide in from a semitone above | `bII7` before `i`, or `bII` in a minor key | Every voice falls a step |
+| Same shape, new root | `Fm9 | Abm9 | Bm9 | Dm9` | The shape is the thread, not the key: deep house, ambient, film |
+| Roots a 3rd apart | `C | Ab | E | C` | Two chords share a note: hold it on top |
+| One bass note, changing chords | `Am | F/A | E/A | Am` | The bass is home while the top leaves |
+
+Notes outside the key and clashes are reported once. When you mean them, they stay.
+
+## Scales
+
+The key can be any of these: `song key="D dorian"`, or `section <name> key=` for one section.
+
+| Feel | Scales |
+|---|---|
+| Bright, floating | `lydian`, `major pentatonic`, `lydian dominant` |
+| Rolling, bluesy | `mixolydian`, `blues`, `major blues` |
+| Cool, dark but moving | `dorian`, `melodic minor`, `minor pentatonic` |
+| Heavy, threatening | `phrygian`, `phrygian dominant`, `locrian`, `neapolitan minor` |
+| Dramatic | `harmonic minor`, `hungarian minor`, `double harmonic`, `harmonic major` |
+| No home | `whole tone`, `diminished`, `altered` |
+| Sparse | `hirajoshi`, `in sen` |
+
+A scale is heard when its own note is heard: the raised 6 of dorian, the b2 of phrygian, the #4 of
+lydian. Put that note in the hook or in a chord, or the key sounds like plain major or minor.
 
 ## Melody
 
@@ -115,6 +152,7 @@ swell of the phrase) is in topic `performance`.
 
 ## Check
 
+`harmony` names the chord all the tracks make in each bar and lists clashes (topic `chords`).
 A line about notes outside the key is in topic `key`. Notes you raise on purpose (`n7`, `n6`)
 can stay. No check tells you whether a tune is good: read each phrase against the six points
 above before you move on.

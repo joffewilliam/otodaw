@@ -32,6 +32,9 @@ roll lead 9 legato all                         each note runs to the start of th
 roll lead 9 humanize all time=0.0625 vel=10 seed=3  starts move up to 0.0625 beat, velocities up to 10, either way
 roll lead 9 transpose all pitch=2 oct=-1       semitones and octaves; one of the two is required
 roll lead 9 flip all pitch                     mirror around the middle of the pitches; flip all time mirrors in time
+roll lead 9 steps all by=-1                    along the scale: one scale note down, still in the key
+roll lead 9 stretch 1 by=0.5                   half as long (or by=2), from where the first note starts
+roll lead 9 fit all                            notes on a beat go into the chord of the other tracks (topic chords)
 roll lead 9 bars 4                             how many bars the text has before it repeats
 roll lead 9 lanes                              the clip's controller lanes
 roll lead 9 lane cc1                           list one lane's points

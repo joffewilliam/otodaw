@@ -19,10 +19,17 @@ file of the song's genre.
 2. Before you write a kind of part, read its part of the file: `genre show <id> drums` before the
    drums, `bass` before the bass, `harmony` and `melody` before chords and hook, `layers` for
    which tracks a full section has, `arrangement` for the sections, `mix` before mixing.
-3. The file's habits are the style, so follow them. The user's own words come first where the
-   two differ.
+3. The file's habits make the style known: keep its tempo, its groove and its mix. The rest is
+   yours. Break one habit on purpose, where the listener notices it. The user's own words come
+   first where the file differs.
 
 A file's key, preset or exact chord progression from one earlier song is an example, not a rule.
+
+## Two styles in one song
+
+For "jazz chords over drill drums", or a style that mixes others, set `song genre=` to the one that
+gives the drums and the bass, because the mix is checked against it. Take one or two whole layers from the other (`genre show
+<id> harmony`), not a little of everything. Both parts keep one tempo and one swing.
 
 ## When the genre has no file
 

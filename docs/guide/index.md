@@ -20,7 +20,7 @@ changes the sound, `run` renders the bars it changed and lists what is wrong. Fi
 1. `changes` and `picks`. Then topic `plan`: list every part, feel and length the user named,
    and plan the sections.
 2. Set up: `song`, `genre show <id>`, `section` (topics `song`, `genres`).
-3. Decide the chords and which track has which job in each section (topics `theory`,
+3. Decide the chords and which track has which job in each section (topics `theory`, `chords`,
    `orchestration`).
 4. For each part, compare several sounds, choose one and shape it (topics `sounds`, `synth`,
    `synth_recipes`, `synth_drums`).
@@ -39,7 +39,8 @@ Read a topic with `guide <topic>` before you do what it covers.
 - `running`: a batch failed; names, undo history, files.
 - `song`: tempo, key, length, sections, tempo and time signature changes, markers, templates.
 - `plan`: read the request, plan the parts and the sections. First for a new song.
-- `theory`: chords, progressions, voice leading, melody.
+- `theory`: progressions, borrowed chords, scales, voice leading, melody.
+- `chords`: `chords` writes them by name; `harmony` finds clashes.
 - `orchestration`: which track plays what; doubling, spacing, what each instrument does well.
 - `genres`: `genre show`; write the file for a genre that has none.
 - `riddim`: only for a riddim song.

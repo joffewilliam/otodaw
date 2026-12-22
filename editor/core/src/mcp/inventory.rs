@@ -112,6 +112,7 @@ pub fn text(s: &Settings) -> String {
          \nNotes and time:\n\
          - Note text with velocity, pan, fine pitch, slides, chords as voices, swing and accents (guide topic notes). Parts that develop \
          (guide topic writing).\n\
+         - Chords by name with smooth voices, and a check of the harmony (guide topic chords).\n\
          - Edits on written notes: legato, humanize, strum, arpeggio, quantize, single notes, and mod wheel and pressure lanes (guide \
          topic roll).\n\
          - Drum steps with a velocity on each hit (guide topics patterns and named_patterns).\n\

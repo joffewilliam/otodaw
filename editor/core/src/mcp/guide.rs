@@ -38,6 +38,7 @@ const TOPICS: &[(&str, &str)] = topics![
     "song",
     "plan",
     "theory",
+    "chords",
     "orchestration",
     "genres",
     "riddim",
@@ -202,7 +203,7 @@ mod tests {
 
     #[test]
     fn every_topic_file_is_short() {
-        assert_eq!(TOPICS.len(), 36);
+        assert_eq!(TOPICS.len(), 37);
         for (name, text) in TOPICS {
             let n = without_test_marks(text).chars().count();
             assert!(n <= TOPIC_LIMIT, "{name} has {n} characters");

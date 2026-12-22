@@ -48,6 +48,15 @@ kind: a build has to rise and a drop has to be bigger than the section before it
   job in the same register fight; change one or leave it out (topic `orchestration`).
 - The chords of each section, and where they differ between sections (topic `theory`).
 
+## Take one risk
+
+A plan where every choice is the usual one gives a song nobody remembers. Choose one thing the
+style doesn't do, and build a section around it: a chord from outside the key, a bar of another
+length (`time`), an instrument from another style, a drum pattern with the backbeat moved, a hook
+made from a chopped sample, a section with no drums where one is expected. One or two is a song
+with a character; five is noise. Write in your notes what it is and why it fits the feel, and
+keep it when a check only says that it is unusual.
+
 When the session or the user's references show earlier songs, don't fall back on the same lead
 sound, hook rhythm and chord movement. Don't open other projects only to compare.
 

@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 pub const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 pub const TOKENS_PER_BAR: [usize; 10] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 48];
 
-/// compose.SCALES, in its own order.
-pub const SCALES: [(&str, &[i64]); 14] = [
+/// The scales a key can name: compose.SCALES in its own order, then the ones added since.
+pub const SCALES: [(&str, &[i64]); 26] = [
     ("major", &[0, 2, 4, 5, 7, 9, 11]),
     ("ionian", &[0, 2, 4, 5, 7, 9, 11]),
     ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
@@ -24,6 +24,18 @@ pub const SCALES: [(&str, &[i64]); 14] = [
     ("major_pentatonic", &[0, 2, 4, 7, 9]),
     ("minor_pentatonic", &[0, 3, 5, 7, 10]),
     ("blues", &[0, 3, 5, 6, 7, 10]),
+    ("phrygian_dominant", &[0, 1, 4, 5, 7, 8, 10]),
+    ("lydian_dominant", &[0, 2, 4, 6, 7, 9, 10]),
+    ("harmonic_major", &[0, 2, 4, 5, 7, 8, 11]),
+    ("double_harmonic", &[0, 1, 4, 5, 7, 8, 11]),
+    ("hungarian_minor", &[0, 2, 3, 6, 7, 8, 11]),
+    ("neapolitan_minor", &[0, 1, 3, 5, 7, 8, 11]),
+    ("altered", &[0, 1, 3, 4, 6, 8, 10]),
+    ("whole_tone", &[0, 2, 4, 6, 8, 10]),
+    ("diminished", &[0, 2, 3, 5, 6, 8, 9, 11]),
+    ("major_blues", &[0, 2, 3, 4, 7, 9]),
+    ("hirajoshi", &[0, 2, 3, 7, 8]),
+    ("in_sen", &[0, 1, 5, 7, 10]),
 ];
 
 pub fn scale(mode: &str) -> Option<&'static [i64]> {
@@ -267,7 +279,7 @@ mod tests {
         assert_eq!(parse_key("D# minor").unwrap(), ("D#".into(), "minor".into()));
         assert_eq!(parse_key("Eb harmonic minor").unwrap().1, "harmonic_minor");
         assert!(parse_key("H minor").unwrap_err().contains("write a root and a mode"));
-        assert!(parse_key("F mixed").unwrap_err().contains("unknown mode 'mixed'; known: aeolian, blues"));
+        assert!(parse_key("F mixed").unwrap_err().contains("unknown mode 'mixed'; known: aeolian, altered, blues"));
         assert_eq!(note_name(Some(27.12), true), "D#1 +12c");
         assert_eq!(note_name(Some(60.0), true), "C4");
         assert_eq!(key_note(Some(61.0), "C minor").unwrap(), "not in C minor: pitch -1.00 puts it on C");

@@ -880,6 +880,7 @@ fn list_and(names: &[String]) -> String {
 pub fn unheard_findings(song: &Song, c: &Checks) -> Vec<Finding> {
     let mut out = repetition(song, c, None);
     out.extend(crate::performance::findings(song, None));
+    out.extend(crate::harmony::findings(song, None));
     out.extend(repeating_drums(song, c, None));
     out
 }
@@ -916,9 +917,9 @@ pub fn refusal(must: &[String], once: &[String]) -> String {
     lines.join("\n")
 }
 
-/// Lines that can be right to leave as they are (notes outside the key that are meant): a second
+/// Lines that can be right to leave as they are (notes outside the key or a rub that are meant): a second
 /// `done` goes past them with no change to the song.
-pub const KEEP_IF_MEANT: [&str; 1] = ["notes outside the key"];
+pub const KEEP_IF_MEANT: [&str; 4] = ["notes outside the key", crate::harmony::CLASHING, crate::harmony::MUDDY, crate::harmony::GROOVES];
 
 /// What `done` prints when it stopped for these lines before and the song has not changed since.
 pub fn unchanged_refusal(once: &[String]) -> String {
@@ -941,6 +942,7 @@ pub fn heard_findings(song: &Song, c: &Checks, mut heard: Heard) -> Vec<Finding>
     let range = (!heard.whole && heard.first > 0 && !heard.bars.is_empty()).then(|| (heard.first, heard.first + heard.bars.len() as i64 - 1));
     if heard.whole || range.is_some() {
         out.extend(crate::performance::findings(song, range));
+        out.extend(crate::harmony::findings(song, range));
         out.extend(repeating_drums(song, c, range));
     }
     song_sound::sort(&mut out);
@@ -962,6 +964,7 @@ pub fn song_findings(song: &Song, c: &Checks, heard: &Heard, brief: Option<&Brie
     let mut out = song_sound::findings(heard, &parts(song), &track_facts(song), &c.limits);
     out.extend(repetition(song, c, Some(heard)));
     out.extend(crate::performance::findings(song, None));
+    out.extend(crate::harmony::findings(song, None));
     out.extend(repeating_drums(song, c, None));
     out.extend(drums_on_top(song, c, heard));
     out.extend(drums_too_quiet(song, c, heard));

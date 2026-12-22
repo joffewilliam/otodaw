@@ -662,6 +662,85 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             notes = o.notes;
             what = o.what;
         }
+        "steps" => {
+            only(&["by"], &[])?;
+            let by = x.kv.get("by").and_then(|t| t.trim_start_matches('+').parse::<i64>().ok()).filter(|n| *n != 0 && n.abs() <= 60);
+            let Some(by) = by.filter(|_| pos.len() == 1) else {
+                return bad("roll <track> <bar> steps <notes|all> by=<scale steps>: 1 is the next note of the scale, -2 two notes down");
+            };
+            let w = which(&pos[0], notes.len())?;
+            for &i in &w {
+                notes[i].pitch = key.step(&notes[i].pitch, oct, by);
+                check_place(&notes[i])?;
+            }
+            pitched = true;
+            what = format!("moved {} note{} {}{by} scale step{}", w.len(), if w.len() == 1 { "" } else { "s" }, if by > 0 { "+" } else { "" }, if by.abs() == 1 { "" } else { "s" });
+        }
+        "stretch" => {
+            only(&["by"], &[])?;
+            let by = x.kv.get("by").and_then(|t| py::parse_float(t)).filter(|n| (0.125..=8.0).contains(n) && *n != 1.0);
+            let Some(by) = by.filter(|_| pos.len() == 1) else {
+                return bad("roll <track> <bar> stretch <notes|all> by=<times>: 2 is twice as long, 0.5 half as long (0.125 to 8)");
+            };
+            let w = which(&pos[0], notes.len())?;
+            let from = w.iter().map(|i| notes[*i].start).min().unwrap_or(0);
+            for &i in &w {
+                let n = &mut notes[i];
+                let (a, b) = ((n.start - from) as f64 * by, (n.start + n.len - from) as f64 * by);
+                n.start = from + a.round() as i64;
+                n.len = (from + b.round() as i64 - n.start).max(1);
+                check_place(n)?;
+            }
+            what = format!("made {} note{} {} times as long, from {}", w.len(), if w.len() == 1 { "" } else { "s" }, py::g(by), at_text(from));
+        }
+        "fit" => {
+            only(&[], &[])?;
+            if pos.len() != 1 {
+                return bad("roll <track> <bar> fit <notes|all>");
+            }
+            if part.is_some() {
+                return bad("a pattern plays in several places, over other chords in each: fit works on a note clip");
+            }
+            // the text repeats over the clip and the chords may not: write the whole clip out
+            let full = meter.bars_for(limit);
+            if pos[0] == "all" && bars < full {
+                notes = roll::sorted(&tile(&meter, &Roll { bars, notes }, full).notes, &key, oct);
+                notes.retain(|n| n.start < limit);
+                bars = full;
+            }
+            let w = which(&pos[0], notes.len())?;
+            let Some(h) = crate::harmony::read(song) else { return bad("the song's patterns don't read") };
+            let start = super::repeats::clip_span(&h.timing, &c).0;
+            let (mut moved, mut long, mut chords) = (vec![], 0, 0);
+            for &i in &w {
+                let n = &mut notes[i];
+                let at = start + n.start as f64 / TICKS_PER_BEAT as f64;
+                // a short note or one between beats passes from one chord note to the next
+                if n.mute || n.len < TICKS_PER_BEAT / 2 || (at - at.round()).abs() > 0.02 {
+                    continue;
+                }
+                long += 1;
+                let Some(chord) = crate::harmony::chord_without(song, &h, &track, at, at + n.len as f64 / TICKS_PER_BEAT as f64) else { continue };
+                chords += 1;
+                let (m, pcs) = (key.midi(&n.pitch, oct), chord.pcs());
+                let near = (0..=6).flat_map(|d| [m - d, m + d]).find(|x| pcs.contains(&x.rem_euclid(12)));
+                if let Some(to) = near.filter(|x| *x != m) {
+                    n.pitch = key.spell(to, oct);
+                    check_place(n)?;
+                    moved.push(format!("{} at {} to {} ({})", roll::midi_name(m), at_text(n.start), roll::midi_name(to), chord.name));
+                }
+            }
+            if chords == 0 && long > 0 {
+                return bad("no other track plays a chord under these notes; write one first: chords <track> <bars> \"<chords>\"");
+            }
+            let more = moved.len().saturating_sub(8);
+            pitched = true;
+            what = match moved.len() {
+                0 if long == 0 => "none of these notes starts on a beat and lasts half a beat or more, so none was moved".to_string(),
+                0 => "every note on a beat is already in its chord".to_string(),
+                n => format!("moved {n} note{} into the chord: {}{}", if n == 1 { "" } else { "s" }, moved[..n - more].join(", "), if more > 0 { format!(" (+{more} more)") } else { String::new() }),
+            };
+        }
         "bars" => {
             only(&[], &[])?;
             let n = pos.first().and_then(|p| p.parse::<i64>().ok()).filter(|n| *n >= 1);
@@ -676,7 +755,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             bars = n;
             what = format!("note text is {n} bar{} long", if n == 1 { "" } else { "s" });
         }
-        _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip or bars")),
+        _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip, steps, stretch, fit or bars")),
     }
     let end = notes.iter().map(|n| n.start + n.len).max().unwrap_or(0);
     let grown = grow_for(&meter, bars, end);

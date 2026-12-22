@@ -22,6 +22,7 @@ pub mod edit;
 pub mod export;
 pub mod fx;
 pub mod genres;
+pub mod harmony;
 pub mod instfile;
 pub mod named;
 pub mod git;

@@ -96,6 +96,18 @@ export const SCALES: Record<string, number[]> = {
   minor: [0, 2, 3, 5, 7, 8, 10], aeolian: [0, 2, 3, 5, 7, 8, 10], locrian: [0, 1, 3, 5, 6, 8, 10],
   harmonic_minor: [0, 2, 3, 5, 7, 8, 11], melodic_minor: [0, 2, 3, 5, 7, 9, 11],
   major_pentatonic: [0, 2, 4, 7, 9], minor_pentatonic: [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10],
+  phrygian_dominant: [0, 1, 4, 5, 7, 8, 10],
+  lydian_dominant: [0, 2, 4, 6, 7, 9, 10],
+  harmonic_major: [0, 2, 4, 5, 7, 8, 11],
+  double_harmonic: [0, 1, 4, 5, 7, 8, 11],
+  hungarian_minor: [0, 2, 3, 6, 7, 8, 11],
+  neapolitan_minor: [0, 1, 3, 5, 7, 8, 11],
+  altered: [0, 1, 3, 4, 6, 8, 10],
+  whole_tone: [0, 2, 4, 6, 8, 10],
+  diminished: [0, 2, 3, 5, 6, 8, 9, 11],
+  major_blues: [0, 2, 3, 4, 7, 9],
+  hirajoshi: [0, 2, 3, 7, 8],
+  in_sen: [0, 1, 5, 7, 10],
 };
 
 /** "D# minor" -> the root pitch class and the scale. null for no key or one this doesn't know. */

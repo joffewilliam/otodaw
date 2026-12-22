@@ -109,6 +109,10 @@ Harmony:
   beats and one note at a time.
 - Colour comes from a 7th or 9th, a note held over from the last chord that then steps down, a
   bass note that stays while the chords change, or one chord from outside the key.
+- chords writes a progression by name with smooth voices; harmony names what all the tracks play
+  together and lists the notes that clash.
+- These are habits, not laws. Break one on purpose where it gives the song its character, and keep
+  it: a chord nobody expects, a rub, a bar of silence, a scale the style doesn't use.
 
 Melody:
 - Start from a short idea with a rhythm of its own. Repeat it, change it, and answer it.

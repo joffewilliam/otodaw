@@ -1,5 +1,7 @@
 # done: what it checks, repeats, and the summary
 
+<!-- test-skip: notes outside the key :: a line of the report, not a command -->
+
 | Command | Example | Does |
 |---|---|---|
 | `done "<summary>"` | `done "drop: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first. |
@@ -23,15 +25,16 @@ So work to the request and the plan, and use the checks as your ears:
   the song since the stop is refused again with the same lines. A line that asks for a render
   (`no render of`, `no stems newer`, `key not checked`) goes away once you render.
 - **Never explain away a part the user named.** If they asked for an arpeggio and the song has
-  none, write the arpeggio. The summary is not the place to say why it is missing.
+  none, write the arpeggio.
 - **Keep the genre the user asked for.** If it has no file, write the file (topic `genres`).
 - **Fix until the lines are gone.** Each batch that changes the sound ends with the problems in
   the bars it changed. Fix them, then run `levels all` again: most songs need three rounds or more.
 
 The summary answers a line only when the line is wrong about this song: `no drums` or `no bass`
 for a song the user asked to have without them, and `asked for` an instrument the editor can't
-play (name it in the summary). Notes outside the key that you mean can stay: the next `done` goes
-through with them. Every other line needs a change to the song.
+play (name it in the summary). `notes outside the key`, `clashing notes`, `muddy low notes` and
+`two grooves` can stay when you mean them: the next `done` goes through (topic `chords`). Every
+other line needs a change.
 
 ## Getting through `done`
 

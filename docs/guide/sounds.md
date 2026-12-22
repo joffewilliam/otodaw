@@ -11,12 +11,16 @@ lengths and how many notes the part can carry.
 | A synth sound: synth bass, lead, pad, pluck, arpeggio, stab, riser, sweep | The synth, from a preset you then shape, or built from nothing | `instruments synth bass` (also `lead`, `pad`, `keys`, `effects`), then topics `synth` and `synth_recipes` |
 | Drum machine or electronic drums | One-shot samples in patterns, or the synth drum presets when the drums must be tuned or shaped | `find punchy kick` (topic `samples`); `instruments synth drums` |
 | A mallet instrument or drawbar organ that must differ from the recording | A generated instrument | `instruments marimba`: the rows that end in `(generated)` |
-| A loop, a vocal phrase, a texture, an impact | A sample | `find <words>` (topic `samples`) |
+| A loop, a vocal phrase, a texture, an impact, a real performance | A sample | `find <words>` (topic `samples`) |
+| The hook, when nothing else gives it a character of its own | A sample cut up and played as notes | `sample` with `chop`, or `instrument=sampler` (topic `slices`) |
 | A sound a plugin on this computer does better than all of the above | A plugin preset | rows under **Plugins** |
 
 The instruments that come with the app need no plugin and play on every computer. Use a plugin
 when its row fits the part better, not because it is a plugin: an orchestral library for a
 legato string line, for example.
+
+The user's own sample folders hold sounds no other song has. Before you settle the hook, the drums
+and the texture, run `find` for each and compare what it lists with the built-in sounds.
 
 ## Compare before you choose
 
