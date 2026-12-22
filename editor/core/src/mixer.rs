@@ -451,7 +451,9 @@ impl Mixer {
     /// The end of the stretch the current voice is in: the loop end, or the song end when
     /// the playhead is past the loop.
     fn end_for(&self, pos: u64) -> u64 {
-        if pos < self.loop_b {
+        if self.loop_b == 0 {
+            self.grid.end().max(pos + 1)
+        } else if pos < self.loop_b {
             self.loop_b
         } else {
             self.grid.end().max(pos + 1)
@@ -552,6 +554,9 @@ impl Mixer {
             }
             Msg::Play => {
                 if self.cur.is_some() && !self.playing {
+                    if self.loop_b == 0 && self.cur.is_some_and(|v| v.pos >= self.grid.end()) {
+                        self.handle(Msg::Seek(0));
+                    }
                     self.playing = true;
                     self.transport = Ramp::to(self.transport.now(), 1.0, self.xf);
                 }
@@ -579,6 +584,13 @@ impl Mixer {
                 }
             }
             Msg::Loop(a, b) => {
+                if b <= a {
+                    self.loop_a = 0;
+                    self.loop_b = 0;
+                    self.reschedule();
+                    self.publish();
+                    return;
+                }
                 let end = self.grid.end();
                 let b = b.min(end).max(1);
                 let a = a.min(b - 1);
@@ -596,7 +608,7 @@ impl Mixer {
                 let end = g.end();
                 let old = std::mem::replace(&mut self.grid, g);
                 self.throw(Garbage::Grid(old));
-                if self.loop_b > end || self.loop_b == 0 {
+                if self.loop_b > end {
                     self.loop_b = end;
                 }
                 if self.loop_a >= self.loop_b {
@@ -612,7 +624,7 @@ impl Mixer {
                 self.transport = Ramp::fixed(0.0);
                 self.wraps = 0;
                 self.loop_a = 0;
-                self.loop_b = self.grid.end();
+                self.loop_b = 0;
                 self.free_unused_slots();
             }
         }
@@ -774,7 +786,13 @@ impl Mixer {
                         self.do_switch(p.slot, pos);
                     }
                 }
-                if pos >= end {
+                if pos >= end && self.loop_b == 0 {
+                    self.playing = false;
+                    self.transport = Ramp::fixed(0.0);
+                    if let Some(p) = self.pending.take() {
+                        self.start_voice(p.slot, pos);
+                    }
+                } else if pos >= end {
                     self.wraps += 1;
                     let slot = match self.pending {
                         Some(p) if p.wraps == self.wraps && p.frame == self.loop_a => {

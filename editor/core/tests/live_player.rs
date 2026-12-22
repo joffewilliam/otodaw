@@ -416,6 +416,23 @@ fn meters_and_solo_inside_groups() {
 }
 
 #[test]
+fn a_new_song_plays_once_and_restarts_on_play() {
+    let mut rig = Rig::new("play_once", &v1());
+    rig.ready(1);
+    let end = (16.0 * SR) as u64;
+    assert_eq!(rig.player.ui.loop_b.load(Ordering::Relaxed), 0);
+    rig.player.seek(end - 480);
+    rig.player.play();
+    let _ = rig.run((5.0 * SR) as usize, SIZES);
+    assert!(!rig.player.ui.playing.load(Ordering::Relaxed));
+    assert_eq!(rig.player.ui.pos.load(Ordering::Relaxed), end);
+    rig.player.play();
+    let _ = rig.run(4800, SIZES);
+    assert!(rig.player.ui.playing.load(Ordering::Relaxed));
+    assert!(rig.player.ui.pos.load(Ordering::Relaxed) < end);
+}
+
+#[test]
 fn transport_seek_and_loop() {
     let mut rig = Rig::new("transport", &v1());
     rig.ready(1);

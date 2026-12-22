@@ -706,7 +706,7 @@ impl Control {
             std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
             let _ = self.player.send(Msg::Reset);
             let _ = self.player.send(Msg::Grid(song.grid(SR)));
-            let _ = self.player.send(Msg::Loop(0, song.grid(SR).end()));
+            let _ = self.player.send(Msg::Loop(0, 0));
         }
         self.sets.clear();
         self.peaks.clear(); // the last song's samples are not this song's

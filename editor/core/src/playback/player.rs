@@ -168,6 +168,7 @@ struct Inner {
     /// Why the song's whole-song render found no master level (cleared when one is found).
     master_error: Option<String>,
     loop_range: Option<(i64, i64)>,
+    take_transport: bool,
     error: String,
     events: Vec<String>,
     /// The metronome and the input monitor (crate::recording).
@@ -256,6 +257,7 @@ impl Player {
             master_known: false,
             master_error: None,
             loop_range: None,
+            take_transport: false,
             error: String::new(),
             events: vec![],
             rec: Default::default(),
@@ -309,12 +311,12 @@ impl Player {
         s.master_ceiling_db = c;
         s.master_known = known;
         s.master_error = None;
-        let end = song_end(&song);
-        s.loop_range = Some((0, end));
-        s.engine.set_loop(Some((0, end)));
+        s.take_transport = false;
+        s.loop_range = None;
+        s.engine.set_loop(None);
         s.engine.seek(0);
         self.ui.loop_a.store(0, Ordering::Relaxed);
-        self.ui.loop_b.store(end as u64, Ordering::Relaxed);
+        self.ui.loop_b.store(0, Ordering::Relaxed);
         let n = s.song_n;
         // a graph with the song's tracks right away (no samples yet: silent clips), so meters,
         // faders and the transport work while samples build
@@ -608,6 +610,16 @@ impl Player {
     pub fn tick(&self) -> Vec<String> {
         let mut s = self.lock();
         s.engine.poll();
+        if !s.take_transport && s.loop_range.is_none() && s.engine.playing() {
+            if let Some(end) = s.song.as_deref().map(song_end) {
+                // Leave the same effect tail as the offline render before parking the playhead.
+                let tail = (songrender::render::TAIL_S * SR).round() as i64;
+                if s.engine.position() >= end + tail {
+                    s.engine.stop();
+                    s.engine.seek(end);
+                }
+            }
+        }
         // a playing plugin changed its latency: record it and build the graph again, keeping the
         // device, so the delay compensation lines it up as an offline render does
         for (dev, lat) in songrender::plugins::take_latency_changes() {
@@ -734,7 +746,9 @@ impl Player {
 
     /// Run `f` on the engine's control side (the recorder seeks, loops, plays and stops it).
     pub fn with_engine<R>(&self, f: impl FnOnce(&mut engine::Engine) -> R) -> R {
-        f(&mut self.lock().engine)
+        let mut s = self.lock();
+        s.take_transport = true;
+        f(&mut s.engine)
     }
 
     /// Put the metronome and the input monitor in the graph (`on`), with a new input's monitor
@@ -910,6 +924,7 @@ impl Player {
     /// Give the engine the window's loop again after a take.
     pub fn restore_loop(&self) {
         let mut s = self.lock();
+        s.take_transport = false;
         let r = s.loop_range;
         s.engine.set_loop(r);
     }
@@ -921,12 +936,12 @@ impl Player {
         if self.eng.playing.load(Ordering::Relaxed) {
             s.engine.stop();
         } else {
-            s.engine.play();
+            start_playback(&mut s);
         }
     }
 
     pub fn play(&self) {
-        self.lock().engine.play();
+        start_playback(&mut self.lock());
     }
 
     pub fn stop(&self) {
@@ -1038,6 +1053,14 @@ impl Player {
         let s = self.lock();
         (s.master_gain_db, s.master_ceiling_db, s.master_known)
     }
+}
+
+fn start_playback(s: &mut Inner) {
+    s.take_transport = false;
+    if s.loop_range.is_none() && s.song.as_deref().is_some_and(|song| s.engine.position() >= song_end(song)) {
+        s.engine.seek(0);
+    }
+    s.engine.play();
 }
 
 /// The frame after the song's last bar.
