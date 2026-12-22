@@ -869,7 +869,7 @@ async fn run(
             let init: InitializeRequest = serde_json::from_value(json!({
                 "protocolVersion": 1,
                 "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "auth": { "terminal": true } },
-                "clientInfo": { "name": "music-editor", "title": "Music editor", "version": env!("CARGO_PKG_VERSION") }
+                "clientInfo": { "name": "music-editor", "title": "otodaw", "version": env!("CARGO_PKG_VERSION") }
             }))
             .map_err(agent_client_protocol::Error::into_internal_error)?;
             let _ = ProtocolVersion::V1;

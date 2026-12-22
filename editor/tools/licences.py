@@ -111,8 +111,8 @@ def write_texts(cr, nm):
 
     lic_of = dict(cr)
     bar = "=" * 78
-    lines = ["Music editor: third-party licences", "",
-             "Music editor includes the parts below. Each licence text is printed once, followed by",
+    lines = ["otodaw: third-party licences", "",
+             "otodaw includes the parts below. Each licence text is printed once, followed by",
              "the parts it covers.", ""]
     for label, note, text in extra:
         lines += [bar, label, note, bar, "", text, ""]

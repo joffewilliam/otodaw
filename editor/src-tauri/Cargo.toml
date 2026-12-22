@@ -2,7 +2,7 @@
 name = "music-editor"
 version = "0.1.0"
 edition = "2021"
-description = "Music editor: shows and plays a song while the agent builds it"
+description = "otodaw: shows and plays a song while the agent builds it"
 publish = false
 
 [build-dependencies]

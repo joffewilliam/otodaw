@@ -190,7 +190,7 @@ fn request(c: &reqwest::Client, cfg: &Config, method: reqwest::Method, path: &st
         r = r.bearer_auth(k);
     }
     if cfg.provider == Provider::OpenRouter {
-        r = r.header("X-Title", "Music editor");
+        r = r.header("X-Title", "otodaw");
     }
     r
 }

@@ -1,6 +1,6 @@
-Music editor: third-party licences
+otodaw: third-party licences
 
-Music editor includes the parts below. Each licence text is printed once, followed by
+otodaw includes the parts below. Each licence text is printed once, followed by
 the parts it covers.
 
 ==============================================================================

@@ -4,7 +4,7 @@ import { addressOk, noAddress, updateDialog } from "../src/updates/model.ts";
 
 test("a newer version offers Install; the newest says so", () => {
   assert.deepEqual(updateDialog({ current: "0.1.0", version: "0.1.1", notes: null }), {
-    title: "Update", text: "Music editor 0.1.1 is ready. You have 0.1.0.", install: true,
+    title: "Update", text: "otodaw 0.1.1 is ready. You have 0.1.0.", install: true,
   });
   assert.equal(updateDialog({ current: "0.1.1", version: null, notes: null }).install, false);
   assert.match(updateDialog({ current: "0.1.1", version: null, notes: null }).text, /0\.1\.1 is the newest/);

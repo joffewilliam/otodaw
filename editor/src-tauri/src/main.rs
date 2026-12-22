@@ -437,7 +437,7 @@ fn main() {
             versions::start_idle(app.handle().clone());
             // the page draws the title bar and its menus (docs/app_shell.md part 1)
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                .title("Music editor")
+                .title("otodaw")
                 .decorations(false)
                 .inner_size(1600.0, 900.0)
                 .min_inner_size(900.0, 480.0);
@@ -506,7 +506,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("the music editor failed to start")
+        .expect("otodaw failed to start")
         .run(|app, event| {
             // a clean exit: nothing to offer at the next start (recovery.rs)
             if let tauri::RunEvent::Exit = event {

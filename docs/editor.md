@@ -1,4 +1,4 @@
-# Music editor: front-end spec
+# otodaw: front-end spec
 
 Status: approved 2026-11-05. Building in the order of part 14. The app shell (`docs/app_shell.md`,
 approved 2026-11-06) changes parts 5 and 8 and the layout: the agent chat replaces the notes
