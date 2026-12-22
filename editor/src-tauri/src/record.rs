@@ -31,12 +31,12 @@ pub struct Rec {
     /// The last thing that happened, for the panel (empty: nothing to say).
     message: Mutex<String>,
     /// The take session's track, while one runs.
-    track: Mutex<String>,
+    take_song: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl Rec {
     pub fn new() -> Rec {
-        Rec { ctl: Mutex::new(Controller::new(RATE)), cfg: Mutex::new(Cfg { channels: "1".into(), ..Cfg::default() }), message: Mutex::new(String::new()), track: Mutex::new(String::new()) }
+        Rec { ctl: Mutex::new(Controller::new(RATE)), cfg: Mutex::new(Cfg { channels: "1".into(), ..Cfg::default() }), message: Mutex::new(String::new()), take_song: Mutex::new(None) }
     }
 }
 
@@ -207,10 +207,11 @@ pub fn start_pass(app: &App, r: &Rec, track: String, from_bar: i64, punch: Optio
     let metronome = r.cfg.lock().unwrap().metronome;
     p.click_for_take(metronome, count_in);
     if let Err(e) = p.with_engine(|e| ctl.start(e, req)) {
+        p.restore_loop();
         p.click_after_take(metronome);
         return Err(e);
     }
-    *r.track.lock().unwrap() = track;
+    *r.take_song.lock().unwrap() = Some(song_file);
     r.message.lock().unwrap().clear();
     Ok(())
 }
@@ -252,7 +253,12 @@ pub fn start_poll(handle: tauri::AppHandle) {
         std::thread::sleep(Duration::from_millis(20));
         let app = handle.state::<App>();
         let r = handle.state::<Rec>();
-        let events = r.ctl.lock().unwrap().poll(Instant::now());
+        let (events, take_song) = {
+            let mut ctl = r.ctl.lock().unwrap();
+            let events = ctl.poll(Instant::now());
+            let take_song = if ctl.recording() { None } else { r.take_song.lock().unwrap().take() };
+            (events, take_song)
+        };
         for e in events {
             let msg = match e {
                 Event::TakeStarted { .. } | Event::TakeDone(_) => {
@@ -264,8 +270,9 @@ pub fn start_poll(handle: tauri::AppHandle) {
                     if takes.is_empty() {
                         "Nothing was recorded.".to_string()
                     } else {
-                        match add_takes(&app, &track, &takes) {
-                            Ok(()) => String::new(),
+                        match take_song.as_deref().ok_or_else(|| "Recording project unavailable.".to_string())
+                            .and_then(|song| add_takes(&app, song, &track, &takes)) {
+                            Ok(()) => format!("Recorded on {track}."),
                             Err(e) => e,
                         }
                     }
@@ -296,7 +303,6 @@ pub fn start_poll(handle: tauri::AppHandle) {
 
 /// The song's loop and the metronome as they were before the take.
 fn after_session(app: &App, r: &Rec) {
-    r.track.lock().unwrap().clear();
     if let Ok(p) = player(app) {
         p.restore_loop();
         p.click_after_take(r.cfg.lock().unwrap().metronome);
@@ -304,26 +310,24 @@ fn after_session(app: &App, r: &Rec) {
 }
 
 /// One batch: the take files as song samples and their clips.
-fn add_takes(app: &App, track: &str, takes: &[::recording::Take]) -> Result<(), String> {
-    let song_file = song_path(app)?;
-    let song = music_model::song::Song::load(&song_file).map_err(|e| e.to_string())?;
-    let text = std::fs::read_to_string(&song_file).unwrap_or_default();
-    let taken = |n: &str| text.contains(&format!("[samples.{n}]")) || song.clips.iter().any(|c| c.sample == n);
+fn add_takes(app: &App, song_file: &std::path::Path, track: &str, takes: &[::recording::Take]) -> Result<(), String> {
+    let song = music_model::song::Song::load(song_file).map_err(|e| e.to_string())?;
     let timing = song.timing();
-    let lines = rec::take_lines(track, song.has_track(track), &timing, RATE, takes, &taken);
-    // a new try plays alone: what it was recorded over goes quiet, in the same undo step
-    let batch: Vec<String> = rec::mute_under(&song, track, &timing, rec::take_span(RATE, takes)).into_iter().chain(lines.iter().cloned()).collect();
-    let e = tauri::async_runtime::block_on(crate::projects::edit_lines(app, &batch));
+    let lines = rec::take_edit_lines(&song, track, RATE, takes);
+    let e = tauri::async_runtime::block_on(async {
+        let _change = app.ops.read().await;
+        match &app.sessions {
+            Some(sessions) => sessions.edit(song_file, &lines).await,
+            None => editor_core::session::Edit::refused(app.problem.lock().unwrap().clone()),
+        }
+    });
     if e.ok {
         if let Some(settings) = app.settings_now() {
-            rec::log_takes(&Layout::of(&song_file, &settings).logs, track, &timing, RATE, takes, &lines);
+            rec::log_takes(&Layout::of(song_file, &settings).logs, track, &timing, RATE, takes, &lines);
         }
         Ok(())
     } else {
-        for t in takes {
-            let _ = std::fs::remove_file(&t.path);
-        }
-        Err(format!("The take was not added: {}", e.error_line()))
+        Err(format!("Couldn’t add the take: {}. Audio saved at {}.", e.error_line(), takes[0].path.display()))
     }
 }
 

@@ -7,7 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { editor, showError } from "../shell";
+import { editor, showError, showNote } from "../shell";
 import { midiState, onMessage, openMidi, refreshMidi, trackChangedMidi, usesMidi } from "./midi";
 import { barAt, channelOptions, escapeAction, isAudio, meterLevel, readPicks, recordTarget, startArgs, type Panel, type Pick } from "./model";
 import { commandFor } from "../shortcuts";
@@ -67,8 +67,9 @@ function tell(text: string) {
   if (text === lastMessage) return;
   lastMessage = text;
   if (!text) return;
-  if (box.hidden) showError(text);
-  else setMessage(text);
+  if (!box.hidden) setMessage(text);
+  else if (text.startsWith("Recorded on ")) showNote(text);
+  else showError(text);
 }
 
 /// Fill the Track list and select the track Record will use.
@@ -127,7 +128,7 @@ async function useTrack(): Promise<string | null> {
   const t = trackSel.value;
   await trackChangedMidi();
   if (usesMidi(t)) return null;
-  const p = picks[t] ?? { device: null, channels: "1" };
+  const p = picks[t] ?? { device: state?.device ?? null, channels: state?.channels || "1" };
   inputSel.value = p.device ?? "";
   fillChannels(inputSel.value, p.channels);
   return useInput(inputSel.value, chanSel.value);
@@ -222,7 +223,7 @@ async function startOrStop() {
   await trackChangedMidi();
   const midi = usesMidi(track);
   if (!midi) {
-    picks[track] ??= { device: null, channels: "1" };
+    picks[track] ??= { device: state?.device ?? null, channels: state?.channels || "1" };
     savePicks();
     const open = state?.status.input && !state.status.lost && (state.device ?? null) === picks[track].device && state.channels === picks[track].channels;
     if (!open) {

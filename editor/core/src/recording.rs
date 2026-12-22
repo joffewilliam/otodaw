@@ -752,6 +752,22 @@ pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, t
     lines
 }
 
+/// The hand edit that places the take, including a fresh project's transport tempo.
+pub fn take_edit_lines(song: &music_model::song::Song, track: &str, rate: u32, takes: &[Take]) -> Vec<String> {
+    if takes.is_empty() {
+        return vec![];
+    }
+    let timing = song.timing();
+    let taken = |name: &str| song.samples.contains_key(name) || song.clips.iter().any(|c| c.sample == name);
+    let mut lines = Vec::new();
+    if song.info.bpm.is_none_or(|bpm| bpm.v == 0.0) {
+        lines.push(format!("song bpm={}", song.tempo()));
+    }
+    lines.extend(mute_under(song, track, &timing, take_span(rate, takes)));
+    lines.extend(take_lines(track, song.has_track(track), &timing, rate, takes, &taken));
+    lines
+}
+
 /// Where a batch of takes lies on the song's timeline: first and last moment, in seconds.
 pub fn take_span(rate: u32, takes: &[Take]) -> (f64, f64) {
     let at = |frames: f64| frames / rate as f64;

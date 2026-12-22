@@ -445,7 +445,6 @@ fn an_input_that_stops_fails_the_take_cleanly_and_playback_goes_on() {
 
 const NO_TRACKS: &str = r#"[song]
 name = "live"
-bpm = 120.0
 key = "C minor"
 bars = 8
 "#;
@@ -471,8 +470,8 @@ fn a_take_on_a_new_track_in_an_empty_song_is_one_undo_step_and_shows_in_changes(
     let settings = command_settings(&r);
     let logs = editor_core::project::Layout::of(&r.rig.path, &settings).logs;
     let timing = Timing::new(120.0, &[], &[]).unwrap();
-    let lines = take_lines("vocals", false, &timing, 48000, takes, &|_| false);
-    assert_eq!(lines[0], "track add \"vocals\"");
+    let empty = music_model::song::Song::load(&r.rig.path).unwrap();
+    let lines = editor_core::recording::take_edit_lines(&empty, "vocals", 48000, takes);
     let model = editor_core::session::model_settings(&settings, &r.rig.dir.join("settings.toml"));
     let make = editor_core::session::Audio::rust(&settings);
     let sessions = editor_core::session::Sessions::start(model, make, None).unwrap();
@@ -483,6 +482,8 @@ fn a_take_on_a_new_track_in_an_empty_song_is_one_undo_step_and_shows_in_changes(
 
     let song = music_model::song::Song::load(&r.rig.path).unwrap();
     assert!(song.has_track("vocals"));
+    assert!(song.need_tempo().is_ok());
+    assert_eq!(song.info.bpm.unwrap().v, 120.0);
     assert_eq!(song.clips.iter().filter(|c| c.track == "vocals").count(), 1);
 
     let out = editor_core::daw::run(&settings, &r.rig.path, "agent:test", "changes").unwrap();
@@ -494,6 +495,7 @@ fn a_take_on_a_new_track_in_an_empty_song_is_one_undo_step_and_shows_in_changes(
     assert!(edit.ok, "{:?}", edit.output);
     let song = music_model::song::Song::load(&r.rig.path).unwrap();
     assert!(!song.has_track("vocals"), "one undo left the track");
+    assert!(song.info.bpm.is_none(), "one undo left the tempo");
     assert!(song.clips.is_empty(), "one undo left the clip");
     drop(sessions);
 }
