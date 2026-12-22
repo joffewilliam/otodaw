@@ -1078,6 +1078,50 @@ pub fn clash_lines(song: &Song, h: &Heard, found: &[Clash]) -> Vec<(usize, Strin
 pub const CLASHING: &str = "clashing notes";
 pub const MUDDY: &str = "muddy low notes";
 pub const GROOVES: &str = "two grooves";
+pub const SAME_CHORDS: &str = "same chords all song";
+
+/// `same chords all song`: at least this many bars with a chord, this share of them the chord of
+/// 2, 4 or 8 bars before, and this many chords or fewer (one or two are a drone or a riff).
+const SAME_BARS: usize = 24;
+const SAME_SHARE: f64 = 0.75;
+const SAME_KINDS: std::ops::RangeInclusive<usize> = 3..=5;
+
+/// The chords of a song that goes round a few chords of its key from start to end, most played
+/// first, and whether they are all plain triads. None when a chord comes from outside the key, a
+/// section has its own key, or the chords change enough.
+pub fn same_chords(song: &Song, spans: &[Span]) -> Option<(Vec<String>, bool)> {
+    let key = Key::parse(&song.info.key).ok()?;
+    if song.info.sections.iter().any(|s| !s.key.is_empty() && s.key != song.info.key) {
+        return None;
+    }
+    let mut bars: BTreeMap<i64, Vec<(i64, bool)>> = BTreeMap::new();
+    let mut count: BTreeMap<(i64, bool), usize> = BTreeMap::new();
+    let (mut all, mut plain) = (0usize, 0usize);
+    for s in spans {
+        let Some(c) = &s.chord else { continue };
+        let kind = (c.root, c.minor());
+        bars.entry(s.bar).or_default().push(kind);
+        *count.entry(kind).or_default() += 1;
+        all += 1;
+        plain += usize::from(["", "m", "5"].contains(&suffix_of(&c.tones)));
+        // a raised 7th in a minor key's 5 chord is the usual one, not a surprise
+        let leading = (key.root + 11).rem_euclid(12);
+        if c.pcs().iter().any(|p| !key.in_scale(*p) && *p != leading) {
+            return None;
+        }
+    }
+    if bars.len() < SAME_BARS {
+        return None;
+    }
+    let again = [2, 4, 8].iter().map(|k| bars.iter().filter(|(b, v)| bars.get(&(**b - k)) == Some(*v)).count()).max()?;
+    let mut kinds: Vec<((i64, bool), usize)> = count.into_iter().filter(|(_, n)| n * 20 >= all).collect();
+    if (again as f64) < SAME_SHARE * bars.len() as f64 || !SAME_KINDS.contains(&kinds.len()) {
+        return None;
+    }
+    kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+    let flats = uses_flats(&song.info.key);
+    Some((kinds.iter().map(|((r, m), _)| format!("{}{}", pc_name(*r, flats), if *m { "m" } else { "" })).collect(), plain * 10 >= all * 9))
+}
 
 /// What `levels` and `done` say about the harmony. Each line stops `done` once and can be right
 /// to leave: a rub, a thick low chord or two feels at once may be meant.
@@ -1106,6 +1150,19 @@ pub fn findings(song: &Song, range: Option<(i64, i64)>) -> Vec<Finding> {
             Tier::Once,
             6.0,
             format!("{MUDDY}: {}: notes closer than a 4th are held low ({} with {}), which blurs into a rumble. Spread them to a 5th or an octave, or move the upper one above C3; keep it if the weight is meant", bar_list(&bars), note_name(x, flats), note_name(y, flats)),
+        ));
+    }
+    if let Some((chords, plain)) = range.is_none().then(|| same_chords(song, &spans(song, &h, first, last))).flatten() {
+        out.push(Finding::new(
+            SAME_CHORDS,
+            Tier::Once,
+            7.5,
+            format!(
+                "{SAME_CHORDS}: the song goes round {} from start to end{}, with no chord from outside {}, so no section moves the harmony and it sounds like many other songs. Give one section its own chords, or change one or two in the hook: a chord borrowed from the other mode, a V7 that leads to the next chord, a bass note held under changing chords (topic theory, \"Leave the key on purpose\"; chords <track> <bars> \"<chords>\" writes them). Keep it when the loop is the point of the style",
+                chords.join(", "),
+                if plain { ", all of them plain triads" } else { "" },
+                song.info.key,
+            ),
         ));
     }
     let grooves = two_grooves(&h, first, last);
@@ -1361,6 +1418,35 @@ mod tests {
         assert!(found(&song("A minor", &[("pad", "5, ; n7, ; 2 ; 4", 4), ("lead", "6", 4)])).is_empty());
         // a short touch off the beat
         assert!(found(&song("A minor", &[("pad", "1 ; 3 ; 5", 4), ("lead", "1 . . 6 5 . . .", 5)])).is_empty());
+    }
+
+    /// `bars` bars of one pad, one line of note text for each voice.
+    fn long_song(key: &str, notes: &str, bars: i64, extra: &str) -> Song {
+        let t = format!("[song]\nname = \"s\"\nbpm = 120.0\nkey = \"{key}\"\nbars = {bars}\n{extra}\n[samples.tone]\nfrom = \"tone.wav\"\n\n[[tracks]]\nname = \"pad\"\n\n[[clips]]\ntrack = \"pad\"\nbars = [1, {bars}]\nsample = \"tone\"\nnotes = \"{notes}\"\noctave = 4\n\n");
+        Song::loads(&t, None).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+
+    fn kinds(s: &Song) -> Vec<&'static str> {
+        findings(s, None).iter().map(|f| f.kind).collect()
+    }
+
+    #[test]
+    fn four_chords_from_start_to_end_get_one_line_and_a_surprise_ends_it() {
+        // Am F C G for 32 bars
+        let four = "1 | 6, | 3, | 7, ; 3 | 1 | 5, | 2 ; 5 | 3 | 7, | 4";
+        let s = long_song("A minor", four, 32, "");
+        assert_eq!(kinds(&s), [SAME_CHORDS]);
+        let line = &findings(&s, None)[0].line;
+        assert!(line.contains("Am") && line.contains("all of them plain triads"), "{line}");
+        // a part of the song is not judged, and neither is a short one
+        assert!(findings(&s, Some((1, 32))).is_empty());
+        assert!(kinds(&long_song("A minor", four, 16, "")).is_empty());
+        // one chord for the whole song is a drone, not a progression
+        assert!(kinds(&long_song("A minor", "1 ; 3 ; 5", 32, "")).is_empty());
+        // a Bb in the fourth bar is from outside the key
+        assert!(kinds(&long_song("A minor", "1 | 6, | 3, | b2 ; 3 | 1 | 5, | 4 ; 5 | 3 | 7, | 6", 32, "")).is_empty());
+        // E major in A minor is the usual 5 chord
+        assert_eq!(kinds(&long_song("A minor", "1 | 6, | 4, | 5, ; 3 | 1 | 6, | n7, ; 5 | 3 | 1 | 2", 32, "")), [SAME_CHORDS]);
     }
 
     #[test]

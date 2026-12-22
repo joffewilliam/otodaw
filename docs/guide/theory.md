@@ -1,6 +1,8 @@
 # Theory: chords, progressions, voice leading and melody
 
-Read this before you write notes. Note text is in topic `notes`; the examples are in A minor.
+Read this before you write notes. Note text is in topic `notes`; the examples are in A minor only
+because it has no sharps or flats. Choose this song's key and chords for its feel and its lead sound:
+A minor with Am, F, C, G is what every song gets when nobody chooses.
 `chords <track> <bars> "<chords>"` writes chords by name with the voice leading done (topic
 `chords`).
 

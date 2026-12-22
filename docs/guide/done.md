@@ -4,7 +4,7 @@
 
 | Command | Example | Does |
 |---|---|---|
-| `done "<summary>"` | `done "drop: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. It checks the turn first and refuses with a numbered list, the worst first. |
+| `done "<summary>"` | `done "drop: hats down 3 dB"` | Checks the turn and refuses with a numbered list, the worst first. Then ends it and commits the song's files with the summary. |
 | `repeats [<bars>\|<section>\|all]` | `repeats all`, `repeats drop` | Lists the bars that play what an earlier section played, without rendering. |
 
 ## What a passing `done` means
@@ -32,8 +32,8 @@ So work to the request and the plan, and use the checks as your ears:
 
 The summary answers a line only when the line is wrong about this song: `no drums` or `no bass`
 for a song the user asked to have without them, and `asked for` an instrument the editor can't
-play (name it in the summary). `notes outside the key`, `clashing notes`, `muddy low notes` and
-`two grooves` can stay when you mean them: the next `done` goes through (topic `chords`). Every
+play (name it in the summary). `notes outside the key`, `clashing notes`, `muddy low notes`,
+`two grooves` and `same chords all song` can stay when you mean them: the next `done` goes through (topic `chords`). Every
 other line needs a change.
 
 ## Getting through `done`

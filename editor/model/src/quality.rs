@@ -919,7 +919,7 @@ pub fn refusal(must: &[String], once: &[String]) -> String {
 
 /// Lines that can be right to leave as they are (notes outside the key or a rub that are meant): a second
 /// `done` goes past them with no change to the song.
-pub const KEEP_IF_MEANT: [&str; 4] = ["notes outside the key", crate::harmony::CLASHING, crate::harmony::MUDDY, crate::harmony::GROOVES];
+pub const KEEP_IF_MEANT: [&str; 5] = [crate::harmony::SAME_CHORDS, "notes outside the key", crate::harmony::CLASHING, crate::harmony::MUDDY, crate::harmony::GROOVES];
 
 /// What `done` prints when it stopped for these lines before and the song has not changed since.
 pub fn unchanged_refusal(once: &[String]) -> String {

@@ -61,7 +61,9 @@ The reply names each bar's chord and its place in the key, then what to look at:
 Passing notes, a 7th beside its root and a b9 over its root are not clashes. `harmony` can't read
 audio clips: check a loop's key with `measure`.
 
-`levels` and `done` print these as `clashing notes`, `muddy low notes` and `two grooves`. Each can
+`levels` and `done` print these as `clashing notes`, `muddy low notes` and `two grooves`. They also
+print `same chords all song` when three to five chords of the key go round from start to end: give
+a section its own chords, or change one or two (topic `theory`, "Leave the key on purpose"). Each can
 be right: a rub that is the point of the bar stays, and the next `done` goes through.
 
 ## Fit a line to the chords
