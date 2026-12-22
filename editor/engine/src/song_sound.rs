@@ -135,6 +135,8 @@ pub struct TrackFacts {
     pub name: String,
     /// The fader, dB.
     pub vol: f64,
+    /// An automation lane moves the fader, so `vol` is not what plays.
+    pub lane: bool,
     /// It has a reverb or a delay in its chain, or a send that is heard.
     pub space: bool,
 }
@@ -454,6 +456,7 @@ fn pct(v: f64) -> String {
 /// `track set kick vol=-11 (it is -7 now)`: the fader `by` dB from where the song has it.
 pub fn vol_change(tracks: &[TrackFacts], name: &str, by: f64) -> String {
     match tracks.iter().find(|t| t.name == name) {
+        Some(t) if t.lane => format!("its volume is automated, so write the lane again {} dB {} (automate {name} volume ...)", db_text(by.abs()), if by < 0.0 { "lower" } else { "higher" }),
         Some(t) => format!("track set {name} vol={} (it is {} now)", db_text(t.vol + by), db_text(t.vol)),
         None => format!("track set {name} vol=<{} dB {} its value now>", db_text(by.abs()), if by < 0.0 { "under" } else { "over" }),
     }
@@ -1062,7 +1065,9 @@ mod tests {
     fn a_mix_that_is_all_bass_names_the_track_and_the_decibels() {
         let s = vec![both("kick", kick(0.3, 16)), both("bass", sine(82.0, 0.7, 16)), both("keys", sine(440.0, 0.01, 16))];
         let h = heard("lows", &s, 16);
-        let tracks = vec![TrackFacts { name: "bass".into(), vol: -3.0, space: false }];
+        let faded = [TrackFacts { name: "arp".into(), vol: -8.0, lane: true, space: false }];
+        assert_eq!(vol_change(&faded, "arp", -3.0), "its volume is automated, so write the lane again 3 dB lower (automate arp volume ...)");
+        let tracks = vec![TrackFacts { name: "bass".into(), vol: -3.0, lane: false, space: false }];
         let f = findings(&h, &blocks(16), &tracks, &Limits::default());
         let low = f.iter().find(|x| x.kind == "too much low end").unwrap_or_else(|| panic!("{f:#?}"));
         assert_eq!(low.tier, Tier::Must, "{low:?}");
@@ -1195,10 +1200,10 @@ mod tests {
     #[test]
     fn one_dry_held_track_among_wet_ones_is_a_note() {
         let s = full(16);
-        let mut tracks: Vec<TrackFacts> = ["chords", "keys"].iter().map(|n| TrackFacts { name: n.to_string(), vol: 0.0, space: true }).collect();
+        let mut tracks: Vec<TrackFacts> = ["chords", "keys"].iter().map(|n| TrackFacts { name: n.to_string(), vol: 0.0, lane: false, space: true }).collect();
         let mut s2 = s.clone();
         s2.push(both("lead", sine(1200.0, 0.1, 16)));
-        tracks.push(TrackFacts { name: "lead".into(), vol: 0.0, space: false });
+        tracks.push(TrackFacts { name: "lead".into(), vol: 0.0, lane: false, space: false });
         let lim = Limits { reverb_return: Some("verb".into()), ..Limits::default() };
         let f = findings(&heard("dry", &s2, 16), &blocks(16), &tracks, &lim);
         let d = f.iter().find(|x| x.kind == "dry").unwrap_or_else(|| panic!("{f:#?}"));

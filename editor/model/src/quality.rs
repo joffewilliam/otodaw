@@ -156,7 +156,7 @@ pub fn parts(song: &Song) -> Vec<Part> {
 
 /// The fader of every track, and whether it has a reverb or a delay of its own or a send.
 pub fn track_facts(song: &Song) -> Vec<TrackFacts> {
-    song.tracks.iter().map(|t| TrackFacts { name: t.name.clone(), vol: t.volume_db.v, space: t.fx.iter().any(|f| is_space(f)) || !t.sends.is_empty() }).collect()
+    song.tracks.iter().map(|t| TrackFacts { name: t.name.clone(), vol: t.volume_db.v, lane: song.automation.iter().any(|a| a.track == t.name && a.param == "volume_db" && a.fx.is_none()), space: t.fx.iter().any(|f| is_space(f)) || !t.sends.is_empty() }).collect()
 }
 
 fn bars_text(a: i64, b: i64) -> String {
@@ -555,7 +555,7 @@ pub fn asked(song: &Song, brief: &Brief, summary: &str) -> (Vec<Finding>, String
                     format!("the user asked for {name} (\"{}\") and no track plays one: add it (instruments {name} lists the sounds), or name the track or its job so it shows; if it can't be done, say so with the word \"{name}\" in the done summary", brief.text),
                 ));
             } else {
-                found.push(format!("{name}: missing, the summary says so"));
+                found.push(format!("{name}: no track or sound has that name; the summary mentions it"));
             }
             continue;
         }
@@ -1162,7 +1162,7 @@ mod tests {
         // the summary tells the user
         let (f, line) = asked(&s, &b, "no timpani: none of the instruments on this computer is one");
         assert_eq!(f.len(), 1, "{f:#?}");
-        assert!(line.contains("timpani: missing, the summary says so"), "{line}");
+        assert!(line.contains("timpani: no track or sound has that name; the summary mentions it"), "{line}");
     }
 
     #[test]

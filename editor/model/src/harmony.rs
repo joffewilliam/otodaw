@@ -892,6 +892,23 @@ pub fn spans(song: &Song, h: &Heard, first: i64, last: i64) -> Vec<Span> {
     out
 }
 
+/// Where a minor key's raised 7th belongs: under the chord on the 5th or on the raised 7th.
+pub struct Leading(Vec<Span>);
+
+impl Leading {
+    pub fn read(song: &Song) -> Leading {
+        Leading(read(song).map(|h| spans(song, &h, 1, song.info.bars)).unwrap_or_default())
+    }
+
+    /// The chord at `beat` is on the 5th or the raised 7th of the key on `root`.
+    pub fn fits(&self, beat: f64, root: i64) -> bool {
+        self.0.iter().find(|s| s.from <= beat + 1e-6 && beat < s.to - 1e-6).and_then(|s| s.chord.as_ref()).is_some_and(|c| {
+            let up = (c.root - root).rem_euclid(12);
+            up == 11 || (up == 7 && !c.minor())
+        })
+    }
+}
+
 /// Two tracks that hold notes a semitone or a minor 9th apart.
 #[derive(Clone, Debug)]
 pub struct Clash {
@@ -975,13 +992,16 @@ pub fn clashes(song: &Song, h: &Heard, first: i64, last: i64) -> Vec<Clash> {
                 _ => over,
             };
             let other = if std::ptr::eq(odd, a) { b } else { a };
-            let chord = without(odd).or(full);
+            let chord = without(odd).or(full.clone());
             let to_notes = chord.as_ref().map_or(vec![], |c| {
                 let mut v: Vec<i64> = (odd.midi - 5..=odd.midi + 5).filter(|m| *m != odd.midi && belongs(c, *m)).collect();
                 v.sort_by_key(|m| (m - odd.midi).abs());
                 v.truncate(2);
                 v
             });
+            // both notes can belong to the chord (a maj7 with its root a minor 9th above): name that chord
+            let both = full.filter(|c| belongs(c, a.midi) && belongs(c, b.midi));
+            let chord = both.or(chord);
             let beat = 1.0 + from - h.timing.beat_at(bar as f64);
             out.push(Clash { bar, at: format!("{bar}:{}", crate::py::g(crate::py::round(beat, 2))), note: (odd.track, odd.midi), against: (other.track, other.midi), chord: chord.map(|c| c.name).unwrap_or_default(), to: to_notes });
         }
@@ -1447,6 +1467,16 @@ mod tests {
         assert!(kinds(&long_song("A minor", "1 | 6, | 3, | b2 ; 3 | 1 | 5, | 4 ; 5 | 3 | 7, | 6", 32, "")).is_empty());
         // E major in A minor is the usual 5 chord
         assert_eq!(kinds(&long_song("A minor", "1 | 6, | 4, | 5, ; 3 | 1 | 6, | n7, ; 5 | 3 | 1 | 2", 32, "")), [SAME_CHORDS]);
+    }
+
+    #[test]
+    fn the_raised_7th_is_in_the_key_over_the_5_chord_only() {
+        use crate::render_check::notes_outside;
+        // Am, then E7 with G#; then G# over Am
+        let over_v = long_song("A minor", "1 | 5, ; 3 | n7, ; 5 | 2 ; . | 4", 2, "");
+        assert!(notes_outside(&over_v, 1, 2).is_empty(), "{:?}", notes_outside(&over_v, 1, 2));
+        let over_i = long_song("A minor", "1 | 1 ; 3 | 3 ; 5 | 5 ; . | n7", 2, "");
+        assert_eq!(notes_outside(&over_i, 1, 2).iter().map(|o| o.count).sum::<usize>(), 1);
     }
 
     #[test]

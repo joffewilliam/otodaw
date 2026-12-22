@@ -447,16 +447,23 @@ fn bars_text(a: i64, b: i64) -> String {
 
 /// The notes written outside the key in bars first..=last, per track and note text, from the
 /// clips alone: nothing is rendered. `song` has no pattern clips (`pattern::flat`). Muted clips
-/// and tracks, and tracks whose notes are not pitches, are left out.
+/// and tracks, and tracks whose notes are not pitches, are left out, and so is the raised 7th of a
+/// minor key while the chord on its 5th or its raised 7th sounds (the E of C7 in F minor).
 pub fn notes_outside(song: &Song, first: i64, last: i64) -> Vec<OutsideNotes> {
     let mut out: Vec<OutsideNotes> = vec![];
+    let mut leading: Option<crate::harmony::Leading> = None;
     for c in song.clips.iter().filter(|c| c.is_note() && !c.mute && c.bars[0] <= last && c.bars[1] >= first) {
         if song.tracks.iter().any(|t| t.name == c.track && t.mute) || !plays_pitches(song, &c.track) {
             continue;
         }
         let key_text = song.clip_key(c);
         let (Ok(key), Ok(r)) = (crate::roll::Key::parse(key_text), song.clip_roll(c)) else { continue };
-        let found = crate::roll::outside(&r.notes, &key, c.octave);
+        let mut found = crate::roll::outside(&r.notes, &key, c.octave);
+        if key.steps.contains(&3) && found.iter().any(|(_, m)| (m - key.root).rem_euclid(12) == 11) {
+            let l = leading.get_or_insert_with(|| crate::harmony::Leading::read(song));
+            let start = crate::commands::repeats::clip_span(&song.timing(), c).0;
+            found.retain(|(t, m)| (m - key.root).rem_euclid(12) != 11 || !l.fits(start + *t as f64 / crate::roll::TICKS_PER_BEAT as f64, key.root));
+        }
         if found.is_empty() {
             continue;
         }
@@ -525,7 +532,11 @@ pub fn key_lines(song: &Song, t: &TurnScope, check: Option<&KeyCheck>) -> Vec<St
     let lo = s.clips.iter().filter(|c| feeds(c)).map(|c| c.bars[0]).min().unwrap_or(1).max(1);
     let hi = s.clips.iter().filter(|c| feeds(c)).map(|c| c.bars[1]).max().unwrap_or(1).min(s.info.bars.max(1));
     match check.filter(|c| t.last_pitch_change.as_deref().is_none_or(|at| c.time.as_str() >= at) && c.first <= lo && c.last >= hi) {
-        Some(c) => out.extend(c.problems.iter().filter(|p| tracks.contains(&p.track)).map(|p| p.line.clone())),
+        // the check has the notes outside the key too
+        Some(c) => {
+            let more: Vec<String> = c.problems.iter().filter(|p| tracks.contains(&p.track) && !out.contains(&p.line)).map(|p| p.line.clone()).collect();
+            out.extend(more);
+        }
         None => out.push(format!(
             "key not checked since this turn's changes to {} ({}): send levels all (or measure all), then done",
             tracks.iter().cloned().collect::<Vec<_>>().join(", "),
