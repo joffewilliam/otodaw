@@ -86,12 +86,14 @@ impl Store {
     }
 
     /// Remove the secret under `name`. Nothing there is not an error. It deletes again, for up to
-    /// 2 s, while a read still finds the key, and fails if the key stays.
+    /// 5 s, while a read still finds the key, and fails if the key stays. On a busy computer
+    /// Windows can show a deleted key again a moment later, so three reads in a row must miss it.
     #[cfg(windows)]
     pub fn delete(&self, name: &str) -> Result<(), String> {
         let _one_at_a_time = native::lock();
         let entry = native::entry(&self.service, name)?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut gone = 0;
         loop {
             match entry.delete_credential() {
                 Ok(()) => {}
@@ -99,12 +101,22 @@ impl Store {
                 Err(e) => return Err(format!("Windows Credential Manager: {e}")),
             }
             match entry.get_password() {
-                Err(e) if native::missing(&e) => return Ok(()),
+                Err(e) if native::missing(&e) => {
+                    gone += 1;
+                    if gone == 3 {
+                        return Ok(());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                }
                 Err(e) => return Err(format!("Windows Credential Manager: {e}")),
                 Ok(_) if std::time::Instant::now() >= deadline => {
                     return Err("Windows Credential Manager kept the key after a delete.".into());
                 }
-                Ok(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                Ok(_) => {
+                    gone = 0;
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
             }
         }
     }

@@ -108,6 +108,9 @@ mod tests {
     /// and shows its output. `--version` stands in for `auth login`, so nothing signs in or out.
     #[test]
     fn runs_the_adapter_cli_in_a_terminal() {
+        if !crate::acp::tests::installed(&[Kind::Claude]) {
+            return;
+        }
         let agents = editor_core::settings::Settings::load().unwrap().tools.join("agents");
         let l = find(Kind::Claude, &agents).unwrap();
         let methods = vec![serde_json::json!({"id": "claude-ai-login", "type": "terminal", "args": ["--cli", "--version"]})];

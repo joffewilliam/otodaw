@@ -300,15 +300,15 @@ pub fn sfizz_state_with(state: &[u8], sfz: &Path) -> Result<Vec<u8>, String> {
     Ok(new_state)
 }
 
-/// The plug-in host exe: MUSIC_PLUGHOST_EXE, beside this program, or up to three folders up
-/// (examples and tests run from a subfolder of the build folder).
+/// The plug-in host exe: MUSIC_PLUGHOST_EXE, beside this program, or up to six folders up
+/// (examples and tests run from a subfolder of the build folder, some levels down).
 pub fn host_exe() -> PathBuf {
     if let Some(p) = std::env::var_os("MUSIC_PLUGHOST_EXE") {
         return PathBuf::from(p);
     }
     if let Ok(me) = std::env::current_exe() {
         let mut d = me.parent().map(|p| p.to_path_buf());
-        for _ in 0..3 {
+        for _ in 0..7 {
             let Some(dir) = d else { break };
             let c = dir.join("music-plughost.exe");
             if c.is_file() {

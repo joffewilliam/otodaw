@@ -8,6 +8,16 @@ on:
 permissions:
   contents: read
 
+# a newer push to the same branch replaces the run before it
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # smaller and faster builds: nobody debugs these
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
 jobs:
   typecheck:
     name: Type check
@@ -37,6 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.8.0
         with:
           workspaces: editor
+          cache-on-failure: true
       - run: npm ci
         working-directory: editor
       # many of the tests run songs through this program
@@ -58,6 +69,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.8.0
         with:
           workspaces: editor
+          cache-on-failure: true
       - run: npm ci
         working-directory: editor
       # the app crate embeds the built page

@@ -410,9 +410,9 @@ fn a_ring_that_overflows_marks_the_gap_and_the_take_keeps_its_alignment() {
     }
     let dropped = stats.dropped.load(Relaxed);
     assert!(dropped > 0, "the test needs an overrun; the writer kept up with an unthrottled producer");
-    // the writer drains what is in the ring
-    assert!(wait_for(|| w.fed() as u64 + dropped >= total as u64 - 4096 || w.fed() as u64 == stats.pushed.load(Relaxed), 20));
-    assert!(wait_for(|| w.fed() as u64 == stats.pushed.load(Relaxed), 20));
+    // the writer drains what is in the ring (its count also holds the losses it was told of, so
+    // it can be past the frames pushed)
+    assert!(wait_for(|| prod.free() == 4096, 20));
     // the stream goes on: the next frames announce the loss, and the writer's count reaches
     // the device's
     let more = 4096;

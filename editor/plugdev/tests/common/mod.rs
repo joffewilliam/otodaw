@@ -15,7 +15,8 @@ pub fn host_exe() -> PathBuf {
         return PathBuf::from(p);
     }
     let me = std::env::current_exe().unwrap();
-    let dir = me.parent().unwrap().parent().unwrap().to_path_buf(); // target/<profile>/deps/..
+    // the profile folder: cargo puts a test in <profile>/deps, newer ones in <profile>/build/<crate>/<hash>/out
+    let dir = me.ancestors().find(|d| d.file_name().is_some_and(|n| n == "debug" || n == "release")).expect("the test runs from a cargo target folder").to_path_buf();
     let exe = dir.join("music-plughost.exe");
     static BUILD: Once = Once::new();
     BUILD.call_once(|| {

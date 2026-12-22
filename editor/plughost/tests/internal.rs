@@ -205,9 +205,19 @@ fn events_from_missed_blocks_are_delivered_late_not_lost() {
     let mut p = sine();
     let mut l = vec![0f32; 256];
     let mut r = vec![0f32; 256];
-    // a zero budget misses the block; the note-on is kept for the next one
-    let st = p.process(&[], &mut [&mut l, &mut r], &[Event::note_on(100, 69, 1.0)], &Transport::default(), Deadline::Within(Duration::ZERO));
-    assert_eq!(st, Status::Missed);
+    // a zero budget misses the block; the note-on is kept for the next one. Now and then the host
+    // answers before the budget is read: end that note and try again
+    let mut missed = false;
+    for _ in 0..200 {
+        let st = p.process(&[], &mut [&mut l, &mut r], &[Event::note_on(100, 69, 1.0)], &Transport::default(), Deadline::Within(Duration::ZERO));
+        if st == Status::Missed {
+            missed = true;
+            break;
+        }
+        assert_eq!(st, Status::Ok);
+        assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[Event::note_off(0, 69)], &Transport::default(), Deadline::Offline), Status::Ok);
+    }
+    assert!(missed, "no block missed a budget of zero");
     // wait until the host catches up, then the next block carries the note at offset 0
     let mut st = Status::Missed;
     for _ in 0..200 {
