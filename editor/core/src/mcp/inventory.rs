@@ -207,7 +207,7 @@ mod tests {
         println!("{t}");
         let (mut pitched, mut kits) = (0, 0);
         let mut families = std::collections::BTreeSet::new();
-        for e in std::fs::read_dir(repo.join("instruments")).unwrap().flatten() {
+        for e in std::fs::read_dir(repo.join("instruments")).into_iter().flatten().flatten() {
             let Ok(file) = std::fs::read_to_string(e.path().join("instrument.toml")) else { continue };
             let def: toml::Table = toml::from_str(&file).unwrap();
             if def.get("kind").and_then(|k| k.as_str()) == Some("kit") {
@@ -217,10 +217,16 @@ mod tests {
                 families.insert(def["family"].as_str().unwrap().to_string());
             }
         }
-        assert!(pitched > 50 && kits > 3, "{pitched} pitched, {kits} kits");
-        assert!(t.contains(&format!("Recorded instruments: {pitched} pitched (")) && t.contains(&format!(") and {kits} drum kits.")), "{t}");
-        for f in families {
-            assert!(t.contains(&format!("{f} ")), "the text lacks the family {f}");
+        // instruments/ is built by tools/music/build_instruments.py and not committed
+        if pitched + kits == 0 {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "SKIPPED the recorded instrument counts: none are built in instruments/");
+        } else {
+            assert!(pitched > 50 && kits > 3, "{pitched} pitched, {kits} kits");
+            assert!(t.contains(&format!("Recorded instruments: {pitched} pitched (")) && t.contains(&format!(") and {kits} drum kits.")), "{t}");
+            for f in families {
+                assert!(t.contains(&format!("{f} ")), "the text lacks the family {f}");
+            }
         }
         for g in builtin::GENERATED {
             assert!(t.contains(g.word), "the text lacks {}", g.word);
