@@ -56,6 +56,7 @@ impl Host for Headless {
             grid: Some(g),
             rendering: false,
             error: String::new(),
+            opening: None,
         }
     }
     fn settings_now(&self) -> Option<Settings> {
