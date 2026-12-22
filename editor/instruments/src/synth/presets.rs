@@ -28,14 +28,13 @@ const fn i(name: &'static str, group: &'static str, words: &'static str, program
     Info { name, group, words, programs, key }
 }
 
-pub const COUNT: usize = 60;
+pub const COUNT: usize = 59;
 
 /// Every preset, group by group.
 pub const LIST: [Info; COUNT] = [
     i("Sub", "Bass", "sine low", &[], 36),
     i("Reese", "Bass", "detuned saw", &[], 36),
-    i("Growl", "Bass", "fm dubstep", &[], 36),
-    i("Comb growl", "Bass", "dubstep riddim flanger sweep", &[], 40),
+    i("Growl", "Bass", "dubstep riddim flanger sweep", &[], 40),
     i("Synth bass 1", "Bass", "analog round", &[38], 36),
     i("Synth bass 2", "Bass", "bright resonant", &[39], 36),
     i("Acid bass", "Bass", "303 resonant squelch", &[], 36),
@@ -240,23 +239,6 @@ pub fn apply(s: &mut Synth, name: &str) -> bool {
                 .wheel(dst::F1_CUT, 0.4);
         }
         "Growl" => {
-            // sine carrier phase-modulated by a sine at about 5x; tempo-synced LFOs move the FM
-            // depth and the cutoff; hard clip between the filters
-            x.osc(0, p::SHAPE, SINE).osc(0, p::LEVEL, 0.9).osc(0, p::FM_FROM, 2.0).osc(0, p::FM, 0.35).osc(0, p::RANDOM, 0.0)
-                .osc(1, p::ON, 1.0).osc(1, p::SHAPE, SINE).osc(1, p::OCT, 2.0).osc(1, p::SEMI, 4.0).osc(1, p::FINE, -14.0)
-                .osc(1, p::LEVEL, 0.0).osc(1, p::RANDOM, 0.0)
-                .v(p::SUB_LEVEL, 0.45)
-                .v(p::F1_TYPE, LP24).v(p::F1_CUT, 3500.0).v(p::F1_RES, 0.3)
-                .v(p::SHAPER, 2.0).v(p::SHAPER_DRIVE, 12.0)
-                .v(p::F2_TYPE, LP12).v(p::F2_CUT, 6000.0)
-                .lfo(0, L_SQUARE, 2.0, "1/8").m(src::LFO1, dst::OSC_FM, 0.25)
-                .lfo(1, L_TRI, 2.0, "1/16").m(src::LFO2, dst::F1_CUT, 0.3)
-                .env(1, 2.0, 250.0, 0.4, 100.0).m(src::ENV2, dst::OSC_FM, 0.3)
-                .env(0, 2.0, 0.0, 1.0, 60.0)
-                .v(p::MONO, 1.0).v(p::GLIDE, 30.0).v(p::GLIDE_LEGATO, 1.0).v(p::GAIN, -12.0)
-                .wheel(dst::F2_CUT, 0.3);
-        }
-        "Comb growl" => {
             // Two saws, left and right, through a comb filter that an LFO sweeps from 0.6 ms to
             // 2.8 ms and back, starting again with every note. A wide notch that follows the key
             // and drops after the hit shapes the middle. Every note slides up 12.8 semitones into

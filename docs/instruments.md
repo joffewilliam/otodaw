@@ -206,8 +206,7 @@ search words, General MIDI programs and the key it is made for. "GM n" below is 
 | --- | --- | --- | --- |
 | Bass | Sub | Clean sine with a little soft drive, mono glide. | More drive |
 | Bass | Reese | Detuned saws an octave apart, slow ladder movement, sine sub. | Opens the filter |
-| Bass | Growl | Sine carrier with FM at about 5x, synced LFOs on FM depth and cutoff, hard clip. | Opens the filter |
-| Bass | Comb growl | Two saws and a sine through the comb filter; an LFO that starts with each note sweeps it. Every note slides up into its pitch. | Stronger comb |
+| Bass | Growl | Two saws and a sine through the comb filter; an LFO that starts with each note sweeps it. Every note slides up into its pitch. | Stronger comb |
 | Bass | Synth bass 1 | Round: a saw over a square an octave down, a ladder closed by a short envelope. GM 38. | Opens the filter |
 | Bass | Synth bass 2 | Bright and resonant: a saw and a narrow pulse, the ladder ringing as it closes. GM 39. | Opens the filter |
 | Bass | Acid bass | One saw into a ladder close to ringing; a hard hit opens it, overlapping notes slide. | Opens the filter |
@@ -275,7 +274,7 @@ search words, General MIDI programs and the key it is made for. "GM n" below is 
   synth_preset_sounds`. Without the variable the test fails when a line is out of date.
 - Level: a note at velocity 0.7 on the preset's key measures -20 dB (K-weighted, loudest 100 ms),
   within 1 dB. Arp pluck, Stab, Synth clap and the two hats are 3 to 6 dB under that so their
-  peaks stay under full scale. Sub, Reese, Growl, Lead, Choir lead, Pad, Pluck and Noise riser
+  peaks stay under full scale. Sub, Reese, Lead, Choir lead, Pad, Pluck and Noise riser
   keep the level they had before the rule, because songs name them.
 - The drum presets are one sound on any key. Only Synth tom follows the key.
 - `editor/instruments/tests/synth_presets.rs` has a table of what each preset has to measure as:

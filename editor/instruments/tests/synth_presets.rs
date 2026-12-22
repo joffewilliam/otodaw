@@ -17,10 +17,10 @@ const MF: f32 = 0.7;
 /// how far from it a preset may be.
 const LOUD: f64 = -20.0;
 const LOUD_TOL: f64 = 1.0;
-/// The eight presets that were there before the others keep the level they had, because songs
+/// Seven of the presets that were there before the others keep the level they had, because songs
 /// that use them were mixed with it: their loudness, to stay within half a dB.
-const KEPT: [(&str, f64); 8] =
-    [("Sub", -9.2), ("Reese", -16.9), ("Growl", -13.2), ("Lead", -19.5), ("Choir lead", -24.3), ("Pad", -21.1), ("Pluck", -24.2), ("Noise riser", -19.8)];
+const KEPT: [(&str, f64); 7] =
+    [("Sub", -9.2), ("Reese", -16.9), ("Lead", -19.5), ("Choir lead", -24.3), ("Pad", -21.1), ("Pluck", -24.2), ("Noise riser", -19.8)];
 /// Presets set under that level, by this many dB. In a drum part the clap and the hats sit under
 /// the kick and the snare, and a hat as loud as a kick over 100 ms would peak near full scale.
 /// The two shortest pitched sounds are over well inside 100 ms, so at the full level their peaks
@@ -94,8 +94,7 @@ const BASS: (f64, f64) = (0.5, 1.0);
 const WANT: [Want; presets::COUNT] = [
     w("Sub", Some(0), (0.0, 20.0), Holds, (40.0, 200.0), (0.95, 1.0), TONE, Brighter, Mono),
     w("Reese", Some(0), (0.0, 30.0), Holds, (100.0, 800.0), BASS, TONE, Brighter, Mono),
-    w("Growl", Some(0), (0.0, 30.0), Holds, (150.0, 2500.0), ANY, (0.0, 0.25), Brighter, Mono),
-    w("Comb growl", Some(0), (60.0, 220.0), Holds, (2500.0, 7000.0), ANY, (0.0, 0.25), Timbre, Mono),
+    w("Growl", Some(0), (60.0, 220.0), Holds, (2500.0, 7000.0), ANY, (0.0, 0.25), Timbre, Mono),
     w("Synth bass 1", Some(0), (0.0, 20.0), Holds, (80.0, 500.0), (0.7, 1.0), TONE, Brighter, Mono),
     w("Synth bass 2", Some(0), (0.0, 20.0), Holds, (150.0, 1200.0), BASS, TONE, Brighter, Mono),
     w("Acid bass", Some(0), (0.0, 20.0), Holds, (100.0, 1200.0), BASS, TONE, Brighter, Mono),
@@ -184,7 +183,7 @@ fn settle(name: &str) -> f64 {
         "808 bass" => 0.12,
         "Synth tom" => 0.12,
         "Hoover" => 0.4,
-        "Comb growl" => 0.4,
+        "Growl" => 0.4,
         _ => 0.05,
     }
 }
