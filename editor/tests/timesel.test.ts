@@ -1,7 +1,7 @@
 // Tests for the playlist's time selection (src/playlist/model.ts, "time selection"): the bars a
 // ruler drag selects, the `time` line of each action, the clipboard made from `time clips`, and
 // the actions run through the Rust model (daw-rs) on a scratch song: delete, insert, split, clear,
-// copy and paste, each one undo step. Run: npm test (needs `cargo build --release -p music-model`).
+// copy and paste, each one undo step. Run: npm test (needs `cargo build --release -p music-songrender --bin daw-rs-rust`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 test("a ruler drag selects whole bars inside the song", () => {
   // from the bar the left end is in to the bar line at or after the right end, either way round

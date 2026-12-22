@@ -1,6 +1,6 @@
 // The playlist's command lines (src/playlist/model.ts) run through the Rust model (daw-rs) on a
 // scratch copy of riddim_01: each gesture's lines must work and change exactly what the gesture
-// shows. Needs daw-rs: `cargo build --release -p music-model` in editor/ (the test fails without it).
+// shows. Needs daw-rs: `cargo build --release -p music-songrender --bin daw-rs-rust` in editor/ (the test fails without it).
 // Run: npm run test:model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 /// The clips, tracks and song line of a song file: enough TOML for these checks.
 function readSong(file: string): Song {
@@ -79,7 +79,7 @@ const others = (a: Song, b: Song, skip: number[]) => {
 };
 
 test("daw-rs is built", () => {
-  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-model in editor/`);
+  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-songrender --bin daw-rs-rust in editor/`);
   execFileSync(exe, ["help", "clip"], { encoding: "utf8" });
 });
 

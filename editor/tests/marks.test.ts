@@ -1,7 +1,7 @@
 // Tests for the playlist under tempo changes and time signatures: the row above the ruler
 // (src/playlist/marks.ts) and clip places, snapping and moves (src/playlist/model.ts) with a
 // song's timing. The command lines run through the Rust model (daw-rs) on a scratch copy of
-// riddim_01. Needs daw-rs: `cargo build --release -p music-model` in editor/. Run: npm test.
+// riddim_01. Needs daw-rs: `cargo build --release -p music-songrender --bin daw-rs-rust` in editor/. Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,7 +16,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 /// The song line, clips, tempo changes, signatures and markers of a song file.
 function readSong(file: string): Song {

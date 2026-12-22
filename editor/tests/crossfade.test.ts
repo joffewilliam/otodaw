@@ -1,7 +1,7 @@
 // Tests for crossfades on the playlist (src/playlist/model.ts, "crossfadeLines" and "fadeGain"):
 // which moves get a `clip crossfade` line, the curve the fades are drawn with, and a drag through
 // the Rust model (daw-rs) as one undo step.
-// Run: npm test (needs `cargo build --release -p music-model`).
+// Run: npm test (needs `cargo build --release -p music-songrender --bin daw-rs-rust`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const tr = (name: string) => ({ name, kind: "track", group: "", volume_db: 0, pan: 0, mute: false });
 const clip = (o: Partial<Clip>): Clip => ({

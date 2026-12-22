@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(v("Amp decay", Value::String("1/4".into())), Ok(500.0));
         // a note value longer than the control goes is its longest
         assert_eq!(v("Envelope 2 attack", Value::String("16/1".into())), Ok(20000.0));
-        assert!(v("Filter 1 type", Value::String("comb".into())).unwrap_err().contains("is one of: off, low 12"));
+        assert!(v("Filter 1 type", Value::String("wobble".into())).unwrap_err().contains("is one of: off, low 12"));
         assert!(v("Filter 1 cutoff", Value::Float(30000.0)).unwrap_err().contains("outside"));
         assert!(v("B octave", Value::Float(0.5)).unwrap_err().contains("whole number"));
         assert!(c.get("Comb filter").unwrap_err().contains("no control 'Comb filter'"));

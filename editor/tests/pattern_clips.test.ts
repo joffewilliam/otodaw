@@ -1,6 +1,6 @@
 // Pattern clips on the playlist: each gesture's command line runs through the Rust model (daw-rs) on
 // a scratch song and changes what the gesture shows; the preview shows what the clip plays.
-// Needs daw-rs: `cargo build --release -p music-model` in editor/ (the test fails without it).
+// Needs daw-rs: `cargo build --release -p music-songrender --bin daw-rs-rust` in editor/ (the test fails without it).
 // Run: npm run test:model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const PATTERN: R.Pattern = {
   name: "p", bars: 1, step: "1/4", swing: 50, placed: [],

@@ -1,6 +1,6 @@
 // The piano roll's chord tools (src/pianoroll/chords.ts, CHORD_TYPES in model.ts): every chord
 // type, inversions, riffs saved and stamped, and each action's lines run through the Rust model
-// (daw-rs; `cargo build --release -p music-model` in editor/) to check they are one undo step.
+// (daw-rs; `cargo build --release -p music-songrender --bin daw-rs-rust` in editor/) to check they are one undo step.
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { addLines, chordsOf, cleanRiffName, deleteRiff, invert, invertNotes, loa
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const CMIN = parseKey("C minor")!;
 const note = (start: number, midi: number, len = 48, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, pan: 0, fine: 0, rel: 0, mute: false, slide: false, ...more });
@@ -242,7 +242,7 @@ function listing(out: string): Note[] {
 const show = (out: string) => listing(out).map((n) => `${n.start}:${noteName(n.midi)}`);
 
 test("chord stamps, inversions and riff stamps through the model, one undo step each", () => {
-  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-model in editor/`);
+  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-songrender --bin daw-rs-rust in editor/`);
   const s = scratch();
   // a new note clip of 4 bars to work in
   s.run(['clip pad 84 pad notes "1" beats=8']);

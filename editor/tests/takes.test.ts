@@ -1,7 +1,7 @@
 // Tests for the take list and comping on the playlist (src/playlist/model.ts, "takeGroups",
 // "takeLine" and "compLine"): the groups and takes read from the song, the lines a pick and a
 // comp send, and the same lines through the Rust model (daw-rs).
-// Run: npm test (needs `cargo build --release -p music-model`).
+// Run: npm test (needs `cargo build --release -p music-songrender --bin daw-rs-rust`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const tr = (name: string) => ({ name, kind: "track", group: "", volume_db: 0, pan: 0, mute: false });
 const clip = (o: Partial<Clip>): Clip => ({

@@ -1,7 +1,7 @@
 // The playlist snap values (src/playlist/model.ts): every value's grid, through tempo changes,
 // ramps and signatures, the gestures that use them (move, trim, paint, split, duplicate, the
 // ruler and the loop), and triplet places saved to the song file and read back through the Rust
-// model (daw-rs; `cargo build --release -p music-model` in editor/). Run: npm test.
+// model (daw-rs; `cargo build --release -p music-songrender --bin daw-rs-rust` in editor/). Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import type { Clip, Snap, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const near = (a: number, b: number, what = "", eps = 1e-12) => assert.ok(Math.abs(a - b) < eps, `${what}: ${a} is not ${b}`);
 
@@ -247,7 +247,7 @@ function scratch() {
 }
 
 test("triplet places save to the song file and read back without drift", () => {
-  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-model in editor/`);
+  assert.ok(fs.existsSync(exe), `no ${exe}: run cargo build --release -p music-songrender --bin daw-rs-rust in editor/`);
   const s = scratch();
   // a note-free audio clip to push around: the first clip on a track that has one
   const i = s.clips().findIndex((c) => c.beats === 1 && /sample = /.test(c.text) && !/notes = /.test(c.text) && c.bars[0] === c.bars[1] && c.bars[0] >= 20);

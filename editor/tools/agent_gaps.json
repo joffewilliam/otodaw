@@ -161,5 +161,23 @@
   "options_state": ["agent", "picks"],
   "options_play": ["user", "listening"],
   "options_stop": ["user", "listening"],
-  "options_pick": ["user", "the pick is the user's decision"]
+  "options_pick": ["user", "the pick is the user's decision"],
+
+  "named_instruments": ["agent", "instruments"],
+  "pick_sfz": ["user", "a file dialog; the agent names the file: track set <track> instrument=sfz:\"<path>\""],
+  "instrument_preview": ["user", "listening"],
+  "audition_control": ["user", "listening"],
+  "synth_tables": ["user", "drawing the synth's wavetables"],
+  "synth_window": ["user", "a window; the agent uses fx <track> set instrument"],
+  "synth_window_track": ["user", "a window"],
+  "synth_window_retrack": ["user", "a window"],
+  "synth_window_close": ["user", "a window"],
+  "synth_windows": ["user", "a window"],
+  "synth_windows_show": ["user", "a window"],
+  "synth_windows_shown": ["user", "a window"],
+  "dictate_available": ["user", "the user's microphone, for the chat box"],
+  "dictate_start": ["user", "the user's microphone, for the chat box"],
+  "dictate_stop": ["user", "the user's microphone, for the chat box"],
+  "dictate_cancel": ["user", "the user's microphone, for the chat box"],
+  "agent_signout": ["user", "keys and sign-in are the user's"]
 }

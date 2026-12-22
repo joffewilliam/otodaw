@@ -1,7 +1,7 @@
 // Tests for audio and MIDI files dropped from Explorer on the playlist (src/playlist/model.ts,
 // "files dropped from Explorer"): what a drop is, each clip's length, which track each file lands
 // on, and the whole drop through the Rust model (daw-rs) as one batch and one undo step.
-// Run: npm test (needs `cargo build --release -p music-model`).
+// Run: npm test (needs `cargo build --release -p music-songrender --bin daw-rs-rust`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ import type { Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const tr = (name: string) => ({ name, kind: "track", group: "", volume_db: 0, pan: 0, mute: false });
 const song = (bpm = 120): Song => ({ song: { name: "t", bpm, key: "C minor", bars: 16, sections: [] }, tracks: [tr("kick"), tr("bass")], clips: [] });

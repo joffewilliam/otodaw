@@ -2,7 +2,7 @@
 // and warpColumns in src/waveform_model.ts): the map against the Rust model's, the range a marker
 // can move in, the lines it sends, and a waveform that follows the markers. The `clip warp` lines
 // run through the Rust model (daw-rs) as one undo step each.
-// Run: npm test (needs `cargo build --release -p music-model`).
+// Run: npm test (needs `cargo build --release -p music-songrender --bin daw-rs-rust`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -17,7 +17,7 @@ import { warpColumns, type Peaks, type WarpWave } from "../src/waveform_model.ts
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs.exe" : "daw-rs");
+const exe = path.join(repo, "editor/target/release", process.platform === "win32" ? "daw-rs-rust.exe" : "daw-rs-rust");
 
 const near = (a: number, b: number, what = "") => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} is not ${b}`);
 
