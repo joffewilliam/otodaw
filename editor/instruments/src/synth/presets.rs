@@ -201,7 +201,6 @@ const HARD: f64 = 2.0;
 const L_SINE: i32 = 0;
 const L_TRI: i32 = 1;
 const L_SAW_DOWN: i32 = 3;
-const L_SQUARE: i32 = 4;
 const L_STEPS: i32 = 5;
 const L_RANDOM: i32 = 6;
 // FM from
