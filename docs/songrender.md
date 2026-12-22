@@ -927,7 +927,7 @@ render under the temporary directory printed by the test. It does not exercise t
 playback. Build the host and run from `editor` (set `SURGE_VST3` if installed elsewhere):
 
 ```powershell
-$env:CARGO_TARGET_DIR = 'D:\New folder\music-terra-target'
+$env:CARGO_TARGET_DIR = '$env:TEMP\music-target'
 cargo build -p music-plughost
 $env:MUSIC_PLUGHOST_EXE = "$env:CARGO_TARGET_DIR\debug\music-plughost.exe"
 cargo test -p music-songrender --test real_song_plugin -- --ignored --nocapture

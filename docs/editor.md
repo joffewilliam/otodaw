@@ -1811,7 +1811,7 @@ The editor has no Paperwing paths or sounds built in.
 - Genres: genre files (`docs/music_research/genres/*.toml`) and reference maps ship as data.
   `new genre=` lists what's installed.
 - Paths come from settings, not code. Today `paths.py` and `TOOLS` point at
-  `D:\New folder\tools\music`; build step 1 moves that into settings.
+  `<tools>`; build step 1 moves that into settings.
 
 ### What can't ship inside the app
 
@@ -1886,7 +1886,7 @@ None.
 To serve the mockup page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/editor" 8838
+python <pickserve.py> docs/pages/editor 8838
 ```
 
 Then open `http://127.0.0.1:8838/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.

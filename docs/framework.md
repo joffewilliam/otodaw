@@ -1,6 +1,6 @@
 # Framework design
 
-Status: approved 2026-11-05 (picks on `D:\New folder\pages\music_framework`). Building riddim first.
+Status: approved 2026-11-05 (picks on `music_framework`). Building riddim first.
 
 The model writes a short song plan. The framework holds the music knowledge (the genre files in
 `docs/music_research/`) and turns the plan into a `compose.Song`, which the existing engine renders.

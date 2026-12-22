@@ -989,7 +989,7 @@ version.
   an address. It takes `https://` addresses, or `http://` to 127.0.0.1, localhost or [::1] for a
   local test server. The signature check applies either way.
 - The updater's signing key is ed25519 (minisign), separate from Windows code signing. The private
-  key and its password are in `C:\Users\dragg\.music-editor-release\` (`updater.key`,
+  key and its password are in `%USERPROFILE%\.music-editor-release\` (`updater.key`,
   `updater.key.password`, `updater.key.pub`), never in the repository. Without the private key,
   installed copies can't take updates any more: back up that folder.
 - Release build, in Git Bash from `editor`:
@@ -1068,7 +1068,7 @@ With none of these set, `npm run installer` builds unsigned, as now.
 To serve the round 2 page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/music/docs/pages/app_shell2" 8853
+python <pickserve.py> docs/pages/app_shell2 8853
 ```
 
 Then open `http://127.0.0.1:8853/index.html`. Picks save to

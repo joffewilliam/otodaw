@@ -2,7 +2,8 @@
 
 Game music is written as Python code and rendered headlessly to loudness-matched, looping OGG
 files. No music program window opens. Code lives in `tools/music/`; the large downloads live
-outside the repo in `D:\New folder\tools\music\`.
+outside the repo in `<tools>\`. `<tools>` is the `tools` setting (default
+`%LOCALAPPDATA%\music-editor\tools`; see `tools/music/settings.py`).
 
 ## Rebuild from scratch
 
@@ -26,7 +27,7 @@ outside the repo in `D:\New folder\tools\music\`.
 4. Measure the instruments (level and tuning) and render the catalogue clip:
 
    ```
-   "D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/catalogue.py
+   "<tools>\venv\Scripts\python.exe" tools/music/catalogue.py
    ```
 
    Add `--recalibrate` after adding or changing an instrument: it measures each one from
@@ -40,7 +41,7 @@ outside the repo in `D:\New folder\tools\music\`.
 3. Render and check it:
 
    ```
-   "D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <name>
+   "<tools>\venv\Scripts\python.exe" tools/music/render.py <name>
    ```
 
 4. Read `reports/music/<name>/<name>_check.txt`. Fix every `FAIL`; read every `WARN`.
@@ -124,7 +125,7 @@ Sampler, breaks and scratches (`tools/music/sampler.py`):
 
 1. Renders each track once through its instrument (Surge XT or sfizz in Pedalboard, or the numpy
    sampler). Plugin tracks run in parallel processes and are cached by content hash in
-   `D:\New folder\tools\music\cache\stems`, because loading a VST3 in Pedalboard on Windows takes
+   `<tools>\cache\stems`, because loading a VST3 in Pedalboard on Windows takes
    10 to 40 seconds (it waits, it doesn't compute). A re-render with unchanged notes is fast.
 2. Applies track effects, filter automation, level and pan, then the song's mix file if it has one
    (see Mixing), then sidechain ducks. Tracks are processed 6 at a time on threads; the result is
@@ -148,7 +149,7 @@ Plan for about 15 GB per render at 3 workers.
 
 Render lock: only one render on the PC runs its plugin pass at a time, across every worktree
 (`engine.plugin_lock`, in `tools/music/renderlock.py`, a lock on
-`D:\New folder\tools\music\render.lock`). A second render prints "waiting for another render to
+`<tools>\render.lock`). A second render prints "waiting for another render to
 finish its plugin pass", with the holder's PID, start time and command, and starts when the first
 is done. Cache hits skip the lock, so re-renders with unchanged notes don't wait. Several agents
 can compose at once; their fresh renders queue.
@@ -175,10 +176,10 @@ The OS frees the lock when its holder dies. A holder that hangs without dying is
 |---|---|---|
 | `MUSIC_LOCK_STUCK_S` | 300 | Seconds at no CPU before a holder or a worker pool counts as stuck |
 | `MUSIC_LOCK_POLL_S` | 30 | Seconds between checks of the holder's CPU time |
-| `MUSIC_LOCK_PATH` | `D:\New folder\tools\music\render.lock` | Another lock file. Tests use a temp file so they never block real renders |
+| `MUSIC_LOCK_PATH` | `<tools>\render.lock` | Another lock file. Tests use a temp file so they never block real renders |
 
 Lock tests (about 30 s, headless, temp lock files only):
-`"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tests/test_renderlock.py`.
+`"<tools>\venv\Scripts\python.exe" tools/music/tests/test_renderlock.py`.
 
 Loop start: a note that humanize moved up to 50 ms (`engine.LOOP_WRAP_MS`) before the loop start
 belongs to the loop. The renderer plays it once where it is (the first pass keeps its downbeat
@@ -273,7 +274,7 @@ Game music plays for a long time under play. Nothing may jump out of it.
 ## Listening report
 
 Every render (full and `--mix-only`) runs the audio analyzer, audio-analyzer-rs 1.0.0
-(`D:\New folder\tools\audio-analyzer\v1.0.0\cli.exe`, pinned in `assets.lock.json`), on the
+(`<tools>\audio-analyzer\v1.0.0\cli.exe`, pinned in `assets.lock.json`), on the
 `_full` WAV (the `_loop` WAV when the song has no intro). It runs while the checks do, so it adds
 almost no time. The whole report goes to `reports/music/<song>/analysis.txt`; the render summary
 prints the lines below after the checks. If the analyzer is missing, the render prints one line
@@ -304,7 +305,7 @@ Compare with an older version: copy `reports/music/<song>/<song>_full.ogg` out o
 folder, for example to `reports/music/<song>_before.ogg`, then render with `--compare`:
 
 ```
-"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <song> --compare reports/music/<song>_before.ogg
+"<tools>\venv\Scripts\python.exe" tools/music/render.py <song> --compare reports/music/<song>_before.ogg
 ```
 
 The render overwrites the files in its folder, so `--compare` refuses a file from there. The analyzer's A/B compare goes to
@@ -410,7 +411,7 @@ harsh and the marimba needs some room:
 Then remix and read the checks:
 
 ```
-"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <song> --mix-only
+"<tools>\venv\Scripts\python.exe" tools/music/render.py <song> --mix-only
 ```
 
 ### Remix from the cached stems (`--mix-only`)
@@ -446,9 +447,9 @@ before this change. Each render phase's time is printed after the checks and sto
 spike. It never touches the song file.
 
 ```
-"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song>              # show
-"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song> --write      # write the mix file
-"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song> --rounds 3   # write, remix, check, repeat
+"<tools>\venv\Scripts\python.exe" tools/music/tamer.py <song>              # show
+"<tools>\venv\Scripts\python.exe" tools/music/tamer.py <song> --write      # write the mix file
+"<tools>\venv\Scripts\python.exe" tools/music/tamer.py <song> --rounds 3   # write, remix, check, repeat
 ```
 
 It needs a spike report with culprit tracks (render with `MUSIC_STEMS=1`). For each flagged
@@ -524,13 +525,13 @@ engine renders 0.5 s of silence first.
 The sample libraries found on 2026-11-05 (drums, bass and guitar, keys and orchestra, vocals and
 FX) are listed in the `libraries` part of `tools/music/assets.lock.json`: URL, SHA-256 and size of
 every file, archive kind, licence, author, credit line, and two flags, `redistribute` and `ai_ok`.
-`setup.py` installs each one to `D:\New folder\tools\music\libs\<name>\`. The research reports
-and original downloads are in `D:\New folder\tools\music\incoming\<group>\REPORT.md`.
+`setup.py` installs each one to `<tools>\libs\<name>\`. The research reports
+and original downloads are in `<tools>\incoming\<group>\REPORT.md`.
 
 | Command | What it does |
 |---|---|
 | `setup.py --libs big_rusty_drums,akir` | Installs only these libraries |
-| `setup.py --seed "D:/New folder/tools/music/incoming"` | Hard-links files already on disk into the download cache (`dl\`) when their SHA-256 matches, then installs |
+| `setup.py --seed "<tools>/incoming"` | Hard-links files already on disk into the download cache (`dl\`) when their SHA-256 matches, then installs |
 | `setup.py --verify` | Checks every cached file's SHA-256 and that each library is unpacked from the locked files |
 
 Some hosts block scripts (Google Drive for BJAM, the Sonniss host, the Sonic Palimpsest page).
@@ -582,7 +583,7 @@ The new fields:
 | `sfz_overrides` | `[{"keys": [lo, hi], "vel": [lo, hi], "opcodes": {...}}]`. Opcodes appended to every region on those keys whose velocity layer overlaps `vel`, so they win over the library's own values. Typical use: `amp_velcurve_<layer bottom>` to lower a layer that comes in too loud. |
 
 How it works: when an instrument has `keep_keys`, `trim_db` or `sfz_overrides`, `sfzwrap.py`
-writes a flattened copy of the library's `.sfz` into `D:\New folder\tools\music\cache\sfz_wrap\`,
+writes a flattened copy of the library's `.sfz` into `<tools>\cache\sfz_wrap\`,
 with includes inlined, defines filled in and `default_path` pointing at the library. Library files
 are never edited. The stem cache key includes these fields only when they are set, so existing
 instruments keep their cached stems.
@@ -652,7 +653,7 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 - Surge XT choir and formant patches (`surge_choir_ooh`, `surge_choir_oah`, `surge_formant_lead`).
 - `tools/music/voice_chops.py` generates wordless chops (shouts, ad-libs, stabs, choir hits)
   with the ElevenLabs sound generation API. The key comes only from the `ELEVENLABS_API_KEY`
-  environment variable. Files go to `D:\New folder\tools\music\voice\`; prompts and settings go
+  environment variable. Files go to `<tools>\voice\`; prompts and settings go
   to `tools/music/voice_manifest.json`. Every chop is a non-commercial placeholder (free plan)
   and must be regenerated on a paid plan before shipping.
 
@@ -663,11 +664,11 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 | `tools/music/` | Code, SFZ mappings, catalogue, lock files (committed) |
 | `tools/music/songs/` | One Python file per song |
 | `tools/music/mixes/` | One mix file per song that has one (JSON) |
-| `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches, `render.lock` (not in git) |
-| `D:\New folder\tools\audio-analyzer\v1.0.0\` | Audio analyzer `cli.exe` and `mcp-server.exe` (not in git) |
+| `<tools>\` | venv, plugins, sample libraries, downloads, caches, `render.lock` (not in git) |
+| `<tools>\audio-analyzer\v1.0.0\` | Audio analyzer `cli.exe` and `mcp-server.exe` (not in git) |
 | `tools/music/tests/` | Lock, analyzer and sample library tests (Python `unittest`, run each file directly) |
 | `tools/music/instruments.d/` | Instrument catalogue files per group (drums, bass_guitar, keys_orch, vox_fx) |
-| `D:\New folder\tools\music\libs\` | Sample libraries installed by `setup.py` (not in git) |
+| `<tools>\libs\` | Sample libraries installed by `setup.py` (not in git) |
 | `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
 
 ## Licences
