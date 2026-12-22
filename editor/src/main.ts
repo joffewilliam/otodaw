@@ -34,7 +34,6 @@ const el = (id: string) => document.getElementById(id)!;
 const playBtn = el("play"), posEl = el("pos"), statusEl = el("status");
 const bpmIn = el("bpm") as HTMLInputElement, keySel = el("key") as HTMLSelectElement;
 /// Bar lines are whole frames (mixer.rs BarGrid rounds), so bar positions match to about this.
-const BAR_EPS = 1e-4;
 
 let song: Song | null = null;
 let songVersion = -1;
@@ -169,6 +168,7 @@ async function refreshSong() {
   if (song.song.name !== shownName) {
     // another song: its change log starts again (the old song's can arrive after Open)
     shownName = song.song.name;
+    partLoop = null;
     resetLog();
   }
   tl.setSong(song, songVersion);
@@ -195,6 +195,7 @@ function clearSong() {
   song = null;
   tl.setSong(null, songVersion);
   shownName = null;
+  if (!POP) void chatSong("");
   resetLog();
   bpmIn.value = "";
   keySel.value = "";
@@ -261,12 +262,12 @@ onKeys(() => {
 });
 playBtn.addEventListener("click", () => invoke("toggle"));
 playBtn.addEventListener("keydown", (e) => e.code === "Space" && e.preventDefault());
-el("whole").addEventListener("click", () => song && invoke("set_loop", { a: 0, b: tl.view.frameOf(song.song.bars + 1) }));
+el("whole").addEventListener("click", () => song && invoke("set_loop", { a: 0, b: 0 }));
 
 // ------------------------------------------------------------------ the menus' edit, view and play items
 /// The part loop Play > Loop turns back on.
 let partLoop: [number, number] | null = null;
-const isWholeLoop = () => !st.loop || !song || (st.loop[0] === 0 && Math.abs(tl.view.barOfFrame(st.loop[1]) - tl.view.songEnd()) < BAR_EPS);
+const loopOn = () => !!st.loop && st.loop[1] > st.loop[0];
 const playBar = () => (st.pos != null ? tl.view.barOfFrame(st.pos) : 1);
 
 Object.assign(editor, {
@@ -282,7 +283,7 @@ Object.assign(editor, {
       ? {
           bars: song.song.bars,
           sections: song.song.sections.map((s) => ({ name: s.name, first: s.bars[0], last: s.bars[1] })),
-          loop: isWholeLoop() || !st.loop ? null : ([tl.view.barOfFrame(st.loop[0]), tl.view.barOfFrame(st.loop[1])] as [number, number]),
+          loop: !loopOn() || !st.loop ? null : ([tl.view.barOfFrame(st.loop[0]), tl.view.barOfFrame(st.loop[1])] as [number, number]),
         }
       : null,
   zoom: (f: number) => tl.zoom(f),
@@ -300,9 +301,9 @@ Object.assign(editor, {
   },
   loop() {
     if (!song) return;
-    if (!isWholeLoop() && st.loop) {
+    if (loopOn() && st.loop) {
       partLoop = [st.loop[0], st.loop[1]];
-      invoke("set_loop", { a: 0, b: tl.view.frameOf(tl.view.songEnd()) });
+      invoke("set_loop", { a: 0, b: 0 });
       return;
     }
     let r = partLoop;
@@ -315,7 +316,7 @@ Object.assign(editor, {
     }
     invoke("set_loop", { a: r[0], b: r[1] });
   },
-  looping: () => !!song && !isWholeLoop(),
+  looping: () => !!song && loopOn(),
   following: () => tl.view.following(),
   setFollow: (on: boolean) => tl.view.setFollow(on),
   settled: () => Promise.all([...fieldsBusy, tl.settled()]).then(() => {}),

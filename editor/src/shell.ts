@@ -100,7 +100,7 @@ let noteText = "", noteBad = false, noteUntil = 0;
 export function note(): { text: string; bad: boolean } | null {
   return noteText && performance.now() < noteUntil ? { text: noteText, bad: noteBad } : null;
 }
-function showNote(text: string, ms = 4000) {
+export function showNote(text: string, ms = 4000) {
   noteText = text;
   noteBad = false;
   noteUntil = performance.now() + ms;

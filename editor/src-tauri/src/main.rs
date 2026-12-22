@@ -280,10 +280,17 @@ fn peak_data(app: State<App>, id: String, level: usize) -> Result<tauri::ipc::Re
 }
 
 #[tauri::command]
-fn toggle(app: State<App>) {
+fn toggle(app: State<App>, rec: State<record::Rec>, midi: State<midi::Midi>) -> Result<(), String> {
+    if record::is_recording(&rec) {
+        return record::stop_pass(&app, &rec);
+    }
+    if midi.is_recording() {
+        return midi::midi_stop(app, midi);
+    }
     if let Some(e) = &app.engine {
         e.send(Msg::Toggle);
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -459,6 +466,10 @@ fn main() {
                 let _ = win.set_size(tauri::PhysicalSize::new(w, h));
             }
             let st = app.state::<App>();
+            // working files no song needs any more go, on a thread of their own (editor_core::storage)
+            if let Some(s) = st.settings.clone() {
+                editor_core::storage::clean_cache_soon(s);
+            }
             if let Some(e) = &st.engine {
                 let h = app.handle().clone();
                 e.peaks.set_notify(Box::new(move || {
@@ -466,10 +477,6 @@ fn main() {
                 }));
             }
             // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
-            // working files no song needs any more go, on a thread of their own (editor_core::storage)
-            if let Some(s) = st.settings.clone() {
-                editor_core::storage::clean_cache_soon(s);
-            }
             // inbox from the managed McpServer.
             if let (Some(s), Some(ss)) = (st.settings.clone(), sessions.clone()) {
                 let host = std::sync::Arc::new(McpHost(app.handle().clone()));

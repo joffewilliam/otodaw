@@ -23,7 +23,7 @@ type Item =
   | { role: "stopped" };
 type Thread = { id: string; song: string; agent: string; items: Item[] };
 export type ChatState = {
-  agent: string; name: string; working: boolean; term: boolean;
+  song: string; agent: string; name: string; working: boolean; term: boolean;
   status: { state: string; line: string }; thread: Thread | null;
   /** The model option each agent's last session reported, by agent id. */
   models?: Record<string, ModelOption>;
@@ -126,9 +126,11 @@ function redrawFailed() {
 }
 
 function drawState(s: ChatState) {
+  if (s.song !== song && !(s.thread?.song === "Setup" && threadEl.parentElement !== homes[0].parent)) return;
   const threadChanged = cs?.thread?.id !== s.thread?.id || !cs;
   const turnEnded = !!cs?.working && !s.working;
   cs = s;
+  (el("chatsend") as HTMLButtonElement).disabled = !song || s.song !== song;
   agentSel.value = s.agent;
   const st = s.status.state;
   statusEl.textContent = st === "connected" ? "Connected" : st === "connecting" ? "Starting" : s.status.line;
@@ -225,7 +227,7 @@ picksEl.addEventListener("change", async (e) => {
       }
     }
   } catch (err) {
-    drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) });
+    showError(String(err));
   } finally {
     picking = false;
   }
@@ -321,6 +323,7 @@ chatPanel.addEventListener(DRAG_EVENTS.drop, (e) => {
 // ------------------------------------------------------------------ the microphone
 const micBtn = el("chatmic");
 let mic: MicState = "idle";
+let micSong = "";
 
 function drawMic() {
   micBtn.classList.toggle("rec", mic === "listening");
@@ -336,6 +339,7 @@ micBtn.addEventListener("click", async () => {
   if (mic === "working") return;
   const next = micPress(mic);
   if (next === "listening") {
+    micSong = song;
     mic = next;
     drawMic();
     try {
@@ -351,9 +355,11 @@ micBtn.addEventListener("click", async () => {
   drawMic();
   try {
     const said = await invoke<string>("dictate_stop");
-    const r = insertDictated(box.value, box.selectionStart, box.selectionEnd, said);
-    box.value = r.value;
-    box.setSelectionRange(r.caret, r.caret);
+    if (micSong === song) {
+      const r = insertDictated(box.value, box.selectionStart, box.selectionEnd, said);
+      box.value = r.value;
+      box.setSelectionRange(r.caret, r.caret);
+    }
   } catch (err) {
     showError(String(err));
   }
@@ -364,15 +370,27 @@ micBtn.addEventListener("click", async () => {
 // a click that moves focus away from the box would put the caret at the end; keep it where it was
 micBtn.addEventListener("mousedown", (e) => e.preventDefault());
 
-box.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    if (!box.value.trim() && !attached.length) return;
-    const text = withAttached(box.value, attached);
-    box.value = "";
-    attached = [];
+async function sendChat() {
+  if (!song || cs?.song !== song || (!box.value.trim() && !attached.length)) return;
+  const target = song, draft = box.value, chips = attached;
+  box.value = "";
+  attached = [];
+  drawAttached();
+  try {
+    await invoke("chat_send", { text: withAttached(draft, chips), song: target });
+  } catch (err) {
+    if (song !== target) return;
+    box.value = [draft, box.value].filter(Boolean).join("\n");
+    attached = [...chips, ...attached];
     drawAttached();
-    invoke("chat_send", { text }).catch((err) => drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) }));
+    drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) });
+  }
+}
+el("chatsend").addEventListener("click", () => void sendChat());
+box.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    void sendChat();
   }
 });
 agentSel.addEventListener("change", () => {
@@ -420,7 +438,21 @@ export async function chatSong(name: string) {
   if (name === song) return;
   song = name;
   cs = null;
-  drawState(await invoke<ChatState>("chat_state", { song: name }));
+  box.value = "";
+  attached = [];
+  drawAttached();
+  drawThread();
+  thinkingEl.hidden = true;
+  (el("chatsend") as HTMLButtonElement).disabled = true;
+  while (song === name) {
+    const state = await invoke<ChatState>("chat_state", { song: name }).catch(() => null);
+    if (!state || song !== name) return;
+    if (state.song === name) {
+      drawState(state);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 // ------------------------------------------------------------------ for the setup screens

@@ -42,9 +42,10 @@
 #termbox { flex: 1; min-height: 0; padding: 4px 6px; }
 .termbar { flex: none; display: flex; justify-content: flex-end; padding: 4px 6px; }
 #chatrow { flex: none; display: flex; align-items: flex-end; gap: 6px; margin: 6px; }
+#chatsend { flex: none; width: 28px; height: 28px; padding: 0; font-size: 18px; }
 #chatmic { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; color: var(--fg-2); }
 #chatmic[hidden] { display: none; }
-#chatmic.rec { background: var(--bad); border-color: var(--bad); color: #fff; animation: thinking 1.4s ease-in-out infinite; }
+#chatmic.rec { background: var(--bad); border-color: var(--bad); color: var(--on-accent); animation: thinking 1.4s ease-in-out infinite; }
 #chatmic.busy { color: var(--fg-4); animation: thinking 1.4s ease-in-out infinite; }
 #chatbox { flex: 1; min-width: 0; resize: none; border: 1px solid var(--edge); border-radius: 4px; background: var(--well);
   color: var(--fg-0); font: inherit; padding: 5px 8px; outline: none; }

@@ -75,6 +75,7 @@ struct Inner {
     gen: u64,
     status: Status,
     song: String,
+    switching_song: bool,
     thread: Option<Thread>,
     /// Sessions the current connection has open (made or loaded).
     live: HashSet<String>,
@@ -319,6 +320,7 @@ impl Chat {
             gen: 0,
             status: Status { state: "stopped".into(), line: String::new() },
             song: String::new(),
+            switching_song: false,
             thread: None,
             live: HashSet::new(),
             grants: HashMap::new(),
@@ -342,6 +344,7 @@ impl Chat {
 
     fn state_json(i: &Inner) -> Value {
         json!({
+            "song": i.song,
             "agent": i.agent_id(),
             "name": i.agent_name(),
             "status": i.status,
@@ -606,9 +609,9 @@ impl Chat {
             let stopped = matches!(&r, Ok(reason) if reason == "cancelled");
             let more = {
                 let mut i = me.0.lock().unwrap();
-                i.working = false;
                 let mut m = acp_mcp::inbox_take_unread();
                 m.append(&mut i.queued);
+                if i.switching_song { m.clear(); }
                 m
             };
             match r {
@@ -616,8 +619,13 @@ impl Chat {
                 Ok(_) => me.edit(|_| vec![], true),
                 Err(e) => me.edit(|t| { t.items.push(Item::Error { text: e }); vec![t.items.len() - 1] }, true),
             }
+            let continue_turn = {
+                let mut i = me.0.lock().unwrap();
+                i.working = false;
+                !i.switching_song && !stopped && !more.is_empty()
+            };
             me.push_state();
-            if !stopped && !more.is_empty() {
+            if continue_turn {
                 me.turn(vec![more.join("\n\n")]);
             }
         });
@@ -711,6 +719,10 @@ impl Chat {
             let (s, o) = conn.new_session(&cwd, mcp, meta.clone(), model.clone(), effort.clone()).await?;
             Ok((s, true, g, Some(o)))
         })?;
+        // the agent's instructions go with the first prompt of a session, the same text for
+        // every agent (acp_mcp::first_prompt)
+        let had = self.0.lock().unwrap().thread.as_ref().is_some_and(|t| t.told);
+        let instructions = if song != SETUP { acp_mcp::first_prompt(first, had, grant.as_ref()) } else { None };
         {
             let mut i = self.0.lock().unwrap();
             let changed = option.is_some() && !first && live;
@@ -719,10 +731,6 @@ impl Chat {
             }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
-        // the agent's instructions go with the first prompt of a session, the same text for
-        // every agent (acp_mcp::first_prompt)
-        let had = self.0.lock().unwrap().thread.as_ref().is_some_and(|t| t.told);
-        let instructions = if song != SETUP { acp_mcp::first_prompt(first, had, grant.as_ref()) } else { None };
                 i.live.insert(session.clone());
                 if let Some(g) = grant {
                     i.grants.insert(session.clone(), g);
@@ -738,6 +746,8 @@ impl Chat {
             }
         }
         let mut blocks = vec![];
+        let sent = instructions.is_some();
+        blocks.extend(instructions);
         if first && !song.is_empty() && song != SETUP {
             blocks.push(match song_path {
                 Some(p) => format!("The song open in the music editor is {song} ({}).", p.display()),
@@ -755,8 +765,6 @@ impl Chat {
             }
         }
         end
-        let sent = instructions.is_some();
-        blocks.extend(instructions);
     }
 }
 
@@ -893,6 +901,17 @@ impl Chat {
 pub fn chat_state(chat: State<Chat>, song: String) -> Value {
     let reconnect = {
         let mut i = chat.0.lock().unwrap();
+        if i.song != song && i.working && !i.switching_song {
+            i.switching_song = true;
+            if let Some(c) = &i.cancel {
+                c.cancel();
+            } else if let (Some(conn), Some(session)) = (&i.conn, i.thread.as_ref().and_then(|t| t.session.clone())) {
+                conn.send(Cmd::Cancel { session });
+            }
+        }
+        if !i.working {
+            i.switching_song = false;
+        }
         if i.song != song && !i.working {
             i.song = song.clone();
             i.thread = latest(&song);
@@ -1040,15 +1059,15 @@ pub fn chat_new(chat: State<Chat>) -> Result<(), String> {
 /// Enter in the chat box. During a turn the message goes to the agent at its next command
 /// batch (the MCP server's Inbox), or as the next prompt when there is no server.
 #[tauri::command]
-pub fn chat_send(chat: State<Chat>, text: String) -> Result<(), String> {
+pub fn chat_send(chat: State<Chat>, text: String, song: String) -> Result<(), String> {
     let text = text.trim().to_string();
     if text.is_empty() {
         return Ok(());
     }
     let working = {
         let mut i = chat.0.lock().unwrap();
-        if i.song.is_empty() {
-            return Err("Open a song first.".into());
+        if i.song.is_empty() || i.song != song {
+            return Err("Wait for this project’s chat to open.".into());
         }
         if i.thread.is_none() {
             let song = i.song.clone();

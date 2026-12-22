@@ -38,7 +38,7 @@
     <label>Channels <select id="recchan"></select></label>
     <label><input type="checkbox" id="recmon"> Monitor</label>
     <label><input type="checkbox" id="recmet"> Metronome</label>
-    <label>Count-in <select id="reccount"><option value="0">Off</option><option value="1" selected>1 bar</option><option value="2">2 bars</option></select></label>
+    <label>Count-in <select id="reccount"><option value="0" selected>Off</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label>
     <label><input type="checkbox" id="recloop"> Loop <input id="recloopbars" class="recbars" placeholder="5-8" spellcheck="false" autocomplete="off"></label>
     <label><input type="checkbox" id="recpunch"> Punch <input id="recpunchbars" class="recbars" placeholder="5-8" spellcheck="false" autocomplete="off"></label>
     <label>Offset <input id="recoffset" class="recbars" value="0" spellcheck="false" autocomplete="off"> ms</label>
@@ -73,6 +73,7 @@
       <div id="chatrow">
         <textarea id="chatbox" rows="2"></textarea>
         <button id="chatmic" hidden title="Dictate" aria-label="Dictate"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></svg></button>
+        <button id="chatsend" type="button" title="Send message (Enter)" aria-label="Send message">↵</button>
       </div>
       <div id="chatpicks" hidden></div>
     </div>
