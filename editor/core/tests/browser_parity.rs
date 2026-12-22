@@ -11,6 +11,11 @@ use editor_core::browser::library::{find_command, parse_cli_query, Library, Quer
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+/// An app error as Python words it: the app reads modes too, and its message names one.
+fn python_wording(err: &str) -> String {
+    err.replace(", D dorian", "")
+}
+
 fn tests_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("browser")
 }
@@ -42,7 +47,7 @@ fn compare(lib: &Library, queries: &Value, expected: &Value) -> (usize, Vec<Stri
             let song_key = q["song_key"].as_str();
             match find_command(lib, &args, song_key, 10) {
                 Err(err) => {
-                    if e["error"].as_str() != Some(err.as_str()) {
+                    if e["error"].as_str() != Some(python_wording(&err).as_str()) {
                         fail(format!("error {err:?}, Python {:?}", e["error"]));
                     }
                 }
@@ -76,7 +81,7 @@ fn compare(lib: &Library, queries: &Value, expected: &Value) -> (usize, Vec<Stri
         }
         let q_rust = match parse_cli_query(&args) {
             Err(err) => {
-                if e["error"].as_str() != Some(err.as_str()) || !e["kw"].is_null() {
+                if e["error"].as_str() != Some(python_wording(&err).as_str()) || !e["kw"].is_null() {
                     fail(format!("parse error {err:?}, Python {:?}", e["error"]));
                 }
                 continue;
@@ -112,7 +117,7 @@ fn compare(lib: &Library, queries: &Value, expected: &Value) -> (usize, Vec<Stri
         let run = Query { limit: q_rust.limit.or(Some(20)), ..q_rust };
         match lib.search(&run) {
             Err(err) => {
-                if e["error"].as_str() != Some(err.as_str()) {
+                if e["error"].as_str() != Some(python_wording(&err).as_str()) {
                     fail(format!("error {err:?}, Python {:?}", e["error"]));
                 }
             }

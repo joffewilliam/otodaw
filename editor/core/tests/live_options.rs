@@ -85,9 +85,9 @@ fn an_option_plays_in_place_and_switching_has_no_gap() {
     assert_eq!(rig.player.audition_state(), None);
     let _ = rig.run(4800, SIZES);
     assert!(!rig.player.eng.playing.load(Ordering::Relaxed));
-    let end = editor_core::playback::player::song_end(&rig.song(&song_text(1, "", -6.0))) as u64;
-    assert_eq!((rig.player.ui.loop_a.load(Ordering::Relaxed), rig.player.ui.loop_b.load(Ordering::Relaxed)), (0, end));
-    assert_eq!(rig.player.song_loop(), Some((0, end as i64)));
+    // no loop was set before the option, so none is set after it
+    assert_eq!((rig.player.ui.loop_a.load(Ordering::Relaxed), rig.player.ui.loop_b.load(Ordering::Relaxed)), (0, 0));
+    assert_eq!(rig.player.song_loop(), None);
 }
 
 #[test]
