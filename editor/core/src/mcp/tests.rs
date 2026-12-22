@@ -890,13 +890,13 @@ measure 1"})).await;
 
 /// How long the check after a batch takes on a 6-track, 64-bar house song (kit, organ bass, piano,
 /// organ stabs, two returns) for 8, 16 and 64 changed bars, with no limit on the bars it renders.
-/// Needs the instrument recordings: `MUSIC_INSTRUMENTS` or D:/music/instruments. Prints the times:
+/// Needs the instrument recordings: `MUSIC_INSTRUMENTS` or the repository's instruments/. Prints the times:
 /// `cargo test --release -p music-editor-core --lib mcp::tests::check_after_batch_timing -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "renders a 64-bar song with the instrument recordings"]
 async fn check_after_batch_timing() {
     let s = Scratch::without_python_check("timing");
-    let folder = std::env::var("MUSIC_INSTRUMENTS").unwrap_or_else(|_| "D:/music/instruments".into());
+    let folder = std::env::var("MUSIC_INSTRUMENTS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../instruments").into());
     assert!(Path::new(&folder).is_dir(), "no instrument folder at {folder}");
     let mut text = std::fs::read_to_string(&s.file).unwrap();
     text.push_str(&format!("instrument_folders = [{}]\n", toml_path(Path::new(&folder))));

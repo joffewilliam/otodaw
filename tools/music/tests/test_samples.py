@@ -2,7 +2,7 @@
 vel_range clamp, the instrument level check and recorded IR loading. Headless, no plugin loads,
 about 2 s:
 
-    "D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe" tools/music/tests/test_samples.py
+    "<tools>\\venv\\Scripts\\python.exe" tools/music/tests/test_samples.py
 
 Covers catalogue.load_catalogue, sfzwrap.py, engine.midi_events (vel_range), measure_instrument.evaluate,
 check.check_instrument_levels, fx.load_ir and credits.py. Every test builds its own files in a temp folder.

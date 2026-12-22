@@ -13,7 +13,10 @@ const SR: f64 = 48000.0;
 const PRE: usize = (0.2 * SR) as usize;
 const POST: usize = 3 * 48000;
 
-const DRUM: &str = "D:/New folder/tools/music/libs/edmprod/edm_starter/1. Samples/1. Drums/big kick.wav";
+#[path = "../../test_support/tools.rs"]
+mod tools;
+
+const DRUM: &str = "libs/edmprod/edm_starter/1. Samples/1. Drums/big kick.wav";
 
 const CASES: &[(&str, &[&str])] = &[
     (
@@ -108,7 +111,7 @@ fn signals() -> Vec<Signal> {
     let noise_x = [ch[0].iter().map(|v| (v * g) as f32).collect::<Vec<f32>>(), ch[1].iter().map(|v| (v * g) as f32).collect::<Vec<f32>>()];
     out.push(Signal { name: "noise", x: padded(noise_x), n_in: n });
     // a drum hit from the library
-    match engine::clip::AudioData::read_wav(std::path::Path::new(DRUM)) {
+    match engine::clip::AudioData::read_wav(&tools::tools_dir().join(DRUM)) {
         Ok((d, sr)) => {
             let d = d.resample_to(sr, SR as u32);
             let l = d.left().to_vec();

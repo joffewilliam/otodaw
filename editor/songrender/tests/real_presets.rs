@@ -9,6 +9,8 @@
 //! written.
 #![cfg(windows)]
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
 use music_model::commands::{tokenize, Env, Session};
 use music_model::seams::Backends;
 use music_model::settings::{Settings, MCP_PORT};
@@ -60,8 +62,8 @@ fn values(p: &mut Plugin) -> Vec<(u32, f64)> {
 #[test]
 #[ignore = "requires installed Surge XT and music-plughost (cargo build -p music-plughost)"]
 fn surge_presets_are_listed_loaded_stored_and_undone() {
-    let vst = std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into());
-    let tools = std::env::var("MUSIC_TOOLS_DIR").unwrap_or_else(|_| r"D:\New folder\tools\music".into());
+    let vst = std::env::var("SURGE_VST3").unwrap_or_else(|_| tools::tools_dir().join(r"surge-xt\Surge Synth Team\Surge XT.vst3").to_string_lossy().into_owned());
+    let tools = tools::tools_dir().to_string_lossy().into_owned();
     let host = songrender::plugins::host_exe();
     assert!(host.is_file(), "build the host first: cargo build -p music-plughost ({})", host.display());
     let dir: PathBuf = std::env::temp_dir().join(format!("music-surge-presets-{}", std::process::id()));

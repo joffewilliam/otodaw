@@ -1,4 +1,4 @@
-# Pinned Python packages for the music pipeline (installed by setup.py into D:\New folder\tools\music\venv)
+# Pinned Python packages for the music pipeline (installed by setup.py into <tools>\venv)
 cffi==2.1.1
 mido==1.3.3
 numpy==2.4.6

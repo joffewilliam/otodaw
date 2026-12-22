@@ -1,5 +1,7 @@
 //! Opt-in installed-plugin proof; no GUI or Python is used.
 #![cfg(windows)]
+#[path = "../../test_support/tools.rs"]
+mod tools;
 use plughost::{Format, HostOptions, Plugin, PluginRef, ProcessSetup};
 use std::path::PathBuf;
 
@@ -7,7 +9,7 @@ use std::path::PathBuf;
 #[ignore = "requires installed Surge XT and MUSIC_PLUGHOST_EXE"]
 fn surge_song_scan_state_and_cli_export() {
     let host = PathBuf::from(std::env::var_os("MUSIC_PLUGHOST_EXE").expect("MUSIC_PLUGHOST_EXE"));
-    let vst = std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into());
+    let vst = std::env::var("SURGE_VST3").unwrap_or_else(|_| tools::tools_dir().join(r"surge-xt\Surge Synth Team\Surge XT.vst3").to_string_lossy().into_owned());
     let dir = std::env::temp_dir().join(format!("music-surge-proof-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("proof")).unwrap();
     let project = dir.join("proof");

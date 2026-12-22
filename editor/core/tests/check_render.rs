@@ -63,13 +63,13 @@ fn a_check_render_leaves_no_stem_wavs_and_levels_reads_the_same() {
 
 /// The sizes of a whole-song render of the 6-track, 64-bar house song (4 tracks and 2 returns)
 /// with stem WAVs and for the checks, and that `levels` reads the same from both. Needs the
-/// instrument recordings (`MUSIC_INSTRUMENTS` or D:/music/instruments). Prints the sizes:
+/// instrument recordings (`MUSIC_INSTRUMENTS` or the repository's instruments/). Prints the sizes:
 /// `cargo test -p music-editor-core --test check_render -- --ignored --nocapture`.
 #[test]
 #[ignore = "renders a 64-bar song with the instrument recordings"]
 fn sizes_of_a_whole_song_render() {
     let dir = folder("check_render_sizes");
-    let folder = std::env::var("MUSIC_INSTRUMENTS").unwrap_or_else(|_| "D:/music/instruments".into());
+    let folder = std::env::var("MUSIC_INSTRUMENTS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../instruments").into());
     assert!(Path::new(&folder).is_dir(), "no instrument folder at {folder}");
     let file = dir.join("settings.toml");
     fs::write(&file, format!("instrument_folders = ['{folder}']\n")).unwrap();

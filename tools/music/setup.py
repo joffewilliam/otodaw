@@ -3,7 +3,7 @@
     python tools/music/setup.py            # any Python 3.11; builds the venv itself
     python tools/music/setup.py --verify   # only re-check hashes / commits, change nothing
     python tools/music/setup.py --libs big_rusty_drums,akir   # only these sample libraries
-    python tools/music/setup.py --seed "D:/New folder/tools/music/incoming"   # reuse files already on disk
+    python tools/music/setup.py --seed "<tools>/incoming"   # reuse files already on disk
 
 Installs into the tools folder from the settings file (settings.py; python tools/music/settings.py shows it):
   venv/            pinned packages from requirements.txt

@@ -1,7 +1,7 @@
 """Builds index_expected.json: Python reference output for editor/library/src/index.rs, discover.rs, catalogue.rs.
 
 Run with the music venv python:
-    "D:/New folder/tools/music/venv/Scripts/python.exe" editor/library/tests/make_index_fixture.py
+    "<tools>/venv/Scripts/python.exe" editor/library/tests/make_index_fixture.py
 
 Makes a small synthetic library in a temp folder (files with made-up bytes, no real audio), gives every file a
 measurement through a pre-seeded index (so nothing is decoded), runs `library.build_index` on it, and stores the

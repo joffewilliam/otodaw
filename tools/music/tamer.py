@@ -1,6 +1,6 @@
 """Auto-tamer: read a song's spike report and propose mix-file changes that fix each spike.
 
-    D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe tools/music/tamer.py theme_b_lobby
+    <tools>\\venv\\Scripts\\python.exe tools/music/tamer.py theme_b_lobby
     ... tamer.py theme_b_lobby --write             # also write tools/music/mixes/<song>.json
     ... tamer.py theme_b_lobby --rounds 3          # write, remix (--mix-only, with stems), check, repeat
 

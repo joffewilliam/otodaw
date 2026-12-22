@@ -25,10 +25,11 @@ const DELAY: u64 = 102;
 /// Surge XT Effects' "FX Type" value for its EQ (flat by default).
 const FX_TYPE_EQ: f64 = 0.175;
 
-const DIR: &str = r"D:\New folder\tools\music\surge-xt\Surge Synth Team";
+#[path = "../../test_support/tools.rs"]
+mod tools;
 
 fn path(var: &str, file: &str) -> String {
-    std::env::var(var).unwrap_or_else(|_| format!(r"{DIR}\{file}"))
+    std::env::var(var).unwrap_or_else(|_| tools::tools_dir().join(r"surge-xt\Surge Synth Team").join(file).to_string_lossy().into_owned())
 }
 
 fn surge_ref(format: Format) -> PluginRef {

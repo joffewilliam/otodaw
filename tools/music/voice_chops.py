@@ -7,7 +7,7 @@ sound generation API, and keep a manifest so every chop can be regenerated.
     venv/Scripts/python.exe tools/music/voice_chops.py --force hey_shout   # regenerate one
 
 Rules: no lyrics, nothing beyond shouts / ad-libs ("yeah", "hey", "ooh", "ah"), vocal stabs and
-choir hits. Chops go to D:/New folder/tools/music/voice/ (outside the repo). Every chop is marked
+choir hits. Chops go to <tools>/voice/ (outside the repo). Every chop is marked
 "non-commercial placeholder": the account is on the free plan, which is not licensed for
 commercial use. Regenerate every chop on a paid plan before the game ships.
 
@@ -47,7 +47,7 @@ def load_manifest():
     if MANIFEST.exists():
         return json.loads(MANIFEST.read_text(encoding="utf-8"))
     return {"_doc": "Wordless vocal chops from ElevenLabs sound generation. Files live in "
-                    "D:/New folder/tools/music/voice/. Regenerate with tools/music/voice_chops.py.",
+                    "<tools>/voice/. Regenerate with tools/music/voice_chops.py.",
             "chops": {}}
 
 

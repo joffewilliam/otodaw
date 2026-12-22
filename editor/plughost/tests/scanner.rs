@@ -20,6 +20,9 @@ fn entry<'a>(r: &'a ScanReport, path: &str) -> &'a ScanEntry {
     r.entries.iter().find(|e| e.path == path).unwrap_or_else(|| panic!("no entry for {path}"))
 }
 
+#[path = "../../test_support/tools.rs"]
+mod tools;
+
 #[test]
 fn scans_in_separate_processes_and_caches() {
     let dir = temp_dir("scan-test");
@@ -130,10 +133,10 @@ fn finds_bundles_and_files_but_not_inside_bundles() {
 #[ignore = "scans this PC's plugin folders"]
 fn scan_this_pc() {
     let mut folders = default_folders();
-    folders.push((PathBuf::from(r"D:\New folder\tools\music\surge-xt"), Format::Vst3));
-    folders.push((PathBuf::from(r"D:\New folder\tools\music\surge-xt"), Format::Clap));
-    folders.push((PathBuf::from(r"D:\New folder\tools\music\sfizz_x"), Format::Vst3));
-    folders.push((PathBuf::from(r"D:\New folder\tools\music\sfizz_x"), Format::Clap));
+    folders.push((tools::tools_dir().join("surge-xt"), Format::Vst3));
+    folders.push((tools::tools_dir().join("surge-xt"), Format::Clap));
+    folders.push((tools::tools_dir().join("sfizz_x"), Format::Vst3));
+    folders.push((tools::tools_dir().join("sfizz_x"), Format::Clap));
     let cache = reports().join("scan_cache.json");
     let _ = std::fs::remove_file(&cache);
     let mut opts = scan_opts();

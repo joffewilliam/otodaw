@@ -206,8 +206,17 @@ pub fn fft(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
-pub fn libs() -> PathBuf {
-    std::env::var_os("PAPERWING_MUSIC_TOOLS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"D:\New folder\tools\music")).join("libs")
+#[path = "../../../test_support/tools.rs"]
+mod tools;
+
+/// The sample libraries, or None (with the reason printed) on a PC without them.
+pub fn libs() -> Option<PathBuf> {
+    let libs = tools::tools_dir().join("libs");
+    if libs.join("edmprod").is_dir() {
+        return Some(libs);
+    }
+    tools::skip(&format!("needs the sample libraries in {} (set MUSIC_TOOLS_DIR)", libs.display()));
+    None
 }
 
 pub fn peak(x: &[f32]) -> f32 {

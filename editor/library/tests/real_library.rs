@@ -7,7 +7,11 @@ use music_library::{analysis::measure_file, discover::discover, names};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
-const TOOLS: &str = "D:/New folder/tools/music";
+#[path = "../../test_support/tools.rs"]
+mod tools;
+fn tools_folder() -> String {
+    tools::tools_dir().to_string_lossy().replace('\\', "/")
+}
 
 fn tol(key: &str, how: &str, mp3: bool) -> f64 {
     match key {
@@ -28,9 +32,10 @@ fn tol(key: &str, how: &str, mp3: bool) -> f64 {
 
 #[test]
 fn real_library_sample_agrees_with_the_python_index() {
-    let tools = Path::new(TOOLS);
+    let folder = tools_folder();
+    let tools = Path::new(&folder);
     let index = tools.join("cache/library_index.json");
-    if !index.is_file() || !tools.join("libs").is_dir() { eprintln!("SKIPPED: no tools folder at {TOOLS}"); return; }
+    if !index.is_file() || !tools.join("libs").is_dir() { eprintln!("SKIPPED: no tools folder at {folder}"); return; }
     let doc: Value = serde_json::from_slice(&std::fs::read(&index).unwrap()).unwrap();
     let files = doc["files"].as_object().unwrap();
     let samples = doc["samples"].as_object().unwrap();

@@ -303,14 +303,19 @@ fn unknown_fields_survive_a_rebuild() {
 
 // ------------------------------------------------------------------------ the real library
 
-const TOOLS: &str = "D:/New folder/tools/music";
+#[path = "../../test_support/tools.rs"]
+mod tools;
+fn tools_folder() -> String {
+    tools::tools_dir().to_string_lossy().replace('\\', "/")
+}
 
 fn real() -> Option<(PathBuf, PathBuf)> {
-    let (libs, index) = (Path::new(TOOLS).join("libs"), Path::new(TOOLS).join("cache/library_index.json"));
+    let tools_path = tools_folder();
+    let (libs, index) = (Path::new(&tools_path).join("libs"), Path::new(&tools_path).join("cache/library_index.json"));
     if libs.is_dir() && index.is_file() {
         Some((libs, index))
     } else {
-        eprintln!("skipped: {TOOLS} has no libs folder or no library_index.json");
+        eprintln!("skipped: {tools_path} has no libs folder or no library_index.json");
         None
     }
 }

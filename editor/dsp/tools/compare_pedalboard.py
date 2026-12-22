@@ -33,9 +33,9 @@ HERE = Path(__file__).resolve()
 REPO = HERE.parents[3]
 sys.path.insert(0, str(REPO / "tools" / "music"))
 from daw import fx  # noqa: E402
+from paths import LIBS  # noqa: E402
 
 SR = 48000
-LIBS = Path(r"D:/New folder/tools/music/libs")
 RENDER = REPO / "editor" / "target" / "release" / "examples" / "render.exe"
 SOURCES = {
     "drums": (LIBS / "edmprod" / "edm_starter" / "1. Samples" / "1. Drums" / "Lofi Drum Loop 150.wav", 150.0),

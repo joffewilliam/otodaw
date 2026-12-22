@@ -1,6 +1,6 @@
 """Tests for the framework checks: genre_check.py, sameness.py and the target loudness in check.py.
 
-    "D:\\New folder\\tools\\music\\venv\\Scripts\\python.exe" tools/music/framework/test_checks.py
+    "<tools>\\venv\\Scripts\\python.exe" tools/music/framework/test_checks.py
 
 Headless, no plugin renders, about 40 s. Each test builds its own audio, songs and temp files.
 The measure.js comparison needs node and is skipped (reported as skipped) without it.
