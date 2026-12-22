@@ -2,6 +2,7 @@
 name = "music-model"
 version = "0.1.0"
 edition = "2021"
+license = "AGPL-3.0-only"
 description = "The song model and the command layer of the music editor (port of tools/music/daw)"
 publish = false
 

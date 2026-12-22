@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "The editor's built-in effects: EQ, dynamics, filter, delay, reverb, modulation and more, each a Device for the audio engine"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "dsp"

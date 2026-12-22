@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Renders songs of the song model with the Rust engine: the song-to-graph mapping, sample edits, the master stage, measure, and the model's audio seams"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "songrender"

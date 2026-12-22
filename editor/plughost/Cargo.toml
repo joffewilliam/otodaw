@@ -2,6 +2,7 @@
 name = "music-plughost"
 version = "0.1.0"
 edition = "2021"
+license = "AGPL-3.0-only"
 description = "Out-of-process VST3 and CLAP plugin host: the host process, the client the app links, and the plugin scanner"
 publish = false
 

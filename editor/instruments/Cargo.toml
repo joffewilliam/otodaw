@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Built-in instruments for the engine: sampler with slice mode, drum sampler and synth"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "instruments"

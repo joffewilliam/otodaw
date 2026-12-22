@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Recording for the editor: audio input with monitoring and latency compensation, punch and loop takes, the metronome, MIDI input and MIDI learn"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "recording"

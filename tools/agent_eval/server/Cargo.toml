@@ -2,6 +2,7 @@
 name = "agent-eval-server"
 version = "0.1.0"
 edition = "2021"
+license = "AGPL-3.0-only"
 description = "The editor's MCP server with no window, for tools/agent_eval/run.py"
 publish = false
 

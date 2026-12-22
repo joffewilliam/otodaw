@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "The editor's real-time audio engine: the processing graph, devices, transport and offline render"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "engine"

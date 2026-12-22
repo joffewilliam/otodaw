@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Hosted VST3 and CLAP plugins as engine devices: the Device adapter, its control handle, and the plugin list from the scanner"
 publish = false
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [lib]
 name = "plugdev"
