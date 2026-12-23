@@ -7,6 +7,8 @@ change anything by hand.
 A song is made of real samples, recorded instruments, a built-in synth and your plugins. No model
 generates the audio. Every note and clip stays editable.
 
+[Install on Windows](#install-on-windows) · [First launch](#first-launch) · [Run from source](#run-from-source)
+
 ![The otodaw timeline with the tracks, sections and clips of a song](docs/screenshot.png)
 
 ## Features
@@ -19,75 +21,167 @@ generates the audio. Every note and clip stays editable.
 - A sample browser over your own folders
 - Versions of each song, saved with Git, and undo for your edits and the agent's
 - Export to WAV, MP3, FLAC, Ogg Vorbis or MIDI
-- A chat with an agent: Claude or Codex through their own command-line tools, or OpenRouter,
-  Ollama or LM Studio
+- Agent chat with Claude, Codex, OpenRouter, Ollama or LM Studio
 
-## Requirements
+## Install on Windows
 
-- Windows 10 or 11, 64-bit
-- [Node.js](https://nodejs.org) 22.6 or later
-- [Rust](https://rustup.rs), stable, with the Microsoft C++ Build Tools
-- [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (part of Windows 11)
-- For the agent chat, one of the agents in the list above, with your own account or a local model
-- To build the recorded instruments, Python 3.11 and Git
+otodaw runs on **Windows 10 or 11 (x64)**. There is no prebuilt installer on the
+[Releases page](https://github.com/joffewilliam/otodaw/releases) yet. The steps below build
+otodaw from source. You need [one connected agent](#first-launch) to finish setup. You can
+skip Python and the recorded instruments.
 
-## Build and run
+### 1. Install the build tools
 
-In the `editor` folder:
+- Install [Git for Windows](https://git-scm.com/install/windows) to download the source.
+- Install [Node.js](https://nodejs.org/en/download) 22.6 or later with npm. The automated
+  tests use Node.js 22.
+- In [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/),
+  select **Desktop development with C++**. Keep the MSVC x64/x86 build tools and a Windows
+  10 or 11 SDK selected.
+- **Install [Rust with rustup](https://rust-lang.org/tools/install/) to get Cargo.** Run
+  `rustup-init.exe` for Windows x64 and accept the default stable MSVC toolchain.
+  `npm ci` does not install Cargo.
+- If the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+  is missing, install it with the **Evergreen Bootstrapper**.
+
+### 2. Check your tools
+
+Close and reopen PowerShell after installation. If you use an integrated terminal, restart
+the editor too. Run these checks before building.
 
 ```powershell
-npm ci
-cargo build -p music-plughost   # the program that loads plugins
-npm run app                     # builds and starts otodaw
+git --version
+node --version
+npm.cmd --version
+rustc --version
+cargo --version
+rustup show active-toolchain
 ```
 
-The first build takes several minutes.
+The first five commands should print versions. The last should show `x86_64-pc-windows-msvc`.
+If a check fails, fix it before continuing.
 
-`npm run installer` makes a Windows installer. It needs the built instruments and a signing key for
-updates. See [docs/app_shell.md](docs/app_shell.md), "Installer".
+**If PowerShell can't find `cargo`** or Tauri can't run `cargo metadata`, check whether
+Cargo exists in the default location.
+
+```powershell
+Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe"
+```
+
+- **False** means Cargo is missing from that location. Run the x64 rustup installer and
+  reopen PowerShell.
+- **True** means the file is there. Add `%USERPROFILE%\.cargo\bin` to your user `Path`
+  in Windows Environment Variables, reopen PowerShell and retry `cargo --version`.
+
+If rustup reports no default toolchain, run `rustup default stable-x86_64-pc-windows-msvc`.
+If the build can't find `link.exe` or `kernel32.lib`, use **Modify** in Visual Studio Installer
+and check the C++ tools and Windows SDK in step 1.
+
+### 3. Build and install otodaw
+
+Open PowerShell in a folder where you want to keep the source. If you already have the
+repository, open its `editor` folder in PowerShell and start at `npm.cmd ci`.
+
+```powershell
+git clone --depth 1 https://github.com/joffewilliam/otodaw.git
+Set-Location .\otodaw\editor
+npm.cmd ci
+npm.cmd run installer -- --no-sign
+```
+
+Allow several minutes for the first build. The `--no-sign` flag lets you build a local
+installer without the private key used for [signed updates](docs/app_shell.md#updates).
+The installer includes the plugin host and any instruments you have built.
+
+In File Explorer, open `editor\target\release\bundle\nsis` inside the repository.
+Run `otodaw_<version>_x64-setup.exe` and follow the prompts. Launch **otodaw** from the
+Start menu. The default install folder is `%LOCALAPPDATA%\otodaw`.
+
+## First launch
+
+In **Set up > Agent**, connect one provider. **Next** stays disabled until an agent connects.
+
+- **Claude or Codex** — use **Get Claude** or **Get Codex** if you need the command-line
+  tool. Click **Install** for its adapter, then sign in or add your API key.
+- **OpenRouter** — save your API key and enter a model ID.
+- **Ollama or LM Studio** — start the local server with a model available, click
+  **Check again** and pick the model.
+
+Choose **Use** for your provider if prompted. Once it shows **In use**, click **Next**.
+You can skip **Sounds** and **Sound device**. Under **Projects**, choose **Plain folder**
+or set up a Git repository for version history. Choose **New project** to start a song.
 
 ## Instruments and samples
 
-A clone of this repository has no recorded instruments and no sample libraries. otodaw starts
-without them: you can use the built-in synth, your own plugins and your own samples.
+You can start with the built-in synth, your own samples and plugins. A fresh clone has no
+recorded instruments or sample libraries.
 
-### Get the recorded instruments
+### Add your own samples and plugins
 
-`instruments_src/` has one recipe for each instrument. Two scripts download the open-licensed
-sample libraries and build the instruments into `instruments/`. Run them in the repository folder:
+Open **Edit > Settings** in otodaw.
+
+- In **Sounds**, add your sample folders and select **Rescan**. You can also add folders of
+  [instrument files](docs/instrument_files.md).
+- In **Plugins**, add any folders outside the standard VST3 and CLAP locations and select **Rescan**.
+
+### Build the recorded instruments (optional)
+
+The full setup needs Python 3.11, Git and about 55 GB of free space. It also downloads
+Surge XT, sfizz and an audio analyzer. Run this from the repository root, one level above `editor`.
 
 ```powershell
-python tools/music/setup.py
+py -3.11 tools/music/setup.py
+```
+
+Some libraries require manual downloads. If setup stops, follow the printed instructions,
+put the requested file at the path shown and rerun the same command. Setup reuses completed
+downloads. Once it reports `toolchain ready`, build the recipes in `instruments_src/`.
+
+```powershell
 & "$env:LOCALAPPDATA\music-editor\tools\venv\Scripts\python.exe" tools/music/build_instruments.py
 ```
 
-The download is large: allow about 55 GB of disk space. It goes to the tools folder
-(`%LOCALAPPDATA%\music-editor\tools`, unless you set another in Settings; then use that folder's
-`venv` in the second command). The scripts also install Surge XT, sfizz and an audio analyzer.
-
-There is no ready-made instrument download yet.
+If you changed the tools folder in Settings, use that folder's `venv\Scripts\python.exe`
+instead. The instruments appear in `instruments/`. If you already installed otodaw,
+add that folder under **Edit > Settings > Sounds**.
 
 Each library has its own licence. The recipes name it, and
 [tools/music/CREDITS.md](tools/music/CREDITS.md) lists the sources.
 
-### Add your own samples and plugins
+## Run from source
 
-In otodaw, open **Edit > Settings**:
+After [checking the build tools](#install-on-windows), run `npm.cmd ci` once in `editor`.
+To run otodaw from the checkout without creating an installer, use these commands.
 
-- **Sounds**: add your sample folders, then select **Rescan**. You can also add instrument folders.
-  The format is in [docs/instrument_files.md](docs/instrument_files.md).
-- **Plugins**: the standard VST3 and CLAP folders are included. Add others if you need them.
+```powershell
+cargo build --release -p music-plughost
+npm.cmd run tauri -- build --no-bundle
+.\target\release\music-editor.exe
+```
+
+Keep the executables in the checkout so otodaw can find its resources. On later launches,
+just run `.\target\release\music-editor.exe`.
+
+For development with live reload, use the debug plugin host and keep PowerShell open.
+
+```powershell
+cargo build -p music-plughost
+npm.cmd run app
+```
+
+`npm.cmd run dev` starts only the web interface. `npm.cmd run app` starts the desktop app
+and the local development server on port 1420.
 
 ## Tests
 
-In the `editor` folder:
+Run the test suite from `editor`.
 
 ```powershell
-npm ci
-npx tsc --noEmit
+npm.cmd ci
+npx.cmd tsc --noEmit
 cargo build --release -p music-songrender --bin daw-rs-rust
-npm test
-npm run build
+npm.cmd test
+npm.cmd run build
 cargo build -p music-plughost
 cargo test --workspace
 ```
