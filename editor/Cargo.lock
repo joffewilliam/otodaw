@@ -2717,7 +2717,7 @@ dependencies = [
 
 [[package]]
 name = "music-editor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agent-client-protocol",
  "cpal",

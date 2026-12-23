@@ -7,7 +7,9 @@ change anything by hand.
 A song is made of real samples, recorded instruments, a built-in synth and your plugins. No model
 generates the audio. Every note and clip stays editable.
 
-[Install on Windows](#install-on-windows) · [First launch](#first-launch) · [Run from source](#run-from-source)
+**[Download otodaw for Windows x64](https://github.com/joffewilliam/otodaw/releases/download/v0.1.1/otodaw_0.1.1_x64-setup.exe)**
+
+[Installation](#install-on-windows) · [Release notes](https://github.com/joffewilliam/otodaw/releases/tag/v0.1.1) · [Build from source](#build-from-source)
 
 ![The otodaw timeline with the tracks, sections and clips of a song](docs/screenshot.png)
 
@@ -25,10 +27,70 @@ generates the audio. Every note and clip stays editable.
 
 ## Install on Windows
 
-otodaw runs on **Windows 10 or 11 (x64)**. There is no prebuilt installer on the
-[Releases page](https://github.com/joffewilliam/otodaw/releases) yet. The steps below build
-otodaw from source. You need [one connected agent](#first-launch) to finish setup. You can
-skip Python and the recorded instruments.
+1. [Download the Windows installer](https://github.com/joffewilliam/otodaw/releases/download/v0.1.1/otodaw_0.1.1_x64-setup.exe) for Windows 10 or 11 (x64).
+2. Run `otodaw_0.1.1_x64-setup.exe` and follow the prompts. The installer is unsigned.
+   You can check its SHA-256 against the [release notes](https://github.com/joffewilliam/otodaw/releases/tag/v0.1.1).
+3. Open **otodaw** from the Start menu and [connect an agent](#first-launch) to finish setup.
+
+The installer includes the app and plugin host. You can use the built-in synth, your own
+samples and plugins without installing Rust, Cargo or the C++ build tools. You can also
+[build the recorded instruments](#build-the-recorded-instruments-optional) separately.
+
+## First launch
+
+In **Set up > Agent**, connect one provider. **Next** stays disabled until an agent connects.
+
+- **Claude or Codex** — use **Get Claude** or **Get Codex** if you need the command-line
+  tool. Install [Node.js](https://nodejs.org/en/download) 22 or later with npm for the
+  adapter. Click **Install** in otodaw, then sign in or add your API key.
+- **OpenRouter** — save your API key and enter a model ID.
+- **Ollama or LM Studio** — start the local server with a model available, click
+  **Check again** and pick the model.
+
+Choose **Use** for your provider if prompted. Once it shows **In use**, click **Next**.
+You can skip **Sounds** and **Sound device**. Under **Projects**, choose **Plain folder**
+or set up a Git repository for version history. Choose **New project** to start a song.
+
+## Instruments and samples
+
+You can start with the built-in synth, your own samples and plugins. A fresh clone has no
+recorded instruments or sample libraries.
+
+### Add your own samples and plugins
+
+Open **Edit > Settings** in otodaw.
+
+- In **Sounds**, add your sample folders and select **Rescan**. You can also add folders of
+  [instrument files](docs/instrument_files.md).
+- In **Plugins**, add any folders outside the standard VST3 and CLAP locations and select **Rescan**.
+
+### Build the recorded instruments (optional)
+
+For this optional step, get the [source and build tools](#build-from-source) for the
+instrument checks. You can skip building the installer. You also need Python 3.11 and
+about 55 GB of free space. Setup downloads Surge XT, sfizz and an audio analyzer too.
+Run this from the repository root, one level above `editor`.
+
+```powershell
+py -3.11 tools/music/setup.py
+```
+
+Some libraries require manual downloads. If setup stops, follow the printed instructions,
+put the requested file at the path shown and rerun the same command. Setup reuses completed
+downloads. Once it reports `toolchain ready`, build the recipes in `instruments_src/`.
+
+```powershell
+& "$env:LOCALAPPDATA\music-editor\tools\venv\Scripts\python.exe" tools/music/build_instruments.py
+```
+
+If you changed the tools folder in Settings, use that folder's `venv\Scripts\python.exe`
+instead. The instruments appear in `instruments/`. If you already installed otodaw,
+add that folder under **Edit > Settings > Sounds**.
+
+Each library has its own licence. The recipes name it, and
+[tools/music/CREDITS.md](tools/music/CREDITS.md) lists the sources.
+
+## Build from source
 
 ### 1. Install the build tools
 
@@ -77,7 +139,7 @@ If rustup reports no default toolchain, run `rustup default stable-x86_64-pc-win
 If the build can't find `link.exe` or `kernel32.lib`, use **Modify** in Visual Studio Installer
 and check the C++ tools and Windows SDK in step 1.
 
-### 3. Build and install otodaw
+### 3. Build a local installer
 
 Open PowerShell in a folder where you want to keep the source. If you already have the
 repository, open its `editor` folder in PowerShell and start at `npm.cmd ci`.
@@ -97,60 +159,9 @@ In File Explorer, open `editor\target\release\bundle\nsis` inside the repository
 Run `otodaw_<version>_x64-setup.exe` and follow the prompts. Launch **otodaw** from the
 Start menu. The default install folder is `%LOCALAPPDATA%\otodaw`.
 
-## First launch
-
-In **Set up > Agent**, connect one provider. **Next** stays disabled until an agent connects.
-
-- **Claude or Codex** — use **Get Claude** or **Get Codex** if you need the command-line
-  tool. Click **Install** for its adapter, then sign in or add your API key.
-- **OpenRouter** — save your API key and enter a model ID.
-- **Ollama or LM Studio** — start the local server with a model available, click
-  **Check again** and pick the model.
-
-Choose **Use** for your provider if prompted. Once it shows **In use**, click **Next**.
-You can skip **Sounds** and **Sound device**. Under **Projects**, choose **Plain folder**
-or set up a Git repository for version history. Choose **New project** to start a song.
-
-## Instruments and samples
-
-You can start with the built-in synth, your own samples and plugins. A fresh clone has no
-recorded instruments or sample libraries.
-
-### Add your own samples and plugins
-
-Open **Edit > Settings** in otodaw.
-
-- In **Sounds**, add your sample folders and select **Rescan**. You can also add folders of
-  [instrument files](docs/instrument_files.md).
-- In **Plugins**, add any folders outside the standard VST3 and CLAP locations and select **Rescan**.
-
-### Build the recorded instruments (optional)
-
-The full setup needs Python 3.11, Git and about 55 GB of free space. It also downloads
-Surge XT, sfizz and an audio analyzer. Run this from the repository root, one level above `editor`.
-
-```powershell
-py -3.11 tools/music/setup.py
-```
-
-Some libraries require manual downloads. If setup stops, follow the printed instructions,
-put the requested file at the path shown and rerun the same command. Setup reuses completed
-downloads. Once it reports `toolchain ready`, build the recipes in `instruments_src/`.
-
-```powershell
-& "$env:LOCALAPPDATA\music-editor\tools\venv\Scripts\python.exe" tools/music/build_instruments.py
-```
-
-If you changed the tools folder in Settings, use that folder's `venv\Scripts\python.exe`
-instead. The instruments appear in `instruments/`. If you already installed otodaw,
-add that folder under **Edit > Settings > Sounds**.
-
-Each library has its own licence. The recipes name it, and
-[tools/music/CREDITS.md](tools/music/CREDITS.md) lists the sources.
-
 ## Run from source
 
-After [checking the build tools](#install-on-windows), run `npm.cmd ci` once in `editor`.
+After [checking the build tools](#build-from-source), run `npm.cmd ci` once in `editor`.
 To run otodaw from the checkout without creating an installer, use these commands.
 
 ```powershell
